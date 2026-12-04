@@ -45,7 +45,7 @@ internal object MertensExposureFusion {
         val toneCurveStrength: Float = 0.5f,
     ) {
         companion object {
-            const val RANGE = 0f..1f
+            val RANGE = 0f..1f
             fun sanitized(
                 shadowLift: Float,
                 highlightRecovery: Float,

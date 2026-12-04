@@ -1,5 +1,8 @@
 package com.hinnka.mycamera.color
 
+import com.hinnka.mycamera.color.NaturalColorScience.AdaptiveSaturationParams
+import com.hinnka.mycamera.color.NaturalColorScience.SkinProtectionParams
+import com.hinnka.mycamera.color.NaturalColorScience.SkyDesaturationParams
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max

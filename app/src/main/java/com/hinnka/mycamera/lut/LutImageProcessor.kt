@@ -18,7 +18,7 @@ import com.hinnka.mycamera.processor.detail.AdaptiveSharpening
 import com.hinnka.mycamera.processor.detail.DetailEnhanceParams
 import com.hinnka.mycamera.processor.detail.PerIsoDenoise
 import com.hinnka.mycamera.color.NaturalColorScience
-import com.hinnka.mycamera.color.NaturalColorParams
+import com.hinnka.mycamera.color.NaturalColorScience.NaturalColorParams
 import com.hinnka.mycamera.raw.RawEnginePreviewPlan
 import com.hinnka.mycamera.raw.RawEnginePreviewSettings
 import com.hinnka.mycamera.raw.RawForwardPreviewEngineGl

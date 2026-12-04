@@ -233,13 +233,13 @@ class GyroRecorder(context: Context) {
             for (sample in snapshot) {
                 sb.setLength(0)
                 sb.append(sample.timestampNs)
-                sb.append(',').append(formatScaled(sample.gx, G_SCALE))
-                sb.append(',').append(formatScaled(sample.gy, G_SCALE))
-                sb.append(',').append(formatScaled(sample.gz, G_SCALE))
+                sb.append(',').append(formatScaled(sample.gx, G_SCALE.toFloat()))
+                sb.append(',').append(formatScaled(sample.gy, G_SCALE.toFloat()))
+                sb.append(',').append(formatScaled(sample.gz, G_SCALE.toFloat()))
                 if (sample.hasAccel()) {
-                    sb.append(',').append(formatScaled(sample.ax, A_SCALE))
-                    sb.append(',').append(formatScaled(sample.ay, A_SCALE))
-                    sb.append(',').append(formatScaled(sample.az, A_SCALE))
+                    sb.append(',').append(formatScaled(sample.ax, A_SCALE.toFloat()))
+                    sb.append(',').append(formatScaled(sample.ay, A_SCALE.toFloat()))
+                    sb.append(',').append(formatScaled(sample.az, A_SCALE.toFloat()))
                 } else {
                     sb.append(",0,0,0")
                 }

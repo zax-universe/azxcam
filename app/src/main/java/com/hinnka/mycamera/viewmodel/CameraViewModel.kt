@@ -725,9 +725,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         frames: List<com.hinnka.mycamera.night.NightInputFrame>,
     ): com.hinnka.mycamera.night.NightOutputFrame {
         _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(com.hinnka.mycamera.night.NightStage.ALIGNING, 0, frames.size)
-        return nightBoostController.runStacking(base, frames) { stage, completed, total ->
-            _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(stage, completed, total)
-        }.also { _nightStackingProgress.value = null }
+        return nightBoostController.runStacking(
+            base,
+            frames,
+            progress = com.hinnka.mycamera.night.NightProgressListener { stage, completed, total ->
+                _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(stage, completed, total)
+            },
+        ).also { _nightStackingProgress.value = null }
     }
 
     private val _gyroLoggingEnabled = MutableStateFlow(readGyroLoggingPref(application))

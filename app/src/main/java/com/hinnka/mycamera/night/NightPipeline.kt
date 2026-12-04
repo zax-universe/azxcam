@@ -104,7 +104,7 @@ object NightPipeline {
             var cx = GRID_CELL / 2
             while (cx < cw) {
                 val best = searchPatch(baseC, cw, ch, frameC, cx, cy, searchRadius = 8)
-                if (best != null) pairs.add(Correspondence(cx, cy, best[0], best[1]))
+                if (best != null) pairs.add(Correspondence(cx.toFloat(), cy.toFloat(), best[0], best[1]))
                 cx += GRID_CELL
             }
             cy += GRID_CELL

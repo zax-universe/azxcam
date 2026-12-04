@@ -359,7 +359,7 @@ internal fun JsonObject.number(name: String, range: ClosedFloatingPointRange<Flo
     get(name)?.let { rawTuningNumber(it, range) }
 
 internal fun JsonObject.boolean(name: String): Boolean? = get(name)?.let {
-    require(it.isJsonPrimitive && it.isBoolean) { "$name must be a boolean" }
+    require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) { "$name must be a boolean" }
     it.asBoolean
 }
 
