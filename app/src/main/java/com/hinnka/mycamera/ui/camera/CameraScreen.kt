@@ -1034,8 +1034,13 @@ fun CameraScreen(
         val viewfinderTopOverlayPadding = (topBarBottom - viewfinderTop).coerceAtLeast(0.dp)
 
         val topBar = @Composable {
-            val targetLensType = if (state.currentLensType == LensType.FRONT) LensType.BACK_MAIN else LensType.FRONT
-            CameraTopBar(
+            val gyroLoggingEnabled by viewModel.gyroLoggingEnabled.collectAsState()
+            val gyroBadgeVisible = gyroLoggingEnabled &&
+                state.captureMode == CaptureMode.VIDEO &&
+                state.videoRecordingState.isRecording
+            Box(modifier = Modifier.fillMaxWidth()) {
+                val targetLensType = if (state.currentLensType == LensType.FRONT) LensType.BACK_MAIN else LensType.FRONT
+                CameraTopBar(
                 captureMode = state.captureMode,
                 isRecording = state.videoRecordingState.isRecording,
                 recordingElapsedMs = state.videoRecordingState.elapsedMs,
@@ -1069,7 +1074,42 @@ fun CameraScreen(
                 modifier = Modifier
                     .padding(top = topSafePadding)
                     .offset(y = topBarOffset)
-            )
+                )
+                if (state.captureMode == CaptureMode.VIDEO) {
+                    val gyroChipEnabled = gyroLoggingEnabled
+                    if (gyroBadgeVisible || !state.videoRecordingState.isRecording) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 16.dp, top = topSafePadding + 4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                                .clickable(enabled = !state.videoRecordingState.isRecording) {
+                                    viewModel.setGyroLoggingEnabled(!gyroChipEnabled)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (gyroChipEnabled) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                    )
+                            )
+                            Text(
+                                text = stringResource(R.string.gyro_indicator),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         val zoomBar = @Composable {

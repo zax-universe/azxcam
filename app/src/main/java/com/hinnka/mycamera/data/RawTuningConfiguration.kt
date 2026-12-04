@@ -29,6 +29,15 @@ internal data class RawTuningOverride(
     val ultraHighResolutionNoiseReduction: Float? = null,
     val ultraHighResolutionChromaNoiseReduction: Float? = null,
     val ultraHighResolutionSharpening: Float? = null,
+    /**
+     * Smart HDR Phase B manual preset (shadow lift / highlight recovery / tone-curve
+     * strength / exposure-fusion toggle). Inherited per lens through the same
+     * firstNotNullOf override chain as the other capture settings.
+     */
+    val hdrShadowLift: Float? = null,
+    val hdrHighlightRecovery: Float? = null,
+    val hdrToneCurveStrength: Float? = null,
+    val hdrExposureFusion: Boolean? = null,
     val imaging: String? = null,
 )
 
@@ -42,6 +51,10 @@ internal data class RawTuningSettings(
     val ultraHighResolutionNoiseReduction: Float,
     val ultraHighResolutionChromaNoiseReduction: Float,
     val ultraHighResolutionSharpening: Float,
+    val hdrShadowLift: Float,
+    val hdrHighlightRecovery: Float,
+    val hdrToneCurveStrength: Float,
+    val hdrExposureFusion: Boolean,
 )
 
 internal data class RawTuningImagingSnapshot(val profile: AzxImagingProfile, val json: String)
@@ -68,6 +81,10 @@ internal class RawTuningConfiguration private constructor(
             ultraHighResolutionNoiseReduction = values.firstNotNullOf { it.ultraHighResolutionNoiseReduction },
             ultraHighResolutionChromaNoiseReduction = values.firstNotNullOf { it.ultraHighResolutionChromaNoiseReduction },
             ultraHighResolutionSharpening = values.firstNotNullOf { it.ultraHighResolutionSharpening },
+            hdrShadowLift = values.firstNotNullOf { it.hdrShadowLift },
+            hdrHighlightRecovery = values.firstNotNullOf { it.hdrHighlightRecovery },
+            hdrToneCurveStrength = values.firstNotNullOf { it.hdrToneCurveStrength },
+            hdrExposureFusion = values.firstNotNullOf { it.hdrExposureFusion },
         )
     }
 
@@ -173,6 +190,7 @@ internal class RawTuningConfiguration private constructor(
             "raw_max_noise_reduction", "raw_max_chroma_noise_reduction", "raw_max_sharpening",
             "ultra_high_resolution_frame_count", "ultra_high_resolution_noise_reduction",
             "ultra_high_resolution_chroma_noise_reduction", "ultra_high_resolution_sharpening", "imaging",
+            "hdr_shadow_lift", "hdr_highlight_recovery", "hdr_tone_curve_strength", "hdr_exposure_fusion",
         )
         private val gson = GsonBuilder().setPrettyPrinting().serializeNulls().create()
         private val fallback = RawTuningConfiguration(
@@ -186,6 +204,10 @@ internal class RawTuningConfiguration private constructor(
                 RawDenoiseDefaults.RAW_MAX_LUMA_STRENGTH,
                 RawDenoiseDefaults.RAW_MAX_CHROMA_STRENGTH,
                 RawSharpeningDefaults.DEFAULT_STRENGTH,
+                hdrShadowLift = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning().shadowLift,
+                hdrHighlightRecovery = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning().highlightRecovery,
+                hdrToneCurveStrength = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning().toneCurveStrength,
+                hdrExposureFusion = true,
             ),
             emptyMap(),
         )
@@ -263,6 +285,18 @@ internal class RawTuningConfiguration private constructor(
                 ultraHighResolutionSharpening = readField {
                     scope.number("ultra_high_resolution_sharpening", RawSharpeningDefaults.valueRange)
                 },
+                hdrShadowLift = readField {
+                    scope.number("hdr_shadow_lift", com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE)
+                },
+                hdrHighlightRecovery = readField {
+                    scope.number("hdr_highlight_recovery", com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE)
+                },
+                hdrToneCurveStrength = readField {
+                    scope.number("hdr_tone_curve_strength", com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE)
+                },
+                hdrExposureFusion = readField {
+                    scope.boolean("hdr_exposure_fusion")
+                },
                 imaging = readField { scope.obj("imaging") }?.deepCopy()?.apply {
                     val rawMax = readField { obj("denoise")?.obj("raw_max") }
                     rawMax?.remove("luma_strength_scales")
@@ -289,6 +323,10 @@ internal class RawTuningConfiguration private constructor(
             scope.ultraHighResolutionNoiseReduction?.let { addProperty("ultra_high_resolution_noise_reduction", it) }
             scope.ultraHighResolutionChromaNoiseReduction?.let { addProperty("ultra_high_resolution_chroma_noise_reduction", it) }
             scope.ultraHighResolutionSharpening?.let { addProperty("ultra_high_resolution_sharpening", it) }
+            scope.hdrShadowLift?.let { addProperty("hdr_shadow_lift", it) }
+            scope.hdrHighlightRecovery?.let { addProperty("hdr_highlight_recovery", it) }
+            scope.hdrToneCurveStrength?.let { addProperty("hdr_tone_curve_strength", it) }
+            scope.hdrExposureFusion?.let { addProperty("hdr_exposure_fusion", it) }
             scope.imaging?.let { add("imaging", parseRawTuningObject(it)) }
         }
 
@@ -319,6 +357,11 @@ internal fun JsonObject.obj(name: String): JsonObject? = get(name)?.asJsonObject
 
 internal fun JsonObject.number(name: String, range: ClosedFloatingPointRange<Float>): Float? =
     get(name)?.let { rawTuningNumber(it, range) }
+
+internal fun JsonObject.boolean(name: String): Boolean? = get(name)?.let {
+    require(it.isJsonPrimitive && it.isBoolean) { "$name must be a boolean" }
+    it.asBoolean
+}
 
 internal fun rawTuningNumber(value: JsonElement, range: ClosedFloatingPointRange<Float>): Float {
     require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber)

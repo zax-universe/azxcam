@@ -41,6 +41,7 @@ import com.hinnka.mycamera.frame.FrameInfo
 import com.hinnka.mycamera.frame.FramePreviewFactory
 import com.hinnka.mycamera.frame.FramePreviewSelection
 import com.hinnka.mycamera.gallery.GalleryManager
+import com.hinnka.mycamera.gyro.GyroRecorder
 import com.hinnka.mycamera.gallery.MediaMetadata
 import com.hinnka.mycamera.gallery.PhotoColorRecipeEdits
 import com.hinnka.mycamera.gallery.PhotoSavePath
@@ -645,6 +646,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             (1_000L + EYE_FOCUS_MAX_AF_TRIGGER_FPS - 1L) / EYE_FOCUS_MAX_AF_TRIGGER_FPS
         private const val EYE_FOCUS_REFRESH_INTERVAL_MS = 1_800L
         private const val EYE_FOCUS_RETRY_INTERVAL_MS = 1_200L
+        private const val GYRO_PREFS = "gyro_logging"
+        private const val GYRO_PREF_KEY = "gyro_logging_enabled"
     }
 
     private data class HdrBracketFrame(
@@ -686,6 +689,26 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val locationManager = LocationManager(application)
     private var locationTrackingForeground = false
+
+    private val gyroRecorder = GyroRecorder(application)
+    private val _gyroLoggingEnabled = MutableStateFlow(readGyroLoggingPref(application))
+    val gyroLoggingEnabled = _gyroLoggingEnabled.asStateFlow()
+    val isGyroLoggingActive: Boolean
+        get() = _gyroLoggingEnabled.value && state.value.videoRecordingState.isRecording
+
+    fun setGyroLoggingEnabled(enabled: Boolean) {
+        if (_gyroLoggingEnabled.value == enabled) return
+        _gyroLoggingEnabled.value = enabled
+        getApplication<Application>().getSharedPreferences(GYRO_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(GYRO_PREF_KEY, enabled)
+            .apply()
+    }
+
+    private fun readGyroLoggingPref(application: Application): Boolean {
+        return application.getSharedPreferences(GYRO_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(GYRO_PREF_KEY, false)
+    }
 
     val state: StateFlow<CameraState> = cameraController.state
     val livePhotoRecorder get() = cameraController.livePhotoRecorder
@@ -1807,6 +1830,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         cameraController.onVideoSaved = { uri ->
+            viewModelScope.launch(Dispatchers.IO) {
+                gyroRecorder.finish(uri)
+            }
             if (uri != null) {
                 viewModelScope.launch {
                     val mediaId = GalleryManager.recordVideoCapture(getApplication(), uri)
@@ -1831,6 +1857,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             // 这样可以避免在相机被其他应用占用时的无限重试循环
             PLog.d(TAG, "onCameraError: code=$code, message=$message, canRetry=$canRetry")
             cameraOpenInFlight = false
+            if (gyroRecorder.isLogging) {
+                viewModelScope.launch(Dispatchers.IO) { gyroRecorder.finish(null) }
+            }
             scheduleCameraListRefreshAfterError(code)
             resetExposureCompensationForCameraRestart()
             burstImageCount = 0
@@ -3063,6 +3092,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             if (state.value.videoRecordingState.isRecording) {
                 cameraController.stopVideoRecording()
             } else {
+                if (_gyroLoggingEnabled.value) {
+                    gyroRecorder.start()
+                }
                 val currentState = state.value
                 val look = currentLutLook.value
                 val orientationOffset = userPreferences.value.cameraOrientationOffsets[
