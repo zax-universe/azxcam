@@ -1,6 +1,8 @@
 package com.hinnka.mycamera.ui.icons
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -628,7 +630,7 @@ object AppIcons {
             }
         }
 
-    /** Three overlapping optical filters, drawn on the standard 24 dp icon grid. */
+    /** Professional filter sliders icon on the standard 24 dp grid, stroke-based. */
     val ColorFilters: ImageVector
         get() {
             _colorFilters?.let { return it }
@@ -639,15 +641,29 @@ object AppIcons {
                 viewportWidth = 24f,
                 viewportHeight = 24f,
             ).apply {
+                val strokeCap = StrokeCap.Round
+                val strokeJoin = StrokeJoin.Round
+                // Slider tracks
                 addPath(
                     pathData = addPathNodes(
-                        "M16.8,7.8a4.8,4.8 0,1 1,-9.6,0a4.8,4.8 0,1 1,9.6,0Z " +
-                            "M12.8,14.8a4.8,4.8 0,1 1,-9.6,0a4.8,4.8 0,1 1,9.6,0Z " +
-                            "M20.8,14.8a4.8,4.8 0,1 1,-9.6,0a4.8,4.8 0,1 1,9.6,0Z"
+                        "M3,6h18 " +
+                            "M3,12h18 " +
+                            "M3,18h18"
                     ),
                     fill = null,
                     stroke = SolidColor(Color.Black),
                     strokeLineWidth = 1.8f,
+                    strokeLineCap = strokeCap,
+                    strokeLineJoin = strokeJoin,
+                )
+                // Knobs
+                addPath(
+                    pathData = addPathNodes(
+                        "M15,6m-2.6,0a2.6,2.6 0,1 1,5.2,0a2.6,2.6 0,1 1,-5.2,0Z " +
+                            "M8,12m-2.6,0a2.6,2.6 0,1 1,5.2,0a2.6,2.6 0,1 1,-5.2,0Z " +
+                            "M16,18m-2.6,0a2.6,2.6 0,1 1,5.2,0a2.6,2.6 0,1 1,-5.2,0Z"
+                    ),
+                    fill = SolidColor(Color.Black),
                 )
             }.build().also {
                 _colorFilters = it

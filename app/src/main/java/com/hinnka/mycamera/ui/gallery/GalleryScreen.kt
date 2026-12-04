@@ -806,7 +806,7 @@ private fun GalleryTabRow(
         Tab(
             selected = selectedTab == GalleryTab.AZX,
             onClick = { onTabSelected(GalleryTab.AZX) },
-            text = { Text(stringResource(R.string.gallery_azx)) }
+            text = { Text(stringResource(R.string.gallery_photon)) }
         )
         Tab(
             selected = selectedTab == GalleryTab.SYSTEM,

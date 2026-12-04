@@ -420,6 +420,13 @@ fun CameraScreen(
         activePanel = ActivePanel.NONE
     }
     var selectedParameter by remember { mutableStateOf(CameraParameter.EXPOSURE_COMPENSATION) }
+    // VIDEO mode: parameter chips (EV/TV/ISO/AWB) are collapsed by default; this toggle shows them.
+    // PRO mode keeps them always visible; plain PHOTO mode keeps them always hidden.
+    var videoParameterBarVisible by remember { mutableStateOf(false) }
+    // Leaving VIDEO mode resets the toggle so VIDEO always starts with chips hidden.
+    LaunchedEffect(state.captureMode) {
+        if (state.captureMode != CaptureMode.VIDEO) videoParameterBarVisible = false
+    }
     var showParameterRuler by remember(state.captureMode, state.useRaw, state.ultraHighResolutionEnabled) {
         mutableStateOf(false)
     }
@@ -1697,7 +1704,8 @@ fun CameraScreen(
                             .width(xpanSideWidth),
                         contentAlignment = Alignment.Center
                     ) {
-                        CameraParameterBarVerticel(
+                        // XPAN vertical parameter chips are hidden in plain PHOTO mode (PRO/VIDEO keep them)
+                        if (state.captureMode != CaptureMode.PHOTO || state.isProfessionalMode) CameraParameterBarVerticel(
                             state = state,
                             selectedParameter = selectedParameter.takeIf {
                                 showParameterRuler
@@ -1939,6 +1947,29 @@ fun CameraScreen(
                     ) {
                         zoomBar()
                     }
+                    // VIDEO mode: replace the zoom display-mode toggle with a neutral Tune button
+                    // that shows/hides the parameter bar (EV/TV/ISO/AWB). Drawn on top of the
+                    // ZoomControlBar's own left button, so it captures the taps instead.
+                    if (state.captureMode == CaptureMode.VIDEO) {
+                        IconButton(
+                            onClick = { videoParameterBarVisible = !videoParameterBarVisible },
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(y = -2.dp) // center on the zoom pill (36.dp pill in a 32.dp slot)
+                                .padding(start = 4.dp)
+                                .size(32.dp)
+                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Tune,
+                                contentDescription = "Toggle parameter controls",
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .padding(8.dp),
+                                tint = Color.White
+                            )
+                        }
+                    }
                 },
                 parameterRuler = {
                     AnimatedVisibility(
@@ -1965,7 +1996,13 @@ fun CameraScreen(
                 },
                 parameterBar = {
                     AnimatedVisibility(
-                        visible = showShootingControls && !isXpan,
+                        visible = showShootingControls && !isXpan &&
+                            // Parameter chips (EV/TV/ISO/WB/...):
+                            // - PRO: always visible (PHOTO or VIDEO)
+                            // - VIDEO (non-PRO): hidden by default, toggled via the Tune button on the zoom bar
+                            // - plain PHOTO: always hidden
+                            (state.isProfessionalMode ||
+                                (state.captureMode == CaptureMode.VIDEO && videoParameterBarVisible)),
                         enter = fadeIn(tween(120)),
                         exit = ExitTransition.None
                     ) {
