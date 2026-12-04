@@ -42,7 +42,7 @@ private data class RawBurstManifest(
     val enableHdrFusion: Boolean,
     val mergeMethod: MgcMergeMethod,
     val outputMode: MgcSpatialOutputMode,
-    val photonSensorSizeGroup: PhotonSensorSizeGroup?,
+    val azxSensorSizeGroup: AzxSensorSizeGroup?,
     val imagingTuning: JsonObject?,
     val frames: List<RawBurstFrameManifest>,
 ) {
@@ -115,8 +115,8 @@ private data class RawBurstNoiseSelection(
 /** Records full RAW frames before the stacker selects, crops or modifies them. */
 internal object RawBurstCapture {
     private const val TAG = "RawBurstCapture"
-    private const val PROPERTY = "debug.photon.raw_stack.replay_capture"
-    private const val DOWNLOAD_SUBDIRECTORY = "PhotonCamera/raw-stack-replay"
+    private const val PROPERTY = "debug.azx.raw_stack.replay_capture"
+    private const val DOWNLOAD_SUBDIRECTORY = "AzxCam/raw-stack-replay"
 
     fun captureIfEnabled(
         context: Context,
@@ -136,7 +136,7 @@ internal object RawBurstCapture {
         enableHdrFusion: Boolean,
         mergeMethod: MgcMergeMethod,
         outputMode: MgcSpatialOutputMode,
-        photonSensorSizeGroup: PhotonSensorSizeGroup? = null,
+        azxSensorSizeGroup: AzxSensorSizeGroup? = null,
         imagingTuningJson: String? = null,
         cameraId: String? = null,
         rawMetadataCameraId: String? = null,
@@ -183,7 +183,7 @@ internal object RawBurstCapture {
                     enableHdrFusion = enableHdrFusion,
                     mergeMethod = mergeMethod,
                     outputMode = outputMode,
-                    photonSensorSizeGroup = photonSensorSizeGroup,
+                    azxSensorSizeGroup = azxSensorSizeGroup,
                     imagingTuning = imagingTuningJson?.let { JsonParser.parseString(it).asJsonObject },
                     frames = manifestFrames,
                 )

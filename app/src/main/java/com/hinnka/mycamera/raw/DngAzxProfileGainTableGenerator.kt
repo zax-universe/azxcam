@@ -4,7 +4,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Builds a DNG ProfileGainTableMap2 from MGC HDRNet's bilateral affine coefficient grid. */
-internal object DngPhotonProfileGainTableGenerator {
+internal object DngAzxProfileGainTableGenerator {
     // A square-root axis resolves HDRNet's rapidly changing near-black gain. Twice the
     // original linear density keeps the linear step near reference white at 1/257.
     private const val ROOT_AXIS_POINTS = 2 * 257
@@ -87,7 +87,7 @@ internal object DngPhotonProfileGainTableGenerator {
         rendererBaselineExposureEv: Float,
         hdrRatio: Float,
         sourceToShortGain: Float,
-        samplingArea: PhotonPgtmSamplingArea = PhotonPgtmSamplingArea.FULL,
+        samplingArea: AzxPgtmSamplingArea = AzxPgtmSamplingArea.FULL,
         maximumShortIntensity: Float = 0f,
         maximumTablePoints: Int = HDRNET_MAX_TABLE_POINTS,
     ): HdrNetProfileGainTablePlan? {
@@ -125,7 +125,7 @@ internal object DngPhotonProfileGainTableGenerator {
         val spacingH = samplingArea.extentH / mapPointsH
         val spacingV = samplingArea.extentV / mapPointsV
         return HdrNetProfileGainTablePlan(
-            grid = PhotonPgtmGrid(
+            grid = AzxPgtmGrid(
                 mapPointsH = mapPointsH,
                 mapPointsV = mapPointsV,
                 mapSpacingH = spacingH,
@@ -145,7 +145,7 @@ internal object DngPhotonProfileGainTableGenerator {
 }
 
 internal data class HdrNetProfileGainTablePlan(
-    val grid: PhotonPgtmGrid,
+    val grid: AzxPgtmGrid,
     val pointCount: Int,
     val mapInputWeights: FloatArray,
     val gamma: Float,
@@ -159,8 +159,8 @@ internal data class HdrNetProfileGainTablePlan(
 ) {
     init {
         require(
-            grid.mapPointsH == DngPhotonProfileGainTableGenerator.HDRNET_PGTM_GRID_WIDTH &&
-                grid.mapPointsV == DngPhotonProfileGainTableGenerator.HDRNET_PGTM_GRID_HEIGHT,
+            grid.mapPointsH == DngAzxProfileGainTableGenerator.HDRNET_PGTM_GRID_WIDTH &&
+                grid.mapPointsV == DngAzxProfileGainTableGenerator.HDRNET_PGTM_GRID_HEIGHT,
         )
         require(pointCount > 1)
         require(mapInputWeights.size == 5 && mapInputWeights.all { it.isFinite() })
@@ -179,7 +179,7 @@ internal data class HdrNetProfileGainTablePlan(
 
 }
 
-internal data class PhotonPgtmGrid(
+internal data class AzxPgtmGrid(
     val mapPointsH: Int,
     val mapPointsV: Int,
     val mapSpacingH: Double,
@@ -188,7 +188,7 @@ internal data class PhotonPgtmGrid(
     val mapOriginV: Double = 0.0,
 )
 
-internal data class PhotonPgtmSamplingArea(
+internal data class AzxPgtmSamplingArea(
     val originH: Double,
     val originV: Double,
     val extentH: Double,
@@ -204,7 +204,7 @@ internal data class PhotonPgtmSamplingArea(
     }
 
     companion object {
-        val FULL = PhotonPgtmSamplingArea(
+        val FULL = AzxPgtmSamplingArea(
             originH = 0.0,
             originV = 0.0,
             extentH = 1.0,

@@ -63,8 +63,8 @@ internal class DngCaptureLog(
             "facts" to (facts + extraFacts),
         ))
         // Self-contained UTF-8 JSON, no TIFF-relative pointers. Native OEM MakerNote formats
-        // must not be inferred from the phone's Make/Model for this Photon-owned payload.
-        return ("PhotonCamera\u0000" + header.dropLast(1) +
+        // must not be inferred from the phone's Make/Model for this Azx-owned payload.
+        return ("AzxCam\u0000" + header.dropLast(1) +
             ",\"events\":[" + events.joinToString(",") + "]}").toByteArray(Charsets.UTF_8)
     }
 }

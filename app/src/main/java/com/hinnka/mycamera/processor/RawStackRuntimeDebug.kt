@@ -20,13 +20,13 @@ internal object RawStackRuntimeDebug {
 
     /**
      * Process-local MGC Spatial isolation selected through
-     * debug.photon.mgc_spatial.mode. It is unavailable in release builds and is never persisted.
+     * debug.azx.mgc_spatial.mode. It is unavailable in release builds and is never persisted.
      */
     val mgcSpatialDiagnosticMode: MgcSpatialDiagnosticMode
         get() {
             if (!enabled) return MgcSpatialDiagnosticMode.NONE
             return when (
-                SystemPropertiesUtil.get("debug.photon.mgc_spatial.mode")?.uppercase()
+                SystemPropertiesUtil.get("debug.azx.mgc_spatial.mode")?.uppercase()
             ) {
                 "REFERENCE_ONLY" -> MgcSpatialDiagnosticMode.REFERENCE_ONLY
                 "IDENTITY_TEMPORAL_WEIGHTS" ->
@@ -46,7 +46,7 @@ internal object RawStackRuntimeDebug {
     /** Logs Spatial noise input statistics and calibration, including optional atlas readback. */
     val mgcSpatialInputDiagnosticsEnabled: Boolean
         get() = enabled &&
-            SystemPropertiesUtil.get("debug.photon.mgc_spatial.input_diagnostics")
+            SystemPropertiesUtil.get("debug.azx.mgc_spatial.input_diagnostics")
                 ?.toBooleanStrictOrNull() == true
 
     /**
@@ -55,12 +55,12 @@ internal object RawStackRuntimeDebug {
      */
     val mgcFullResolutionDenoiseDiagnosticsEnabled: Boolean
         get() = enabled &&
-            SystemPropertiesUtil.get("debug.photon.mgc_denoise.diagnostics")
+            SystemPropertiesUtil.get("debug.azx.mgc_denoise.diagnostics")
                 ?.toBooleanStrictOrNull() == true
 
     /** Isolates default-denoise stages with explicit completion waits in debug captures. */
     val mgcDefaultDenoiseTimingEnabled: Boolean
-        get() = enabled && SystemPropertiesUtil.get("debug.photon.mgc_denoise.timing") == "true"
+        get() = enabled && SystemPropertiesUtil.get("debug.azx.mgc_denoise.timing") == "true"
 
     inline fun d(tag: String, message: () -> String) {
         if (enabled) {

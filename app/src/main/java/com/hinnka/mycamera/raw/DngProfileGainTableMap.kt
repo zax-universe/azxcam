@@ -23,7 +23,7 @@ data class DngProfileGainTableMap(
 ) {
     /**
      * Full gain validation is intentionally performed at most once per immutable map instance.
-     * A reference Photon PGTM contains 789,504 gains; consumer-side validity queries must remain
+     * A reference Azx PGTM contains 789,504 gains; consumer-side validity queries must remain
      * O(1) after the construction boundary instead of rescanning that array for every render pass.
      */
     val isValid: Boolean by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

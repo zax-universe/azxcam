@@ -9,7 +9,7 @@ data class RawToneMappingParameters(
     val filmicWhiteRelativeExposure: Float = FILMIC_WHITE_RELATIVE_EXPOSURE_DEFAULT,
     val useProfileToneMap: Boolean = true,
     val useOppoMasterToneMap: Boolean = false,
-    val usePhotonHdr: Boolean = RawAdaptiveExposureMode.DEFAULT.usesPhotonHdr,
+    val useAzxHdr: Boolean = RawAdaptiveExposureMode.DEFAULT.usesAzxHdr,
     val useQualcommAdrc: Boolean = RawAdaptiveExposureMode.DEFAULT.usesQualcommAdrc,
     val lumixPhotoStyle: LumixPhotoStyle = LumixPhotoStyle.Standard,
     val canonPictureStyle: CanonPictureStyle = CanonPictureStyle.Standard,
@@ -78,7 +78,7 @@ data class RawToneMappingParameters(
             agxShoulder = agxShoulder.coerceIn(AGX_SHOULDER_MIN, AGX_SHOULDER_MAX),
             filmicBlackRelativeExposure = minOf(blackFilmic, whiteFilmic - MIN_DYNAMIC_RANGE_EV),
             filmicWhiteRelativeExposure = maxOf(whiteFilmic, blackFilmic + MIN_DYNAMIC_RANGE_EV),
-            usePhotonHdr = if (useQualcommAdrc) false else usePhotonHdr,
+            useAzxHdr = if (useQualcommAdrc) false else useAzxHdr,
         )
     }
 
@@ -88,9 +88,9 @@ data class RawToneMappingParameters(
         ).normalized()
     }
 
-    fun withPhotonHdr(enabled: Boolean): RawToneMappingParameters {
+    fun withAzxHdr(enabled: Boolean): RawToneMappingParameters {
         return copy(
-            usePhotonHdr = enabled,
+            useAzxHdr = enabled,
             useQualcommAdrc = if (enabled) false else useQualcommAdrc,
         ).normalized()
     }
@@ -98,13 +98,13 @@ data class RawToneMappingParameters(
     fun withQualcommAdrc(enabled: Boolean): RawToneMappingParameters {
         return copy(
             useQualcommAdrc = enabled,
-            usePhotonHdr = if (enabled) false else usePhotonHdr,
+            useAzxHdr = if (enabled) false else useAzxHdr,
         ).normalized()
     }
 
     fun withAdaptiveExposureMode(mode: RawAdaptiveExposureMode): RawToneMappingParameters {
         return copy(
-            usePhotonHdr = mode.usesPhotonHdr,
+            useAzxHdr = mode.usesAzxHdr,
             useQualcommAdrc = mode.usesQualcommAdrc,
         ).normalized()
     }

@@ -685,7 +685,7 @@ object SuperResolutionDngWriter {
 
         val primaryEntries = buildList {
             if (makerNote != null && makerNote.isNotEmpty()) {
-                // Photon notes are self-contained and remain valid after TIFF data is relocated.
+                // Azx notes are self-contained and remain valid after TIFF data is relocated.
                 add(short(TAG_MAKER_NOTE_SAFETY, 1))
             }
             add(long(TAG_NEW_SUBFILE_TYPE, 0))
@@ -703,7 +703,7 @@ object SuperResolutionDngWriter {
             add(long(TAG_STRIP_BYTE_COUNTS, imageByteCount))
             add(short(TAG_PLANAR_CONFIGURATION, 1))
             cameraRawProfileXmp?.let { add(byteArray(TAG_XMP, it)) }
-            add(ascii(TAG_SOFTWARE, "PhotonCamera"))
+            add(ascii(TAG_SOFTWARE, "AzxCam"))
             add(ascii(TAG_DATETIME, dateTime))
             if (exifEntries.isNotEmpty()) {
                 add(long(TAG_EXIF_IFD_POINTER, 0))
@@ -1119,7 +1119,7 @@ object SuperResolutionDngWriter {
             Build.MANUFACTURER.takeIf { it.isNotBlank() },
             Build.MODEL.takeIf { it.isNotBlank() },
             hardwareLevel?.let { "Camera2-$it" }
-        ).joinToString(" ").ifBlank { "Photon Camera" }
+        ).joinToString(" ").ifBlank { "Azx Camera" }
     }
 
     private fun apexAperture(fNumber: Float): Float {

@@ -20,7 +20,7 @@ internal class GlesYuvTiming {
     )
 
     private val enabled = RawStackRuntimeDebug.enabled &&
-        SystemPropertiesUtil.get("debug.photon.yuv.timing") == "true"
+        SystemPropertiesUtil.get("debug.azx.yuv.timing") == "true"
     private val samples = ArrayList<Sample>()
     private var active: Sample? = null
     private var frame = "init"

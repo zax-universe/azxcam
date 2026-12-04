@@ -33,7 +33,7 @@ import com.hinnka.mycamera.raw.RawDigitalZoomResampling
 import com.hinnka.mycamera.raw.RawDemosaicProcessor
 import com.hinnka.mycamera.raw.RawHdrRenderResult
 import com.hinnka.mycamera.raw.RawMetadata
-import com.hinnka.mycamera.raw.RawPhotonHdrMetadata
+import com.hinnka.mycamera.raw.RawAzxHdrMetadata
 import com.hinnka.mycamera.raw.RawMgcTuningSnr
 import com.hinnka.mycamera.raw.RawNoiseProfileManager
 import com.hinnka.mycamera.raw.RawSharpeningDefaults
@@ -55,8 +55,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val RAW_HDR_REFERENCE_ASPECT_TOLERANCE = 0.0015f
-private const val PHOTON_DENOISE_PREFIX = "photon_denoise_"
-private const val PHOTON_DENOISE_MAX_ENTRIES = 2
+private const val AZX_DENOISE_PREFIX = "azx_denoise_"
+private const val AZX_DENOISE_MAX_ENTRIES = 2
 
 internal fun supportsRawHdrSidecar(metadata: MediaMetadata): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
@@ -80,8 +80,8 @@ class PhotoProcessor(
     private val userPreferencesRepository: UserPreferencesRepository,
 ) {
     private val colorCorrectionPipelineResolver = ColorCorrectionPipelineResolver(lutManager)
-    private val photonDenoiseBaseMutex = Mutex()
-    private val photonDenoiseSourceCrc = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val azxDenoiseBaseMutex = Mutex()
+    private val azxDenoiseSourceCrc = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     data class HdrFrameOutput(
         val bitmap: Bitmap,
@@ -108,11 +108,11 @@ class PhotoProcessor(
      * 非 RAW 照片的降噪基底（对应 RAW 烘焙进 original.jpg 的降噪）：对 [source] 全分辨率跑一次
      * Bitmap 降噪（LutImageProcessor.applyBitmapDenoise）并持久化，预览/导出直接加载基底并以 0 强度走 LUT。
      *
-     * 每个条目以源文件内容与强度为 key，最多保留 [PHOTON_DENOISE_MAX_ENTRIES] 个、按最近使用淘汰：
+     * 每个条目以源文件内容与强度为 key，最多保留 [AZX_DENOISE_MAX_ENTRIES] 个、按最近使用淘汰：
      * 已保存的强度与编辑中（未保存）的强度各占一个条目，互不覆盖。真正开始重建前调用 [onBuild]。
      * 两个强度都为 0 时无需基底，返回 false；否则返回是否新建了条目。
      */
-    suspend fun updatePhotonDenoiseBase(
+    suspend fun updateAzxDenoiseBase(
         context: Context,
         photoId: String,
         source: File,
@@ -124,10 +124,10 @@ class PhotoProcessor(
         val luma = DenoiseStrength.clamp(noiseReduction)
         val chroma = DenoiseStrength.clamp(chromaNoiseReduction)
         if (luma <= 0f && chroma <= 0f) return false
-        val dir = GalleryManager.getPhotonDenoiseDir(context, photoId)
-        photonDenoiseBaseMutex.withLock {
-            val key = withContext(Dispatchers.IO) { photonDenoiseKey(source, luma, chroma, sensorIso) }
-            if (withContext(Dispatchers.IO) { findPhotonDenoiseEntry(dir, key)?.touch() } != null) return false
+        val dir = GalleryManager.getAzxDenoiseDir(context, photoId)
+        azxDenoiseBaseMutex.withLock {
+            val key = withContext(Dispatchers.IO) { azxDenoiseKey(source, luma, chroma, sensorIso) }
+            if (withContext(Dispatchers.IO) { findAzxDenoiseEntry(dir, key)?.touch() } != null) return false
             onBuild()
             val input = GalleryManager.loadBitmap(context, Uri.fromFile(source)) ?: return false
             val denoised = try {
@@ -139,7 +139,7 @@ class PhotoProcessor(
             input.recycle()
             if (denoised === input) return false
             val written = withContext(Dispatchers.IO) {
-                val entry = PhotonDenoiseEntry.of(dir, key)
+                val entry = AzxDenoiseEntry.of(dir, key)
                 val tmp = File(dir, "${entry.image.name}.tmp")
                 try {
                     tmp.outputStream().use { denoised.compress(Bitmap.CompressFormat.JPEG, 95, it) }
@@ -150,20 +150,20 @@ class PhotoProcessor(
                 (tmp.renameTo(entry.image) || run { tmp.delete(); false }).also {
                     if (it) {
                         entry.keyFile.writeText(key)
-                        prunePhotonDenoiseEntries(dir)
+                        pruneAzxDenoiseEntries(dir)
                     }
                 }
             }
-            if (written) PLog.d("PhotoProcessor", "Photon denoise base rebuilt: $photoId luma=$luma chroma=$chroma")
+            if (written) PLog.d("PhotoProcessor", "Azx denoise base rebuilt: $photoId luma=$luma chroma=$chroma")
             return written
         }
     }
 
     /**
      * 加载 [source] 在给定强度下的降噪基底，没有时返回 null（不降噪）。只读取：基底只在
-     * 编辑页降噪滑块松手时由 [updatePhotonDenoiseBase] 生成，其他入口从不跑降噪。
+     * 编辑页降噪滑块松手时由 [updateAzxDenoiseBase] 生成，其他入口从不跑降噪。
      */
-    suspend fun loadPhotonDenoiseBase(
+    suspend fun loadAzxDenoiseBase(
         context: Context,
         photoId: String,
         source: File,
@@ -172,12 +172,12 @@ class PhotoProcessor(
         sensorIso: Int?,
         maxEdge: Int? = null,
     ): Bitmap? {
-        return withPhotonDenoiseBase(context, photoId, source, noiseReduction, chromaNoiseReduction, sensorIso) {
+        return withAzxDenoiseBase(context, photoId, source, noiseReduction, chromaNoiseReduction, sensorIso) {
             GalleryManager.loadBitmap(context, Uri.fromFile(it), maxEdge)
         }
     }
 
-    internal suspend fun <T> withPhotonDenoiseBase(
+    internal suspend fun <T> withAzxDenoiseBase(
         context: Context,
         photoId: String,
         source: File,
@@ -189,51 +189,51 @@ class PhotoProcessor(
         val luma = DenoiseStrength.clamp(noiseReduction)
         val chroma = DenoiseStrength.clamp(chromaNoiseReduction)
         if (luma <= 0f && chroma <= 0f) return null
-        val dir = GalleryManager.getPhotonDenoiseDir(context, photoId)
-        return photonDenoiseBaseMutex.withLock {
+        val dir = GalleryManager.getAzxDenoiseDir(context, photoId)
+        return azxDenoiseBaseMutex.withLock {
             withContext(Dispatchers.IO) {
-                findPhotonDenoiseEntry(dir, photonDenoiseKey(source, luma, chroma, sensorIso))?.touch()?.let {
+                findAzxDenoiseEntry(dir, azxDenoiseKey(source, luma, chroma, sensorIso))?.touch()?.let {
                     use(it.image)
                 }
             }
         }
     }
 
-    private class PhotonDenoiseEntry(val image: File, val keyFile: File) {
+    private class AzxDenoiseEntry(val image: File, val keyFile: File) {
         fun touch() = apply { image.setLastModified(System.currentTimeMillis()) }
 
         companion object {
-            fun of(dir: File, key: String): PhotonDenoiseEntry {
-                val stem = "$PHOTON_DENOISE_PREFIX${Integer.toHexString(key.hashCode())}"
-                return PhotonDenoiseEntry(File(dir, "$stem.jpg"), File(dir, "$stem.key"))
+            fun of(dir: File, key: String): AzxDenoiseEntry {
+                val stem = "$AZX_DENOISE_PREFIX${Integer.toHexString(key.hashCode())}"
+                return AzxDenoiseEntry(File(dir, "$stem.jpg"), File(dir, "$stem.key"))
             }
         }
     }
 
-    private fun findPhotonDenoiseEntry(dir: File, key: String): PhotonDenoiseEntry? =
-        PhotonDenoiseEntry.of(dir, key).takeIf {
+    private fun findAzxDenoiseEntry(dir: File, key: String): AzxDenoiseEntry? =
+        AzxDenoiseEntry.of(dir, key).takeIf {
             it.image.exists() && it.keyFile.exists() && it.keyFile.readText() == key
         }
 
-    private fun prunePhotonDenoiseEntries(dir: File) {
-        val files = dir.listFiles { file -> file.name.startsWith(PHOTON_DENOISE_PREFIX) } ?: return
+    private fun pruneAzxDenoiseEntries(dir: File) {
+        val files = dir.listFiles { file -> file.name.startsWith(AZX_DENOISE_PREFIX) } ?: return
         val stems = files.groupBy { it.nameWithoutExtension }
         stems.entries
             .sortedByDescending { (_, group) -> group.firstOrNull { it.extension == "jpg" }?.lastModified() ?: 0L }
-            .drop(PHOTON_DENOISE_MAX_ENTRIES)
+            .drop(AZX_DENOISE_MAX_ENTRIES)
             .forEach { (_, group) -> group.forEach(File::delete) }
         // 旧版单槽基底
-        File(dir, "photon_denoise.jpg").delete()
-        File(dir, "photon_denoise.key").delete()
+        File(dir, "azx_denoise.jpg").delete()
+        File(dir, "azx_denoise.key").delete()
     }
 
     /**
      * 源文件以内容 CRC32 标识（按路径、修改时间、大小缓存）：bokeh.jpg 等派生文件会被原样重写，
      * 只看修改时间会让内容未变的基底失效。
      */
-    private fun photonDenoiseKey(source: File, luma: Float, chroma: Float, sensorIso: Int?): String {
+    private fun azxDenoiseKey(source: File, luma: Float, chroma: Float, sensorIso: Int?): String {
         val stamp = "${source.absolutePath}|${source.lastModified()}|${source.length()}"
-        val crc = photonDenoiseSourceCrc[stamp] ?: CRC32().run {
+        val crc = azxDenoiseSourceCrc[stamp] ?: CRC32().run {
             source.inputStream().use { input ->
                 val buffer = ByteArray(1 shl 16)
                 while (true) {
@@ -244,8 +244,8 @@ class PhotoProcessor(
             }
             value
         }.also {
-            if (photonDenoiseSourceCrc.size > 64) photonDenoiseSourceCrc.clear()
-            photonDenoiseSourceCrc[stamp] = it
+            if (azxDenoiseSourceCrc.size > 64) azxDenoiseSourceCrc.clear()
+            azxDenoiseSourceCrc[stamp] = it
         }
         // The noise model signature retires bases built by another denoiser or calibration.
         val model = MgcBitmapNoiseModel.cacheSignature(sensorIso)
@@ -322,7 +322,7 @@ class PhotoProcessor(
             val aiFile = GalleryManager.getAiDenoiseFile(context, photoId)
             if (aiFile.exists()) {
                 // Luma noise reduction after AI denoise, as in [processBitmapSource].
-                val bitmap = loadPhotonDenoiseBase(
+                val bitmap = loadAzxDenoiseBase(
                     context, photoId, aiFile, resolveNoiseReduction(metadata, 0f), 0f, metadata.iso
                 ) ?: BitmapFactory.decodeFile(aiFile.absolutePath)
                 if (bitmap != null) {
@@ -761,7 +761,7 @@ class PhotoProcessor(
     }
 
     /**
-     * [processBitmap] of a non-RAW source file (original or AI base): the Photon denoise base of the
+     * [processBitmap] of a non-RAW source file (original or AI base): the Azx denoise base of the
      * saved strengths replaces it when one exists, otherwise the photo renders without denoise.
      * With a computational aperture the preview uses the selected model's bokeh rendition. The export uses it
      * as is instead of re-running the bokeh pass on the undenoised source.
@@ -776,7 +776,7 @@ class PhotoProcessor(
         loadSource: () -> Bitmap?,
     ): Bitmap? {
         val bokehFile = GalleryManager.getCachedBokehFile(context, photoId, metadata)
-        val base = loadPhotonDenoiseBase(
+        val base = loadAzxDenoiseBase(
             context = context,
             photoId = photoId,
             source = bokehFile ?: source,
@@ -886,8 +886,8 @@ class PhotoProcessor(
         dngFilePath = dngPath,
         includeHdrReference = includeHdrReference,
         includeHdrSidecar = originalRenderSettings != null,
-        photonHdrRatio = RawPhotonHdrMetadata.read(metadata.customProperties),
-        photonSourceToShortGain = RawPhotonHdrMetadata.readFinalShortGain(metadata.customProperties),
+        azxHdrRatio = RawAzxHdrMetadata.read(metadata.customProperties),
+        azxSourceToShortGain = RawAzxHdrMetadata.readFinalShortGain(metadata.customProperties),
         aspectRatio = resolveRawAspectRatio(metadata),
         cropRegion = metadata.cropRegion,
         rotation = metadata.rotation,
@@ -1077,7 +1077,7 @@ class PhotoProcessor(
      * @param sharpening 锐化强度
      * @return 处理后的 Bitmap
      *
-     * 不做降噪：非 RAW 照片的降噪只来自滑块松手时生成的降噪基底（[loadPhotonDenoiseBase]），
+     * 不做降噪：非 RAW 照片的降噪只来自滑块松手时生成的降噪基底（[loadAzxDenoiseBase]），
      * 由调用方作为 [input] 传入；RAW 的降噪在 RAW 开发中完成。
      */
     suspend fun processBitmap(

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Photon Camera</string>
+    <string name="app_name">AzxCam</string>
     
     <!-- Camera Controls -->
     <string name="switch_camera">Changer de caméra</string>
@@ -163,7 +163,7 @@
     <string name="billing_feature_lifetime">Achat unique, utilisation à vie</string>
     <string name="billing_premium_get_access">Obtenir l\'accès Premium</string>
     <string name="billing_price_region_notice">Le prix varie selon la région</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">Débloquez tous les LUTs premium et soutenez-nous.</string>
     
     <!-- Custom Import -->
@@ -277,7 +277,7 @@
     
     <!-- About & Donation -->
     <string name="settings_donation">Don</string>
-    <string name="settings_donation_description">Soutenir le développement de Photon Camera</string>
+    <string name="settings_donation_description">Soutenir le développement de AzxCam</string>
     <string name="settings_default_focal_length">Distance focale par défaut</string>
     <string name="settings_default_focal_length_description">Définir la distance focale à basculer automatiquement au démarrage de l\'application.</string>
     <string name="refresh">Actualiser</string>
@@ -546,7 +546,7 @@
     <string name="video_microphone_external">Externe</string>
     <string name="video_bitrate_chip">Débit</string>
     <string name="video_bitrate_value">%1$d Mbit/s</string>
-    <string name="gallery_photon">Photon</string>
+    <string name="gallery_photon">AzxCam</string>
     <string name="gallery_system">Système</string>
     <string name="gallery_prepare_edit_failed">Impossible de préparer cette photo pour la retouche</string>
     <string name="gallery_group_today">Aujourd\'hui</string>
@@ -751,7 +751,7 @@
     <string name="settings_storage_path_video_description_arg">les vidéos</string>
     <string name="settings_storage_path_title">Dossier d\'enregistrement : %1$s</string>
     <string name="settings_storage_path_description">Choisissez où enregistrer %1$s</string>
-    <string name="settings_storage_path_dcim">Par défaut (DCIM/PhotonCamera)</string>
+    <string name="settings_storage_path_dcim">Par défaut (DCIM/AzxCam)</string>
     <string name="settings_storage_path_external_tree">Dossier…</string>
     <string name="settings_storage_path_external_selected">Dossier : %1$s</string>
     <string name="settings_storage_path_permission_failed">Impossible d\'enregistrer l\'autorisation du dossier</string>
@@ -1081,7 +1081,7 @@
     <string name="frame_editor_summary_divider">%1$s • %2$s • %3$.3f px</string>
     <string name="frame_editor_summary_spacer">ligne=%1$d • %2$.3f px</string>
     <string name="settings_community_group">Groupe communautaire</string>
-    <string name="settings_community_group_telegram_description">Telegram : https://t.me/photoncameraapp</string>
+    <string name="settings_community_group_telegram_description">Telegram : https://t.me/azxcamapp</string>
     <string name="settings_community_group_qq_description">Groupe QQ : 569605452</string>
     <string name="settings_check_update">Rechercher des mises à jour</string>
     <string name="settings_check_update_description">Version actuelle : %1$s</string>

@@ -3,17 +3,17 @@ package com.hinnka.mycamera.raw
 import kotlin.math.max
 
 /**
- * Phocus ColorCorrectAll camera-domain contract, adapted to PhotonCamera's
+ * Phocus ColorCorrectAll camera-domain contract, adapted to AzxCam's
  * black-subtracted and white-level-normalized RAW input.
  *
- * PhotonCamera expresses Phocus' active camera-gain and source-exposure terms
+ * AzxCam expresses Phocus' active camera-gain and source-exposure terms
  * in one canonical form: normalize the gains by their largest component, clamp
  * in camera space, and restore the factored scale through inputEV:
  *
  * camera = clamp(raw * normalizedGain / hrTrunc, 0, hrMax) * inputEV
  *
  * With no imported Phocus image-correction state, hrTrunc/hrMax are both one.
- * DNG BaselineExposure is the source exposure factor in PhotonCamera's already
+ * DNG BaselineExposure is the source exposure factor in AzxCam's already
  * white-level-normalized domain.
  */
 internal data class HncsCameraDomainContract(

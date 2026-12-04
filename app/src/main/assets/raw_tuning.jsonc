@@ -1,6 +1,6 @@
 // RAW tuning. Lens entries inherit omitted fields from common.
 {
-  "format": "photon_raw_tuning",
+  "format": "azx_raw_tuning",
   "version": 1,
   "common": {
     // Capture controls shared with the professional RAW settings.

@@ -36,7 +36,7 @@ internal data class GlesMgcRawBaseFrameSelection(
  * `MeasureSharpnessRaw` at libgcastartup.so+0x33bb2dc produces squared-gradient,
  * noise-correction and saturation terms. Its no-motion path at +0x33bbfe4 selects the upper
  * confidence score `sqr_gradient_sum - 0.95 * noise_correction_term`. MGC's ZSL selector at
- * +0x33b7418 prunes the oldest of eight candidates. Photon uses newest-first priority for cached
+ * +0x33b7418 prunes the oldest of eight candidates. Azx uses newest-first priority for cached
  * frames and earliest-first priority for forward bursts. No gyro term is supplied. Every per-pixel
  * operation and reduction runs in GLES; Kotlin reads one vec4 per measured frame.
  */

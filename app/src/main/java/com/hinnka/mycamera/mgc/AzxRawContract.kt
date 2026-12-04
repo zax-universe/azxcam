@@ -3,7 +3,7 @@ package com.hinnka.mycamera.mgc
 import android.content.Context
 import android.net.Uri
 
-object PhotonRawContract {
+object AzxRawContract {
     const val AUTHORITY_SUFFIX = ".mgc.raw"
 
     const val METHOD_BEGIN_RAW_SESSION = "beginRawSession"

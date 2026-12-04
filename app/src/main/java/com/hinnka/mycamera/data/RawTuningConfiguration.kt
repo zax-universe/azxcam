@@ -10,7 +10,7 @@ import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.hinnka.mycamera.camera.MultiFrameConfig
 import com.hinnka.mycamera.processor.DenoiseStrength
-import com.hinnka.mycamera.processor.PhotonImagingProfile
+import com.hinnka.mycamera.processor.AzxImagingProfile
 import com.hinnka.mycamera.raw.RawDenoiseDefaults
 import com.hinnka.mycamera.raw.RawNoiseProfileManager
 import com.hinnka.mycamera.raw.RawSharpeningDefaults
@@ -44,7 +44,7 @@ internal data class RawTuningSettings(
     val ultraHighResolutionSharpening: Float,
 )
 
-internal data class RawTuningImagingSnapshot(val profile: PhotonImagingProfile, val json: String)
+internal data class RawTuningImagingSnapshot(val profile: AzxImagingProfile, val json: String)
 
 internal class RawTuningConfiguration private constructor(
     val common: RawTuningOverride,
@@ -163,7 +163,7 @@ internal class RawTuningConfiguration private constructor(
     }
 
     companion object {
-        private const val FORMAT = "photon_raw_tuning"
+        private const val FORMAT = "azx_raw_tuning"
         private const val VERSION = 1
         private const val MAX_FILE_BYTES = 1024 * 1024
         private const val ASSET = "raw_tuning.jsonc"

@@ -36,7 +36,7 @@ import com.hinnka.mycamera.processor.GpuBayerSource
 import com.hinnka.mycamera.processor.GpuLinearRgbSource
 import com.hinnka.mycamera.processor.GpuLinearRgbStorage
 import com.hinnka.mycamera.processor.GpuStackCompletionTimeline
-import com.hinnka.mycamera.processor.PhotonStackDenoiseNoiseSource
+import com.hinnka.mycamera.processor.AzxStackDenoiseNoiseSource
 import com.hinnka.mycamera.processor.RawStackResult
 import com.hinnka.mycamera.processor.RawStackRuntimeDebug
 import com.hinnka.mycamera.utils.DngCaptureDiagnostics
@@ -243,8 +243,8 @@ class RawDemosaicProcessor {
             profileGainTableMap = baseMetadata?.profileGainTableMap,
             sceneHasFace = baseMetadata?.sceneHasFace ?: false,
             faceRects = baseMetadata?.faceRects ?: emptyList(),
-            photonSensorSizeGroup = baseMetadata?.photonSensorSizeGroup,
-            photonImagingTuning = baseMetadata?.photonImagingTuning,
+            azxSensorSizeGroup = baseMetadata?.azxSensorSizeGroup,
+            azxImagingTuning = baseMetadata?.azxImagingTuning,
         )
     }
 
@@ -1284,10 +1284,10 @@ class RawDemosaicProcessor {
                 }.onFailure { error ->
                     PLog.w(TAG, "MGC $mode could not measure merged noise", error)
                 }.getOrNull()
-                val profile = defaultDenoiseMetadata.resolvedPhotonImagingTuning
+                val profile = defaultDenoiseMetadata.resolvedAzxImagingTuning
                 val usesObservedNoise =
                     profile.noiseModel.stackDenoiseNoiseSource ==
-                        PhotonStackDenoiseNoiseSource.OBSERVED && observedStackNoise != null
+                        AzxStackDenoiseNoiseSource.OBSERVED && observedStackNoise != null
                 noiseModel = if (usesObservedNoise) "observed" else "metadata"
                 val denoiseConfig = timing.measure("noiseConfig") {
                     checkNotNull(
@@ -1467,7 +1467,7 @@ class RawDemosaicProcessor {
 
     // Fullscreen passes own their shader programs and lifecycle.
     private val fullscreenQuad = RawFullscreenQuad()
-    private val profileGainTableAlgorithm = DngPhotonProfileGainTableAlgorithm()
+    private val profileGainTableAlgorithm = DngAzxProfileGainTableAlgorithm()
     private val filmicHighlightReconstructionAlgorithm =
         DarktableFilmicHighlightReconstructionAlgorithm(fullscreenQuad)
     private val dcpTextureResources = DcpTextureResources()
@@ -1827,9 +1827,9 @@ class RawDemosaicProcessor {
         fotufilmDocument: FotufilmDocument? = null,
         rawRenderingEngine: RawRenderingEngine = RawRenderingEngine.AdobeCurve,
         rawToneMappingParameters: RawToneMappingParameters = RawToneMappingParameters.DEFAULT,
-        forceRegeneratePhotonPgtm: Boolean = false,
-        photonHdrRatio: Float? = null,
-        photonSourceToShortGain: Float? = null,
+        forceRegenerateAzxPgtm: Boolean = false,
+        azxHdrRatio: Float? = null,
+        azxSourceToShortGain: Float? = null,
         /** Persisted tuning SNRs of a merged capture ([RawMgcTuningSnr]). */
         mgcTuningSnr: RawMgcTuningSnr? = null,
         rawCfaCorrectionMode: String? = null,
@@ -1878,9 +1878,9 @@ class RawDemosaicProcessor {
                 fotufilmDocument = fotufilmDocument,
                 rawRenderingEngine = rawRenderingEngine,
                 rawToneMappingParameters = rawToneMappingParameters,
-                forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
-                photonHdrRatio = photonHdrRatio,
-                photonSourceToShortGain = photonSourceToShortGain,
+                forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
+                azxHdrRatio = azxHdrRatio,
+                azxSourceToShortGain = azxSourceToShortGain,
                 mgcTuningSnr = mgcTuningSnr,
                 rawCfaCorrectionMode = rawCfaCorrectionMode,
                 rawBlackBorderCrop = rawBlackBorderCrop,
@@ -1995,7 +1995,7 @@ class RawDemosaicProcessor {
         cropRegion: Rect?,
         rotation: Int,
         hdrNetMaxRatio: Float,
-        generatePhotonPgtm: Boolean,
+        generateAzxPgtm: Boolean,
         useQualcommAdrcPgtm: Boolean = false,
         statsBounds: Rect?,
         rawBlackPointCorrection: Float = 0f,
@@ -2032,11 +2032,11 @@ class RawDemosaicProcessor {
                 rawRenderingEngine = RawRenderingEngine.AdobeCurve,
                 rawToneMappingParameters = RawToneMappingParameters.DEFAULT.withProfileToneMapMode(
                     RawProfileToneMapMode.Default
-                ).withPhotonHdr(false),
+                ).withAzxHdr(false),
                 rawBlackBorderCrop = rawBlackBorderCrop,
                 captureHdrNetMaxRatio = hdrNetMaxRatio,
                 captureProfilePreparationRequested = true,
-                capturePhotonPgtmRequested = generatePhotonPgtm,
+                captureAzxPgtmRequested = generateAzxPgtm,
                 captureQualcommAdrcPgtmRequested = useQualcommAdrcPgtm,
                 captureProfileStatsBounds = statsBounds,
                 onCaptureProfilePrepared = { preparedResult = it },
@@ -2088,12 +2088,12 @@ class RawDemosaicProcessor {
         rawOutputUpscaleMode: RawOutputUpscaleMode = RawOutputUpscaleMode.DEFAULT,
         rawPhysicalOutputSize: Size? = null,
         includeHdrReference: Boolean,
-        photonHdrRatio: Float? = null,
-        photonSourceToShortGain: Float? = null,
+        azxHdrRatio: Float? = null,
+        azxSourceToShortGain: Float? = null,
         /** Persisted tuning SNRs of a merged capture ([RawMgcTuningSnr]). */
         mgcTuningSnr: RawMgcTuningSnr? = null,
         includeHdrSidecar: Boolean = false,
-        forceRegeneratePhotonPgtm: Boolean = false,
+        forceRegenerateAzxPgtm: Boolean = false,
         onMetadata: ((RawMetadata) -> Unit)? = null
     ): RawHdrRenderResult? = withRawHdrRenderResult {
         val dngFile = File(dngFilePath)
@@ -2146,9 +2146,9 @@ class RawDemosaicProcessor {
                 onMetadata = onMetadata,
                 includeHdrReference = includeHdrReference,
                 includeHdrSidecar = includeHdrSidecar,
-                forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
-                photonHdrRatio = photonHdrRatio,
-                photonSourceToShortGain = photonSourceToShortGain,
+                forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
+                azxHdrRatio = azxHdrRatio,
+                azxSourceToShortGain = azxSourceToShortGain,
                 mgcTuningSnr = mgcTuningSnr,
             )
         } catch (e: CancellationException) {
@@ -2211,8 +2211,8 @@ class RawDemosaicProcessor {
         rawOutputUpscaleMode: RawOutputUpscaleMode = RawOutputUpscaleMode.DEFAULT,
         rawPhysicalOutputSize: Size? = null,
         includeHdrReference: Boolean,
-        photonHdrRatio: Float? = null,
-        photonSourceToShortGain: Float? = null,
+        azxHdrRatio: Float? = null,
+        azxSourceToShortGain: Float? = null,
         /** Persisted tuning SNRs of a merged capture ([RawMgcTuningSnr]). */
         mgcTuningSnr: RawMgcTuningSnr? = null,
         includeHdrSidecar: Boolean = false,
@@ -2313,8 +2313,8 @@ class RawDemosaicProcessor {
                 includeHdrReference = includeHdrReference,
                 includeHdrSidecar = includeHdrSidecar,
                 sourceDngRenderPlan = embeddedDngRenderPlan,
-                photonHdrRatio = photonHdrRatio,
-                photonSourceToShortGain = photonSourceToShortGain,
+                azxHdrRatio = azxHdrRatio,
+                azxSourceToShortGain = azxSourceToShortGain,
                 mgcTuningSnr = mgcTuningSnr,
                 defaultCropIsAuthoritative = true,
             )
@@ -2382,9 +2382,9 @@ class RawDemosaicProcessor {
         fotufilmDocument: FotufilmDocument? = null,
         rawRenderingEngine: RawRenderingEngine = RawRenderingEngine.AdobeCurve,
         rawToneMappingParameters: RawToneMappingParameters = RawToneMappingParameters.DEFAULT,
-        forceRegeneratePhotonPgtm: Boolean = false,
-        photonHdrRatio: Float? = null,
-        photonSourceToShortGain: Float? = null,
+        forceRegenerateAzxPgtm: Boolean = false,
+        azxHdrRatio: Float? = null,
+        azxSourceToShortGain: Float? = null,
         /** Persisted tuning SNRs of a merged capture ([RawMgcTuningSnr]). */
         mgcTuningSnr: RawMgcTuningSnr? = null,
         rawCfaCorrectionMode: String? = null,
@@ -2398,7 +2398,7 @@ class RawDemosaicProcessor {
         includeHdrSidecar: Boolean = false,
         captureHdrNetMaxRatio: Float = RawSceneExposureMath.FAST_MOMENTS_MAX_HDR_RATIO,
         captureProfilePreparationRequested: Boolean = false,
-        capturePhotonPgtmRequested: Boolean = false,
+        captureAzxPgtmRequested: Boolean = false,
         captureQualcommAdrcPgtmRequested: Boolean = false,
         captureProfileStatsBounds: Rect? = null,
         onCaptureProfilePrepared: ((RawDngCaptureProfileResult?) -> Unit)? = null,
@@ -2634,10 +2634,10 @@ class RawDemosaicProcessor {
                 source.copy(
                     mgcSharpenTuningSnr = mgcTuningSnr.sharpen ?: source.mgcSharpenTuningSnr,
                     mgcDenoiseTuningSnr = mgcTuningSnr.denoise ?: source.mgcDenoiseTuningSnr,
-                    photonSensorSizeGroup = mgcTuningSnr.photonSensorSizeGroup ?: source.photonSensorSizeGroup,
+                    azxSensorSizeGroup = mgcTuningSnr.azxSensorSizeGroup ?: source.azxSensorSizeGroup,
                     mgcSharpenAttenuationScale =
                         source.mgcSharpenAttenuationScale ?: mgcTuningSnr.sharpenAttenuationScale,
-                    photonImagingTuning = source.photonImagingTuning
+                    azxImagingTuning = source.azxImagingTuning
                         ?: mgcTuningSnr.imagingTuningJson?.let { json ->
                             runCatching { RawTuningImagingCodec.parse(json) }
                                 .onFailure { error -> PLog.w(TAG, "Invalid saved RAW imaging tuning", error) }
@@ -2648,7 +2648,7 @@ class RawDemosaicProcessor {
             PLog.i(
                 TAG,
                 "MGC capture tuning restored sharpenSnr=${mgcTuningSnr.sharpen} " +
-                    "denoiseSnr=${mgcTuningSnr.denoise} imagingSnapshot=${actualMetadata?.photonImagingTuning != null}",
+                    "denoiseSnr=${mgcTuningSnr.denoise} imagingSnapshot=${actualMetadata?.azxImagingTuning != null}",
             )
         }
         if (dngFile != null) onMetadata?.invoke(requireNotNull(actualMetadata))
@@ -2768,30 +2768,30 @@ class RawDemosaicProcessor {
         val scansNegative = spektrafilmLut?.let { it.type == "negative" && it.tuning.scanFilm } == true
         val hdrReferenceSupported = !colorEngine.isFotufilm && !scansNegative
         val normalizedToneMappingParameters = rawToneMappingParameters.normalized()
-        val photonHdrRequested = normalizedToneMappingParameters.usePhotonHdr
+        val azxHdrRequested = normalizedToneMappingParameters.useAzxHdr
         val qualcommAdrcRequested = normalizedToneMappingParameters.useQualcommAdrc
-        val hasReusablePhotonPgtm = if (dngFile != null) {
-            embeddedDngProfiles.any { it.isPhotonHdr && it.hasProfileGainTableMap }
+        val hasReusableAzxPgtm = if (dngFile != null) {
+            embeddedDngProfiles.any { it.isAzxHdr && it.hasProfileGainTableMap }
         } else {
             sourceProfileGainTableMap != null
         }
         val hasReusableQualcommAdrcPgtm = if (dngFile != null) {
-            hasReusablePhotonPgtm && photonHdrRatio == null
+            hasReusableAzxPgtm && azxHdrRatio == null
         } else {
             sourceProfileGainTableMap != null
         }
         // Enabling HDRNet is a rendering contract, not merely a preference hint. Imported DNGs
-        // normally have no Photon profile to reuse, so every render entry point (including SDR
+        // normally have no Azx profile to reuse, so every render entry point (including SDR
         // and Ultra HDR export) must generate one instead of silently continuing without PGTM.
-        val regeneratePhotonPgtm = photonHdrRequested &&
-            (forceRegeneratePhotonPgtm || !hasReusablePhotonPgtm)
+        val regenerateAzxPgtm = azxHdrRequested &&
+            (forceRegenerateAzxPgtm || !hasReusableAzxPgtm)
         val regenerateQualcommAdrcPgtm = qualcommAdrcRequested &&
-            (forceRegeneratePhotonPgtm || !hasReusableQualcommAdrcPgtm)
-        val photonPgtmRegenerationTrigger = when {
-            !photonHdrRequested -> "disabled"
-            !regeneratePhotonPgtm -> "reuse-embedded"
-            forceRegeneratePhotonPgtm -> "explicit-force"
-            else -> "missing-photon-pgtm"
+            (forceRegenerateAzxPgtm || !hasReusableQualcommAdrcPgtm)
+        val azxPgtmRegenerationTrigger = when {
+            !azxHdrRequested -> "disabled"
+            !regenerateAzxPgtm -> "reuse-embedded"
+            forceRegenerateAzxPgtm -> "explicit-force"
+            else -> "missing-azx-pgtm"
         }
         val useAdobeProfilePipeline = colorEngine == RawRenderingEngine.AdobeCurve
         val embeddedProfileDecision = EmbeddedDngProfilePolicy.resolve(
@@ -2876,7 +2876,7 @@ class RawDemosaicProcessor {
             height = actualHeight,
             outputSourceBounds = outputSourceBounds,
         )
-        // Photon has historically processed the whole sensor before the final crop, so a small
+        // Azx has historically processed the whole sensor before the final crop, so a small
         // output crop does not make a 100 MP input cheap. Trigger on either effective output or
         // source processing footprint.
         val highResolutionOutput =
@@ -2885,14 +2885,14 @@ class RawDemosaicProcessor {
                 (rawPhysicalOutputSize != null &&
                     RawTilePlanner.shouldTile(outputGeometry.width, outputGeometry.height))
         val hasActiveWarp = applicableDngWarpRectilinear?.isNotEmpty() == true
-        val captureNeedsContinuousDemosaic = captureProfilePass && capturePhotonPgtmRequested
+        val captureNeedsContinuousDemosaic = captureProfilePass && captureAzxPgtmRequested
         val tileBlockingReason = when {
             !highResolutionOutput -> null
             actualSamplesPerPixel !in setOf(1, 3, 4) ->
                 "unsupported samplesPerPixel=$actualSamplesPerPixel"
             borrowedGpuSource != null -> "GPU-resident stacked source"
             borrowedDemosaicSource != null -> "GPU-resident prepared demosaic"
-            regeneratePhotonPgtm ->
+            regenerateAzxPgtm ->
                 "HDRNet PGTM regeneration requires continuous linear RGB"
             regenerateQualcommAdrcPgtm ->
                 "Qualcomm ADRC PGTM regeneration requires continuous linear RGB"
@@ -3021,8 +3021,8 @@ class RawDemosaicProcessor {
                 PLog.i(
                     TAG,
                     "RAW full upload deferred to bounded tiles: source=${actualWidth}x$actualHeight " +
-                        "tiles=${rawRenderTiles.size} photonPgtm=$photonHdrRequested " +
-                        "capturePgtm=$capturePhotonPgtmRequested",
+                        "tiles=${rawRenderTiles.size} azxPgtm=$azxHdrRequested " +
+                        "capturePgtm=$captureAzxPgtmRequested",
                 )
             } else if (borrowedGpuSource != null) {
                 if (rawTextureId != 0 && rawTextureId != borrowedGpuSource.textureId) {
@@ -3068,34 +3068,34 @@ class RawDemosaicProcessor {
 
         val oppoMasterToneMapActive = useAdobeProfilePipeline &&
             normalizedToneMappingParameters.useOppoMasterToneMap
-        val photonProfileGainTableMap = embeddedDngProfiles
-            .firstOrNull { it.isPhotonHdr && it.hasProfileGainTableMap }
+        val azxProfileGainTableMap = embeddedDngProfiles
+            .firstOrNull { it.isAzxHdr && it.hasProfileGainTableMap }
             ?.profileGainTableMap
         val selectedProfileGainTableMap = selectedEmbeddedDngProfile
-            ?.takeUnless { it.isPhotonHdr }
+            ?.takeUnless { it.isAzxHdr }
             ?.profileGainTableMap
             ?.takeIf { it.isValid }
         val selectedEmbeddedProfileIsActive = useAdobeProfilePipeline &&
             !hasDcpSelection &&
             normalizedToneMappingParameters.profileToneMapMode == RawProfileToneMapMode.Profile
         val embeddedProfileGainTableMap = when {
-            regeneratePhotonPgtm || regenerateQualcommAdrcPgtm -> null
-            photonHdrRequested || qualcommAdrcRequested -> photonProfileGainTableMap
+            regenerateAzxPgtm || regenerateQualcommAdrcPgtm -> null
+            azxHdrRequested || qualcommAdrcRequested -> azxProfileGainTableMap
                 ?: sourceProfileGainTableMap.takeIf { dngFile == null }
             selectedEmbeddedProfileIsActive -> selectedProfileGainTableMap
             else -> null
         }
-        PLog.i(TAG, "RAW_PHOTON_HDR requested=$photonHdrRequested " +
+        PLog.i(TAG, "RAW_AZX_HDR requested=$azxHdrRequested " +
             "qualcommAdrc=$qualcommAdrcRequested " +
-            "regenerate=$regeneratePhotonPgtm regenerateQualcomm=$regenerateQualcommAdrcPgtm " +
-            "trigger=$photonPgtmRegenerationTrigger " +
-            "reusablePhotonPgtm=$hasReusablePhotonPgtm " +
+            "regenerate=$regenerateAzxPgtm regenerateQualcomm=$regenerateQualcommAdrcPgtm " +
+            "trigger=$azxPgtmRegenerationTrigger " +
+            "reusableAzxPgtm=$hasReusableAzxPgtm " +
             "activeMap=${when {
-                regeneratePhotonPgtm -> "generate-photon"
+                regenerateAzxPgtm -> "generate-azx"
                 regenerateQualcommAdrcPgtm -> "generate-qualcomm-adrc"
                 embeddedProfileGainTableMap == null -> "none"
                 qualcommAdrcRequested -> "qualcomm-adrc"
-                photonHdrRequested -> "photon"
+                azxHdrRequested -> "azx"
                 else -> "selected-native-profile"
             }}")
         if (embeddedDngProfiles.isNotEmpty() || sourceProfileGainTableMap != null) {
@@ -3104,12 +3104,12 @@ class RawDemosaicProcessor {
                 "DNG embedded profile: " +
                     "action=${if (embeddedProfileDecision.applyEmbeddedProfile) "apply" else "disable"} " +
                     "selected=${selectedEmbeddedDngProfile?.profileName ?: "none"} " +
-                    "engine=$colorEngine customDcp=$hasDcpSelection photonHdr=$photonHdrRequested " +
+                    "engine=$colorEngine customDcp=$hasDcpSelection azxHdr=$azxHdrRequested " +
                     "pgtmSource=${when {
-                        regeneratePhotonPgtm ->
-                            "regenerate-hdrnet:$photonPgtmRegenerationTrigger"
+                        regenerateAzxPgtm ->
+                            "regenerate-hdrnet:$azxPgtmRegenerationTrigger"
                         embeddedProfileGainTableMap == null -> "none"
-                        photonHdrRequested -> "photon-hdr"
+                        azxHdrRequested -> "azx-hdr"
                         else -> "selected-profile"
                     }}"
             )
@@ -3225,7 +3225,7 @@ class RawDemosaicProcessor {
                     "calibration=${if (directCameraInput) "M9" else "capture-device"} " +
                     "curve=${it.curveIndex} " +
                     "matrix=2 branch=R>=G contrast=2 saturation=2 localMapping=shared-PGTM " +
-                    "photonHdr=${normalizedToneMappingParameters.usePhotonHdr}")
+                    "azxHdr=${normalizedToneMappingParameters.useAzxHdr}")
             }
         } else null
         val canonRenderPlan = if (colorEngine.isCanon) {
@@ -3238,7 +3238,7 @@ class RawDemosaicProcessor {
                 "input=wb-camera-rgb profileToCamera=${cameraInputTransform.contentToString()} " +
                 "target=${targetCamera?.assetPath} position=after-public-pgtm " +
                 "kernel=0x1f5b20 nativeOutput=YUV referenceISO=100 " +
-                "photonHdr=${normalizedToneMappingParameters.usePhotonHdr}")
+                "azxHdr=${normalizedToneMappingParameters.useAzxHdr}")
         }
         if (colorEngine.isLumix) {
             PLog.i(TAG, "Lumix S9 equivalent Camera RGB pipeline: style=${normalizedToneMappingParameters.lumixPhotoStyle} " +
@@ -3322,7 +3322,7 @@ class RawDemosaicProcessor {
                 } else if (
                     captureProfilePreparationRequested &&
                     !captureNeedsContinuousDemosaic &&
-                    !capturePhotonPgtmRequested
+                    !captureAzxPgtmRequested
                 ) {
                     PLog.d(
                         TAG,
@@ -3420,7 +3420,7 @@ class RawDemosaicProcessor {
             }
 
             if (captureProfilePass) {
-                val captureUsesHdrNet = capturePhotonPgtmRequested && !captureQualcommAdrcPgtmRequested
+                val captureUsesHdrNet = captureAzxPgtmRequested && !captureQualcommAdrcPgtmRequested
                 val processingBounds = captureProfileStatsBounds ?: outputSourceBounds
                 val initialBaselineExposureEv = DngBaselineExposure.sanitize(
                     actualMetadata.baselineExposure,
@@ -3430,7 +3430,7 @@ class RawDemosaicProcessor {
                 val captureProfileOutput = when {
                     captureUsesHdrNet -> {
                         generateProfileGainTableMapOnGpu(
-                            mode = DngPhotonProfileGainTableAlgorithm.Mode.HDR_NET,
+                            mode = DngAzxProfileGainTableAlgorithm.Mode.HDR_NET,
                             context = context.applicationContext,
                             linearRgbTextureId = demosaicTextureId,
                             width = actualWidth,
@@ -3446,9 +3446,9 @@ class RawDemosaicProcessor {
                             warpRectilinear = null,
                         )
                     }
-                    capturePhotonPgtmRequested && captureQualcommAdrcPgtmRequested -> {
+                    captureAzxPgtmRequested && captureQualcommAdrcPgtmRequested -> {
                         generateProfileGainTableMapOnGpu(
-                            mode = DngPhotonProfileGainTableAlgorithm.Mode.QUALCOMM_ADRC,
+                            mode = DngAzxProfileGainTableAlgorithm.Mode.QUALCOMM_ADRC,
                             context = context.applicationContext,
                             linearRgbTextureId = demosaicTextureId,
                             width = actualWidth,
@@ -3473,7 +3473,7 @@ class RawDemosaicProcessor {
                     selectedCaptureSourceToShortGain != null && selectedCaptureHdrRatio != null
                 ) {
                     buildString {
-                        appendLine("PhotonCamera RAW AE SummaryText v1")
+                        appendLine("AzxCam RAW AE SummaryText v1")
                         appendLine("hdrNetExposureTarget=GPU_AE")
                         appendLine("hdrNetFinalShortGain=$selectedCaptureSourceToShortGain")
                         appendLine("hdrNetFinalLongGain=${selectedCaptureSourceToShortGain * selectedCaptureHdrRatio}")
@@ -3483,7 +3483,7 @@ class RawDemosaicProcessor {
                     null
                 }
                 val captureProfileFailed =
-                    capturePhotonPgtmRequested && captureProfileGainTableMap == null
+                    captureAzxPgtmRequested && captureProfileGainTableMap == null
                 val reusableDemosaicSource = if (
                     !captureProfileFailed &&
                     captureNeedsContinuousDemosaic &&
@@ -3511,18 +3511,18 @@ class RawDemosaicProcessor {
             }
 
             var hdrNetSceneExposureGain = RawHdrReferenceMath.hdrNetSceneExposureGain(
-                photonHdrRatio, photonSourceToShortGain,
+                azxHdrRatio, azxSourceToShortGain,
             )
-            if (regeneratePhotonPgtm) {
-                val persistedHdrRatio = photonHdrRatio?.takeIf { it.isFinite() && it >= 1f }
-                val persistedSourceToShortGain = photonSourceToShortGain
+            if (regenerateAzxPgtm) {
+                val persistedHdrRatio = azxHdrRatio?.takeIf { it.isFinite() && it >= 1f }
+                val persistedSourceToShortGain = azxSourceToShortGain
                     ?.takeIf { it.isFinite() && it > 0f }
                 val canMeterExposure = actualMetadata.iso > 0 && actualMetadata.shutterSpeed > 0L &&
                     actualMetadata.aperture.isFinite() && actualMetadata.aperture > 0f &&
                     actualMetadata.exposureCompensation.isFinite()
                 // Explicit refresh re-meters sources whose saved gain may predate
                 // source-baseline calibration. Ordinary rendering can reuse the saved profile.
-                val refreshSourceExposure = forceRegeneratePhotonPgtm && canMeterExposure &&
+                val refreshSourceExposure = forceRegenerateAzxPgtm && canMeterExposure &&
                     DngBaselineExposure.sanitize(actualMetadata.baselineExposure) != 0f
                 val exposureOverride = when {
                     persistedSourceToShortGain != null && persistedHdrRatio != null && !refreshSourceExposure ->
@@ -3538,8 +3538,8 @@ class RawDemosaicProcessor {
                 } else {
                     null
                 } ?: RawSceneExposureMath.FAST_MOMENTS_MAX_HDR_RATIO
-                val regeneratedPhotonPgtm = generateProfileGainTableMapOnGpu(
-                    mode = DngPhotonProfileGainTableAlgorithm.Mode.HDR_NET,
+                val regeneratedAzxPgtm = generateProfileGainTableMapOnGpu(
+                    mode = DngAzxProfileGainTableAlgorithm.Mode.HDR_NET,
                     context = context.applicationContext,
                     linearRgbTextureId = demosaicTextureId,
                     width = actualWidth,
@@ -3555,33 +3555,33 @@ class RawDemosaicProcessor {
                     colorCorrectionMatrix = linearColorCorrectionMatrix,
                     warpRectilinear = null,
                 )
-                if (regeneratedPhotonPgtm == null) {
+                if (regeneratedAzxPgtm == null) {
                     PLog.e(TAG, "HDRNet PGTM regeneration failed for RAW refresh")
                     return@withContext null
                 }
                 actualMetadata = actualMetadata.copy(
-                    profileGainTableMap = regeneratedPhotonPgtm.map,
+                    profileGainTableMap = regeneratedAzxPgtm.map,
                 )
                 hasProfileGainTableMap = true
                 hdrNetSceneExposureGain = RawHdrReferenceMath.hdrNetSceneExposureGain(
-                    regeneratedPhotonPgtm.hdrRatio,
-                    regeneratedPhotonPgtm.sourceToShortGain,
+                    regeneratedAzxPgtm.hdrRatio,
+                    regeneratedAzxPgtm.sourceToShortGain,
                 )
                 PLog.i(
                     TAG,
                     "HDRNet PGTM regenerated for RAW refresh: " +
-                        "${regeneratedPhotonPgtm.map.mapPointsH}x" +
-                        "${regeneratedPhotonPgtm.map.mapPointsV}x" +
-                        regeneratedPhotonPgtm.map.mapPointsN +
-                        " hdrRatio=${regeneratedPhotonPgtm.hdrRatio}" +
-                        " finalShortGain=${regeneratedPhotonPgtm.sourceToShortGain}",
+                        "${regeneratedAzxPgtm.map.mapPointsH}x" +
+                        "${regeneratedAzxPgtm.map.mapPointsV}x" +
+                        regeneratedAzxPgtm.map.mapPointsN +
+                        " hdrRatio=${regeneratedAzxPgtm.hdrRatio}" +
+                        " finalShortGain=${regeneratedAzxPgtm.sourceToShortGain}",
                 )
             } else if (regenerateQualcommAdrcPgtm) {
                 val maxHdrRatio = ContentRepository.getInstance(context)
                     .userPreferencesRepository.userPreferences.firstOrNull()?.mlAeMaxHdrRatio
                     ?: RawSceneExposureMath.FAST_MOMENTS_MAX_HDR_RATIO
                 val regeneratedQualcommPgtm = generateProfileGainTableMapOnGpu(
-                    mode = DngPhotonProfileGainTableAlgorithm.Mode.QUALCOMM_ADRC,
+                    mode = DngAzxProfileGainTableAlgorithm.Mode.QUALCOMM_ADRC,
                     context = context.applicationContext,
                     linearRgbTextureId = demosaicTextureId,
                     width = actualWidth,
@@ -3618,12 +3618,12 @@ class RawDemosaicProcessor {
             // color map must therefore execute after PGTM; Local Laplacian and ordinary DNG
             // profile maps retain their existing ordering.
             val deferDcpHueSatUntilAfterPgtm =
-                photonHdrRequested && hasProfileGainTableMap &&
-                    (regeneratePhotonPgtm ||
-                        photonHdrRatio?.let { it.isFinite() && it >= 1f } == true)
+                azxHdrRequested && hasProfileGainTableMap &&
+                    (regenerateAzxPgtm ||
+                        azxHdrRatio?.let { it.isFinite() && it >= 1f } == true)
 
             // BaselineExposure is source metadata plus an optional classic auto-exposure offset.
-            // Photon HDR never changes it. Rendering only applies explicit edit controls.
+            // Azx HDR never changes it. Rendering only applies explicit edit controls.
             val effectiveExposureCompensation = rawExposureCompensation
             val effectiveHighlightsAdjustment = rawHighlightsAdjustment
             val engineDefaultExposureCompensation = colorEngine.defaultExposureCompensationEv
@@ -3643,7 +3643,7 @@ class RawDemosaicProcessor {
             // physical long gain and recipe EV explicit for the HDR scene reference rather
             // than inferring either from PGTM weights; apply the user's edit EV once.
             val hdrReferenceSceneExposureGain = hdrNetSceneExposureGain
-                ?.takeIf { photonHdrRequested && hasProfileGainTableMap }
+                ?.takeIf { azxHdrRequested && hasProfileGainTableMap }
                 ?.let { it * 2f.pow(profileExposureCompensation) }
                 ?: profileExposureUniforms.linearGain
             val shadowsHighlightsParams = ShadowsHighlightsParams(
@@ -4983,7 +4983,7 @@ class RawDemosaicProcessor {
     }
 
     private fun generateProfileGainTableMapOnGpu(
-        mode: DngPhotonProfileGainTableAlgorithm.Mode,
+        mode: DngAzxProfileGainTableAlgorithm.Mode,
         context: Context,
         linearRgbTextureId: Int,
         width: Int,
@@ -4997,9 +4997,9 @@ class RawDemosaicProcessor {
         hdrNetMaxRatio: Float = RawSceneExposureMath.FAST_MOMENTS_MAX_HDR_RATIO,
         hdrNetExposureOverride: Pair<Float, Float>? = null,
         warpRectilinear: FloatArray? = null,
-    ): DngPhotonProfileGainTableAlgorithm.Output? {
+    ): DngAzxProfileGainTableAlgorithm.Output? {
         return profileGainTableAlgorithm.execute(
-            DngPhotonProfileGainTableAlgorithm.Input(
+            DngAzxProfileGainTableAlgorithm.Input(
                 mode = mode,
                 context = context,
                 linearRgbTextureId = linearRgbTextureId,
@@ -7521,11 +7521,11 @@ class RawDemosaicProcessor {
             samplesPerPixel = samplesPerPixel,
         ) }
         // V25 EstimateSnr (0x5EDD674): absent mean and unapplied gain use 0.18.
-        // Photon does not carry MGC's unapplied gain; do not substitute display EV.
+        // Azx does not carry MGC's unapplied gain; do not substitute display EV.
         val signal = measuredSignal ?: if (needsSingleFrameDenoiseSnr) {
             SingleImageDenoiseTuning.MISSING_REFERENCE_SIGNAL
         } else {
-            resolvedPhotonImagingTuning.noiseModel.missingReferenceSignal
+            resolvedAzxImagingTuning.noiseModel.missingReferenceSignal
         }
         val signalElapsedMs = (System.nanoTime() - signalStartNs) / 1_000_000L
         // The same model MGC denoise consumes.
@@ -7638,7 +7638,7 @@ class RawDemosaicProcessor {
             snr = snr,
             curveStrength = curveStrength,
             haloSuppression = haloSuppression,
-            tuning = metadata.resolvedPhotonImagingTuning.sharpen,
+            tuning = metadata.resolvedAzxImagingTuning.sharpen,
         )
     }
 

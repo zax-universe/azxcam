@@ -3,7 +3,7 @@ package com.hinnka.mycamera.mgc
 import android.content.Context
 import android.net.Uri
 
-object PhotonLookContract {
+object AzxLookContract {
     const val AUTHORITY_SUFFIX = ".mgc.look"
     const val METHOD_GET_LOOK_SNAPSHOT = "getLookSnapshot"
 

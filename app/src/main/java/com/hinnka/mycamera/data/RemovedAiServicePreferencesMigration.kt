@@ -38,7 +38,7 @@ internal class RemovedAiServicePreferencesMigration : DataMigration<Preferences>
     private companion object {
         const val TAG = "RemovedAiServicePrefs"
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
-        const val API_KEY_ENCRYPTION_KEY_ALIAS = "photon_openai_api_key_v1"
+        const val API_KEY_ENCRYPTION_KEY_ALIAS = "azx_openai_api_key_v1"
 
         val REMOVED_KEYS: List<Preferences.Key<*>> = listOf(
             stringPreferencesKey("openai_api_key"),

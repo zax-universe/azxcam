@@ -173,7 +173,7 @@ internal class VideoRenderTiming private constructor(private val role: String) {
     companion object {
         private const val TAG = "VideoTiming"
         fun create(role: String): VideoRenderTiming? =
-            if (BuildConfig.DEBUG && SystemPropertiesUtil.get("debug.photon.video.timing") == "true") {
+            if (BuildConfig.DEBUG && SystemPropertiesUtil.get("debug.azx.video.timing") == "true") {
                 VideoRenderTiming(role)
             } else null
     }

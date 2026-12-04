@@ -1,6 +1,6 @@
 package com.hinnka.mycamera.raw
 
-import com.hinnka.mycamera.processor.photonSharpenContrastKnots
+import com.hinnka.mycamera.processor.azxSharpenContrastKnots
 
 /**
  * GLES implementation of MGC 9.6.080 V24 `gcam::SharpenTo16Bit` (libgcastartup.so entry
@@ -72,8 +72,8 @@ internal object GlesMgcSharpenShaders {
         uniform highp sampler2D uLevel1;
         uniform highp sampler2D uLevel2;
         // One input contrast axis, with the three band deltas packed alongside each knot.
-        uniform highp vec4 uSharpenResponse[${photonSharpenContrastKnots.size}];
-        uniform highp vec3 uSharpenSlope[${photonSharpenContrastKnots.lastIndex}];
+        uniform highp vec4 uSharpenResponse[${azxSharpenContrastKnots.size}];
+        uniform highp vec3 uSharpenSlope[${azxSharpenContrastKnots.lastIndex}];
         uniform float uLowerScale;
         uniform float uUpperScale;
 
@@ -93,7 +93,7 @@ internal object GlesMgcSharpenShaders {
         float bandResponse(int band, float d) {
             float magnitude = abs(d);
             int lower = 0;
-            int upper = ${photonSharpenContrastKnots.lastIndex};
+            int upper = ${azxSharpenContrastKnots.lastIndex};
             vec4 lastResponse = uSharpenResponse[upper];
             if (magnitude >= lastResponse.x) {
                 return d + sign(d) * lastResponse[band + 1];

@@ -4,7 +4,7 @@ import android.content.Context
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.CustomImportManager
 import com.hinnka.mycamera.processor.CalibratedRawNoiseProfile
-import com.hinnka.mycamera.processor.PhotonCoreImagingTuning
+import com.hinnka.mycamera.processor.AzxCoreImagingTuning
 import com.hinnka.mycamera.processor.RawNoiseProfileSelection
 import com.hinnka.mycamera.utils.PLog
 import java.util.Locale
@@ -88,7 +88,7 @@ class RawNoiseProfileManager(context: Context) {
         const val GALAXY_M51_PROFILE_ID = "builtin_noise_galaxym51_gc5035_54"
         const val PIXEL5_PROFILE_ID = "builtin_noise_pixel5_agc"
         const val PIXEL8_PRO_PROFILE_ID = "builtin_noise_pixel8_pro"
-        const val DEFAULT_PROFILE_ID = PhotonCoreImagingTuning.DEFAULT_CAPTURE_NOISE_PROFILE_ID
+        const val DEFAULT_PROFILE_ID = AzxCoreImagingTuning.DEFAULT_CAPTURE_NOISE_PROFILE_ID
 
         private val BUILT_IN_PROFILES = listOf(
             RawNoiseProfileInfo(

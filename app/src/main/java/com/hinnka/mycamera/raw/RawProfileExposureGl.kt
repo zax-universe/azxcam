@@ -74,7 +74,7 @@ object RawProfileExposureGl {
         }
 
         val white = 2.0.pow(-max(0.0, exposureEv.toDouble()))
-        // Photon supplies normalized Stage 3 input and consumes BaselineExposure in this ramp,
+        // Azx supplies normalized Stage 3 input and consumes BaselineExposure in this ramp,
         // so the Stage3Gain term from dng_render is one here.
         val black = when (defaultBlackRender) {
             DcpDefaultBlackRender.Auto -> blackRenderShadows.toDouble().coerceAtLeast(0.0) *

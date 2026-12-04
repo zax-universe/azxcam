@@ -1,7 +1,7 @@
 package com.hinnka.mycamera.raw
 
 import android.opengl.GLES30
-import com.hinnka.mycamera.processor.photonSharpenContrastKnots
+import com.hinnka.mycamera.processor.azxSharpenContrastKnots
 
 /**
  * Runs [GlesMgcSharpenShaders] (MGC V24 SharpenTo16Bit) from an encoded RGBA16F texture into an
@@ -149,13 +149,13 @@ internal class GlesMgcSharpen {
      * A response uniform stores the input knot followed by the three effective contrast deltas.
      */
     class KernelUniforms(contrastDeltas: FloatArray, attenuation: Float) {
-        private val responses = FloatArray(4 * photonSharpenContrastKnots.size)
-        private val slopes = FloatArray(3 * photonSharpenContrastKnots.lastIndex)
+        private val responses = FloatArray(4 * azxSharpenContrastKnots.size)
+        private val slopes = FloatArray(3 * azxSharpenContrastKnots.lastIndex)
         private val lowerScale = 1f - attenuation
         private val upperScale = 1f + attenuation
 
         init {
-            val knots = photonSharpenContrastKnots
+            val knots = azxSharpenContrastKnots
             require(contrastDeltas.size == 3 * knots.size)
             for (point in knots.indices) {
                 responses[4 * point] = knots[point]

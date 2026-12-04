@@ -93,7 +93,7 @@ import com.hinnka.mycamera.ui.settings.PhantomPipCropScreen
 import com.hinnka.mycamera.ui.settings.SettingsScreen
 import com.hinnka.mycamera.ui.settings.PresetEditorScreen
 import com.hinnka.mycamera.ui.settings.PresetManagementScreen
-import com.hinnka.mycamera.ui.theme.PhotonCameraTheme
+import com.hinnka.mycamera.ui.theme.AzxCamTheme
 import com.hinnka.mycamera.update.AppUpdateManager
 import com.hinnka.mycamera.utils.BuglyHelper
 import com.hinnka.mycamera.utils.DeviceUtil
@@ -136,7 +136,7 @@ object Routes {
 
     fun filmDetail(filmId: String) = "film_detail/$filmId"
 
-    fun photoDetail(tab: GalleryTab = GalleryTab.PHOTON, index: Int = 0, photoId: String? = null) =
+    fun photoDetail(tab: GalleryTab = GalleryTab.AZX, index: Int = 0, photoId: String? = null) =
         "photo_detail/$tab/$index" + (if (photoId != null) "?photoId=$photoId" else "")
 
     fun filterManagement(locateLutId: String? = null, videoLut: Boolean = false): String {
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
                 crop = phantomPipCrop
             )
 
-            PhotonCameraTheme {
+            AzxCamTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Black
@@ -824,7 +824,7 @@ fun NavigationHost(
                 )
             ) { backStackEntry ->
                 val index = backStackEntry.arguments?.getInt("index") ?: 0
-                val tab = backStackEntry.arguments?.getString("tab") ?: GalleryTab.PHOTON.name
+                val tab = backStackEntry.arguments?.getString("tab") ?: GalleryTab.AZX.name
                 val photoId = backStackEntry.arguments?.getString("photoId")
                 GalleryDetailScreen(
                     viewModel = galleryViewModel,

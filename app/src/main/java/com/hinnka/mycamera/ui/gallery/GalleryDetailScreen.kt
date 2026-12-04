@@ -225,8 +225,8 @@ fun GalleryDetailScreen(
     val deletePhotoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK || viewModel.selectedTab == GalleryTab.PHOTON) {
-            // User confirmed deletion or we are in PHOTON tab (delete internal photo anyway)
+        if (result.resultCode == Activity.RESULT_OK || viewModel.selectedTab == GalleryTab.AZX) {
+            // User confirmed deletion or we are in AZX tab (delete internal photo anyway)
             viewModel.deletePhotoAfterConfirmation { success ->
                 if (success && viewModel.currentPhotos.value.isEmpty()) {
                     onBack()
@@ -386,7 +386,7 @@ fun GalleryDetailScreen(
         showHdrStrengthPanel = false
     }
     val isCurrentRawPhoto = !isCurrentPhotoProcessing && currentPhoto?.let {
-        it.isImage && (viewModel.selectedTab == GalleryTab.PHOTON || it.relatedPhoto != null) && viewModel.isRaw(it.id)
+        it.isImage && (viewModel.selectedTab == GalleryTab.AZX || it.relatedPhoto != null) && viewModel.isRaw(it.id)
     } == true
     var displayPhotoSize by remember(currentPhoto?.id) { mutableLongStateOf(currentPhoto?.size ?: 0L) }
 
@@ -824,7 +824,7 @@ fun GalleryDetailScreen(
             text = {
                 Column {
                     Text(stringResource(R.string.delete_confirm))
-                    if (viewModel.selectedTab == GalleryTab.PHOTON) {
+                    if (viewModel.selectedTab == GalleryTab.AZX) {
                         if (exportedPhotosCount > 0) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
@@ -862,8 +862,8 @@ fun GalleryDetailScreen(
                 TextButton(
                     onClick = {
                         currentPhoto?.let { photo ->
-                            val finalDeleteExported = if (viewModel.selectedTab == GalleryTab.PHOTON && exportedPhotosCount > 0) deleteExportedState else true
-                            if (viewModel.selectedTab == GalleryTab.PHOTON && exportedPhotosCount > 0) {
+                            val finalDeleteExported = if (viewModel.selectedTab == GalleryTab.AZX && exportedPhotosCount > 0) deleteExportedState else true
+                            if (viewModel.selectedTab == GalleryTab.AZX && exportedPhotosCount > 0) {
                                 deleteExportedPref = deleteExportedState
                             }
                             viewModel.requestDeletePhoto(photo, finalDeleteExported)
@@ -1133,7 +1133,7 @@ fun GalleryDetailScreen(
     if (showMoreSheet && currentPhoto != null && !isCurrentPhotoProcessing) {
         val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val moreActions = buildList {
-            if (currentPhoto.isImage && (viewModel.selectedTab == GalleryTab.PHOTON || currentPhoto.relatedPhoto != null)) {
+            if (currentPhoto.isImage && (viewModel.selectedTab == GalleryTab.AZX || currentPhoto.relatedPhoto != null)) {
                 add(
                     GalleryMoreAction(
                         icon = AppIcons.Output,

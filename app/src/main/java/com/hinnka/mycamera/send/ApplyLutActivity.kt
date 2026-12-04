@@ -66,7 +66,7 @@ import com.hinnka.mycamera.lut.LutInfo
 import com.hinnka.mycamera.lut.groupLutsForDisplay
 import com.hinnka.mycamera.lut.sortLutsByUserOrder
 import com.hinnka.mycamera.ui.components.lutCategoryTitle
-import com.hinnka.mycamera.ui.theme.PhotonCameraTheme
+import com.hinnka.mycamera.ui.theme.AzxCamTheme
 import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -149,7 +149,7 @@ class ApplyLutActivity : AppCompatActivity() {
         }
 
         setContent {
-            PhotonCameraTheme {
+            AzxCamTheme {
                 ApplyLutScreen(
                     contentRepository = contentRepository,
                     userPreferencesRepository = userPreferencesRepository,

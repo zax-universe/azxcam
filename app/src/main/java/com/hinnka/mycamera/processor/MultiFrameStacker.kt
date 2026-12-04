@@ -296,7 +296,7 @@ object MultiFrameStacker {
         exportGpuLinearRgbSource: Boolean = false,
         gpuLinearRgbStorage: GpuLinearRgbStorage = GpuLinearRgbStorage.RGBA16UI,
         enableHdrFusion: Boolean = true,
-        imagingTuning: PhotonImagingProfile = PhotonCoreImagingTuning.defaultProfile,
+        imagingTuning: AzxImagingProfile = AzxCoreImagingTuning.defaultProfile,
     ): RawStackResult? {
         if (frames.isEmpty()) return null
         val images = frames.map { it.image }

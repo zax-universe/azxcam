@@ -11,11 +11,11 @@ import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
-class PhotonLookProvider : ContentProvider() {
+class AzxLookProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method != PhotonLookContract.METHOD_GET_LOOK_SNAPSHOT) {
+        if (method != AzxLookContract.METHOD_GET_LOOK_SNAPSHOT) {
             return super.call(method, arg, extras)
         }
         val appContext = context?.applicationContext ?: return null
@@ -48,19 +48,19 @@ class PhotonLookProvider : ContentProvider() {
         val signature = buildLookSignature(normalizedLutId, lutConfig, payload, recipeJson)
 
         return Bundle().apply {
-            putInt(PhotonLookContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
-            putString(PhotonLookContract.EXTRA_LOOK_SIGNATURE, signature)
-            putString(PhotonLookContract.EXTRA_LUT_ID, normalizedLutId)
-            putString(PhotonLookContract.EXTRA_LUT_TITLE, lutConfig?.title.orEmpty())
-            putInt(PhotonLookContract.EXTRA_LUT_SIZE, lutConfig?.size ?: 0)
+            putInt(AzxLookContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
+            putString(AzxLookContract.EXTRA_LOOK_SIGNATURE, signature)
+            putString(AzxLookContract.EXTRA_LUT_ID, normalizedLutId)
+            putString(AzxLookContract.EXTRA_LUT_TITLE, lutConfig?.title.orEmpty())
+            putInt(AzxLookContract.EXTRA_LUT_SIZE, lutConfig?.size ?: 0)
             putInt(
-                PhotonLookContract.EXTRA_LUT_DATA_TYPE,
+                AzxLookContract.EXTRA_LUT_DATA_TYPE,
                 lutConfig?.configDataType ?: LutConfig.CONFIG_DATA_TYPE_UINT8
             )
-            putInt(PhotonLookContract.EXTRA_LUT_CURVE_ORDINAL, lutConfig?.curve?.shaderId ?: 0)
-            putInt(PhotonLookContract.EXTRA_LUT_COLOR_SPACE_ORDINAL, lutConfig?.colorSpace?.ordinal ?: 0)
-            putByteArray(PhotonLookContract.EXTRA_LUT_PAYLOAD, payload)
-            putString(PhotonLookContract.EXTRA_RECIPE_JSON, recipeJson)
+            putInt(AzxLookContract.EXTRA_LUT_CURVE_ORDINAL, lutConfig?.curve?.shaderId ?: 0)
+            putInt(AzxLookContract.EXTRA_LUT_COLOR_SPACE_ORDINAL, lutConfig?.colorSpace?.ordinal ?: 0)
+            putByteArray(AzxLookContract.EXTRA_LUT_PAYLOAD, payload)
+            putString(AzxLookContract.EXTRA_RECIPE_JSON, recipeJson)
         }
     }
 
@@ -109,7 +109,7 @@ class PhotonLookProvider : ContentProvider() {
     ): Int = 0
 
     companion object {
-        private const val TAG = "PhotonLookProvider"
+        private const val TAG = "AzxLookProvider"
         private const val SCHEMA_VERSION = 1
         private const val LutConfigNone = "none"
     }

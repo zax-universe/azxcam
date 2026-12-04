@@ -11,8 +11,8 @@ import android.util.Rational
 import com.hinnka.mycamera.camera.readMetadataOrNull
 import com.hinnka.mycamera.processor.CalibratedRawNoiseProfile
 import com.hinnka.mycamera.data.RawTuningConfiguration
-import com.hinnka.mycamera.processor.PhotonImagingProfile
-import com.hinnka.mycamera.processor.PhotonSensorSizeGroup
+import com.hinnka.mycamera.processor.AzxImagingProfile
+import com.hinnka.mycamera.processor.AzxSensorSizeGroup
 import com.hinnka.mycamera.processor.RawNoiseModel
 import com.hinnka.mycamera.processor.RawNoiseProfileSelection
 import com.hinnka.mycamera.utils.PLog
@@ -205,12 +205,12 @@ data class RawMetadata(
     /** DNG ColorimetricReference is not scene-referred. */
     val dngOutputReferred: Boolean = false,
     /** RAWmax detail profile selected for the sensor that supplied this capture. */
-    val photonSensorSizeGroup: PhotonSensorSizeGroup? = null,
+    val azxSensorSizeGroup: AzxSensorSizeGroup? = null,
     /** The imaging profile selected when this RAWmax capture began. */
-    val photonImagingTuning: PhotonImagingProfile? = null,
+    val azxImagingTuning: AzxImagingProfile? = null,
 ) {
-    internal val resolvedPhotonImagingTuning: PhotonImagingProfile
-        get() = photonImagingTuning ?: RawTuningConfiguration.bundled.imagingForLens(null).profile
+    internal val resolvedAzxImagingTuning: AzxImagingProfile
+        get() = azxImagingTuning ?: RawTuningConfiguration.bundled.imagingForLens(null).profile
 
     fun withNoiseProfileSelection(selection: RawNoiseProfileSelection): RawMetadata {
         val profile = when (selection) {
@@ -1257,7 +1257,7 @@ data class RawMetadata(
         if (mgcDenoiseTuningSnr != other.mgcDenoiseTuningSnr) return false
         if (mgcSharpenTuningSnr != other.mgcSharpenTuningSnr) return false
         if (mgcSharpenAttenuationScale != other.mgcSharpenAttenuationScale) return false
-        if (photonImagingTuning != other.photonImagingTuning) return false
+        if (azxImagingTuning != other.azxImagingTuning) return false
         if (rotation != other.rotation) return false
 
         return true
@@ -1299,7 +1299,7 @@ data class RawMetadata(
         result = 31 * result + (mgcDenoiseTuningSnr?.hashCode() ?: 0)
         result = 31 * result + (mgcSharpenTuningSnr?.hashCode() ?: 0)
         result = 31 * result + (mgcSharpenAttenuationScale?.hashCode() ?: 0)
-        result = 31 * result + (photonImagingTuning?.hashCode() ?: 0)
+        result = 31 * result + (azxImagingTuning?.hashCode() ?: 0)
         result = 31 * result + (rotation ?: 0)
         return result
     }

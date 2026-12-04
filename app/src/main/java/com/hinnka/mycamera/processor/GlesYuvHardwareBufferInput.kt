@@ -17,7 +17,7 @@ internal class GlesYuvHardwareBufferInput {
     val hasImports: Boolean get() = imports.isNotEmpty()
 
     fun isSupported(): Boolean {
-        if (SystemPropertiesUtil.get("debug.photon.yuv.input") == "planes") return false
+        if (SystemPropertiesUtil.get("debug.azx.yuv.input") == "planes") return false
         val count = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_NUM_EXTENSIONS, count, 0)
         return (0 until count[0]).any {
@@ -80,7 +80,7 @@ internal class GlesYuvHardwareBufferInput {
         private val validatedFormats = ConcurrentHashMap.newKeySet<Int>()
 
         fun shouldValidate(format: Int): Boolean = RawStackRuntimeDebug.enabled &&
-            SystemPropertiesUtil.get("debug.photon.yuv.input.validate") == "true" &&
+            SystemPropertiesUtil.get("debug.azx.yuv.input.validate") == "true" &&
             format !in validatedFormats
 
         fun markValidated(format: Int) { validatedFormats += format }

@@ -97,7 +97,7 @@ import kotlin.math.roundToInt
  * 相册 Tab
  */
 enum class GalleryTab {
-    PHOTON, SYSTEM
+    AZX, SYSTEM
 }
 
 enum class GalleryBatchOperation {
@@ -172,7 +172,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var showWatermarkSheet by mutableStateOf(false)
 
     // 当前选中的 Tab
-    var selectedTab by mutableStateOf(GalleryTab.PHOTON)
+    var selectedTab by mutableStateOf(GalleryTab.AZX)
         private set
 
     // 照片列表
@@ -185,26 +185,26 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     private val _systemPhotos = MutableStateFlow<List<MediaData>>(emptyList())
     val systemPhotos = _systemPhotos.asStateFlow()
     val currentPhotos = combine(photos, systemPhotos, snapshotFlow { selectedTab }) { p, s, tab ->
-        if (tab == GalleryTab.PHOTON) {
+        if (tab == GalleryTab.AZX) {
             p
         } else {
             // Optimize lookup by creating a map of sourceUri to PhotoData
-            val photonMap = mutableMapOf<String, MediaData>()
+            val azxMap = mutableMapOf<String, MediaData>()
             p.forEach { photo ->
-                photo.sourceUri?.toString()?.let { photonMap[it] = photo }
-                photo.metadata?.sourceUri?.let { photonMap[it] = photo }
-                photo.sourceUri?.lastPathSegment?.let { photonMap[it] = photo }
-                photo.metadata?.sourceUri?.toUri()?.lastPathSegment?.let { photonMap[it] = photo }
+                photo.sourceUri?.toString()?.let { azxMap[it] = photo }
+                photo.metadata?.sourceUri?.let { azxMap[it] = photo }
+                photo.sourceUri?.lastPathSegment?.let { azxMap[it] = photo }
+                photo.metadata?.sourceUri?.toUri()?.lastPathSegment?.let { azxMap[it] = photo }
             }
 
             s.map { systemPhoto ->
-                val photonPhoto = listOfNotNull(
+                val azxPhoto = listOfNotNull(
                     systemPhoto.uri.toString(),
                     systemPhoto.sourceUri?.toString(),
                     systemPhoto.uri.lastPathSegment,
                     systemPhoto.sourceUri?.lastPathSegment
-                ).firstNotNullOfOrNull { key -> photonMap[key] }
-                photonPhoto?.let {
+                ).firstNotNullOfOrNull { key -> azxMap[key] }
+                azxPhoto?.let {
                     systemPhoto.copy(
                         relatedPhoto = it
                     )
@@ -214,10 +214,10 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var systemOffset = 0
-    private var photonOffset = 0
+    private var azxOffset = 0
     var hasMoreSystemPhotos by mutableStateOf(true)
         private set
-    var hasMorePhotonPhotos by mutableStateOf(true)
+    var hasMoreAzxPhotos by mutableStateOf(true)
         private set
 
     private val _isLoading = MutableStateFlow(false)
@@ -228,8 +228,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     private val _isSystemLoadingMore = MutableStateFlow(false)
     val isSystemLoadingMore: StateFlow<Boolean> = _isSystemLoadingMore.asStateFlow()
-    private val _isPhotonLoadingMore = MutableStateFlow(false)
-    val isPhotonLoadingMore: StateFlow<Boolean> = _isPhotonLoadingMore.asStateFlow()
+    private val _isAzxLoadingMore = MutableStateFlow(false)
+    val isAzxLoadingMore: StateFlow<Boolean> = _isAzxLoadingMore.asStateFlow()
 
     // 权限状态
     var hasGalleryPermission by mutableStateOf(false)
@@ -419,7 +419,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         private set
 
     /** 编辑中 JPG 降噪基底对应的强度：进入编辑时取已保存的值，之后由松手确认，编辑预览只读取这一组。 */
-    private val photonDenoiseEditStrengths = java.util.concurrent.ConcurrentHashMap<String, Pair<Float, Float>>()
+    private val azxDenoiseEditStrengths = java.util.concurrent.ConcurrentHashMap<String, Pair<Float, Float>>()
     var editChromaNoiseReduction = MutableStateFlow(0f)
         private set
     var editRawExposureCompensation = MutableStateFlow(0f)
@@ -749,7 +749,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             val context = getApplication<Application>()
             try {
                 // Color noise is reduced before AI denoise (FFDNet keeps large color blotches);
-                // luma noise reduction, if any, runs on the AI output (see buildPhotonDenoiseBase).
+                // luma noise reduction, if any, runs on the AI output (see buildAzxDenoiseBase).
                 val inputMetadata = GalleryManager.loadMetadata(context, photo.id)
                     ?: currentMediaMetadata ?: photo.metadata ?: MediaMetadata()
                 val bitmap = contentRepository.photoProcessor.renderAiDenoiseInput(
@@ -817,7 +817,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                     _latestPhoto.value = _latestPhoto.value?.copy(metadata = updatedMetadata)
                 }
                 
-                buildPhotonDenoiseBase(context, photo.id, updatedMetadata)
+                buildAzxDenoiseBase(context, photo.id, updatedMetadata)
                 photoRefreshKeys[photo.id] = System.currentTimeMillis()
                 invalidatePreviewCache(photo.id)
                 
@@ -867,7 +867,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
                 refreshBokehRendition(context, photo.id, updatedMetadata)
 
-                if (!isRawInGallery(photo.id)) buildPhotonDenoiseBase(context, photo.id, updatedMetadata)
+                if (!isRawInGallery(photo.id)) buildAzxDenoiseBase(context, photo.id, updatedMetadata)
                 GalleryManager.deleteDetailHdrFile(context, photo.id)
                 if (updatedMetadata.manualHdrEffectEnabled) {
                     GalleryManager.queueDetailHdrCacheBuild(
@@ -936,7 +936,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 mergeProcessingPhotos()
                 if (finishedIds.isNotEmpty()) {
                     loadPhotos()
-                    currentPhotos.first { selectedTab != GalleryTab.PHOTON || it == _photos.value }
+                    currentPhotos.first { selectedTab != GalleryTab.AZX || it == _photos.value }
                 }
                 // Keep the preview visible until the same ID has its final file and metadata.
                 _processingPhotos.update { (it - finishedIds) + GalleryManager.processingPhotos.value }
@@ -957,7 +957,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             GalleryManager.photoLibraryChangedEvents.collect {
-                PLog.d(TAG, "photo library changed, reload photon photos")
+                PLog.d(TAG, "photo library changed, reload azx photos")
                 loadPhotos()
             }
         }
@@ -1024,14 +1024,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun loadCurrentTabData() {
         when (selectedTab) {
             GalleryTab.SYSTEM -> loadSystemPhotos(reset = true)
-            GalleryTab.PHOTON -> loadPhotos(reset = true)
+            GalleryTab.AZX -> loadPhotos(reset = true)
         }
     }
 
     suspend fun loadCurrentTabMore() {
         // 当前相册列表使用全量加载，底部触发不再追加分页数据。
         hasMoreSystemPhotos = false
-        hasMorePhotonPhotos = false
+        hasMoreAzxPhotos = false
     }
 
     /**
@@ -1103,8 +1103,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun loadPhotosInternal() {
         try {
             if (_photos.value.isEmpty()) _isLoading.value = true
-            photonOffset = 0
-            hasMorePhotonPhotos = false
+            azxOffset = 0
+            hasMoreAzxPhotos = false
 
             val newList = repository.getPhotosSync()
             val currentMap = _photos.value.associateBy { it.id }
@@ -1135,15 +1135,15 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             _photos.value = mergedList
             mergeProcessingPhotos(currentId)
             updateRawPhotoStates(_photos.value)
-            photonOffset = mergedList.size
-            hasMorePhotonPhotos = false
+            azxOffset = mergedList.size
+            hasMoreAzxPhotos = false
             _latestPhoto.value = _photos.value.firstOrNull()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             PLog.e(TAG, "Failed to load photos", e)
         } finally {
             _isLoading.value = false
-            _isPhotonLoadingMore.value = false
+            _isAzxLoadingMore.value = false
         }
     }
 
@@ -1153,14 +1153,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             GalleryManager.processingPhotos.value.mapValues { it.value.photo })
             .values.sortedByDescending { it.dateAdded }
         _latestPhoto.value = _photos.value.firstOrNull()
-        if (selectedTab == GalleryTab.PHOTON && currentId != null) {
+        if (selectedTab == GalleryTab.AZX && currentId != null) {
             _photos.value.indexOfFirst { it.id == currentId }.takeIf { it >= 0 }?.let {
                 currentPhotoIndex = it
             }
         }
     }
 
-    private fun removePhotonPhotosFromState(photoIds: Set<String>) {
+    private fun removeAzxPhotosFromState(photoIds: Set<String>) {
         if (photoIds.isEmpty()) return
         _photos.update { current -> current.filterNot { it.id in photoIds } }
         selectedPhotos.removeAll { it.id in photoIds }
@@ -1312,7 +1312,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             val photoId = GalleryManager.importPhoto(context, uri, null)
             if (photoId != null) {
                 loadPhotos()
-                selectedTab = GalleryTab.PHOTON
+                selectedTab = GalleryTab.AZX
                 setCurrentPhotoById(photoId)
                 onSuccess(photoId)
             }
@@ -1332,7 +1332,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             }
             if (lastPhotoId != null) {
                 loadPhotos()
-                selectedTab = GalleryTab.PHOTON
+                selectedTab = GalleryTab.AZX
                 setCurrentPhotoById(lastPhotoId)
             }
         }
@@ -1348,10 +1348,10 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             PLog.d(TAG, "Open external gallery content: $uri")
 
             loadPhotos(reset = true)
-            findPhotonPhotoBySourceUri(uri)?.let { existing ->
-                selectedTab = GalleryTab.PHOTON
+            findAzxPhotoBySourceUri(uri)?.let { existing ->
+                selectedTab = GalleryTab.AZX
                 setCurrentPhotoById(existing.id)
-                onSuccess(GalleryTab.PHOTON, existing.id)
+                onSuccess(GalleryTab.AZX, existing.id)
                 return@launch
             }
 
@@ -1372,9 +1372,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             val importedPhotoId = GalleryManager.importPhoto(context, uri, null)
             if (importedPhotoId != null) {
                 loadPhotos(reset = true)
-                selectedTab = GalleryTab.PHOTON
+                selectedTab = GalleryTab.AZX
                 setCurrentPhotoById(importedPhotoId)
-                onSuccess(GalleryTab.PHOTON, importedPhotoId)
+                onSuccess(GalleryTab.AZX, importedPhotoId)
             } else {
                 PLog.w(TAG, "Unable to open or import external gallery content: $uri")
                 onFallback()
@@ -1398,11 +1398,11 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun linkSystemPhotoToPhoton(systemPhotoId: String, photonPhoto: MediaData) {
+    private fun linkSystemPhotoToAzx(systemPhotoId: String, azxPhoto: MediaData) {
         _systemPhotos.update { current ->
             current.map { systemPhoto ->
                 if (systemPhoto.id == systemPhotoId) {
-                    systemPhoto.copy(relatedPhoto = photonPhoto)
+                    systemPhoto.copy(relatedPhoto = azxPhoto)
                 } else {
                     systemPhoto
                 }
@@ -1417,7 +1417,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun findPhotonPhotoBySourceUri(uri: Uri): MediaData? {
+    private fun findAzxPhotoBySourceUri(uri: Uri): MediaData? {
         val uriString = uri.toString()
         return _photos.value.firstOrNull { photo ->
             photo.sourceUri?.toString() == uriString ||
@@ -1462,7 +1462,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
-        // Photon 列表只携带轻量 metadata；只有 currentMediaMetadata 才代表详情所需完整 metadata 已加载。
+        // Azx 列表只携带轻量 metadata；只有 currentMediaMetadata 才代表详情所需完整 metadata 已加载。
         if (!isEditing && currentPhotoMetadataId == photo.id && currentMediaMetadata != null) {
             return
         }
@@ -1571,7 +1571,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             editNoiseReduction.value = DenoiseStrength.clamp(m.noiseReduction)
             editChromaNoiseReduction.value = DenoiseStrength.clamp(m.chromaNoiseReduction)
             photo?.let {
-                photonDenoiseEditStrengths[it.id] = editNoiseReduction.value to editChromaNoiseReduction.value
+                azxDenoiseEditStrengths[it.id] = editNoiseReduction.value to editChromaNoiseReduction.value
             }
             editRawExposureCompensation.value = m.rawExposureCompensation ?: 0f
             editRawHighlightsAdjustment.value = m.rawHighlightsAdjustment ?: 0f
@@ -1624,7 +1624,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 val inputStream = context.contentResolver.openInputStream(photo.thumbnailUri)
                 val options = BitmapFactory.Options().apply {
-                    // PhotonCamera thumbnails are 512x512, no need to downsample much, but safe is better
+                    // AzxCam thumbnails are 512x512, no need to downsample much, but safe is better
                     inJustDecodeBounds = true
                     BitmapFactory.decodeStream(inputStream, null, this)
                     inputStream?.close()
@@ -1715,7 +1715,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      * 设置当前查看的照片索引
      */
     fun setCurrentPhoto(index: Int) {
-        val count = if (selectedTab == GalleryTab.PHOTON) _photos.value.size else currentPhotos.value.size
+        val count = if (selectedTab == GalleryTab.AZX) _photos.value.size else currentPhotos.value.size
         currentPhotoIndex = index.coerceIn(0, (count - 1).coerceAtLeast(0))
         loadCurrentPhotoMetadata()
     }
@@ -1725,7 +1725,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     fun setCurrentPhotoById(id: String) {
         if (id in GalleryManager.processingPhotos.value) {
-            selectedTab = GalleryTab.PHOTON
+            selectedTab = GalleryTab.AZX
             _processingPhotos.value = _processingPhotos.value + GalleryManager.processingPhotos.value
             mergeProcessingPhotos()
             currentPhotoIndex = _photos.value.indexOfFirst { it.id == id }
@@ -1747,7 +1747,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      * 获取当前照片
      */
     fun getCurrentPhoto(): MediaData? {
-        return (if (selectedTab == GalleryTab.PHOTON) _photos.value else currentPhotos.value)
+        return (if (selectedTab == GalleryTab.AZX) _photos.value else currentPhotos.value)
             .getOrNull(currentPhotoIndex)
     }
 
@@ -1828,7 +1828,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 GalleryManager.deletePhotoOnly(context, photo.id)
             }
             if (success) {
-                removePhotonPhotosFromState(setOf(photo.id))
+                removeAzxPhotosFromState(setOf(photo.id))
                 loadPhotosInternal()
                 // 如果删除的是当前照片，调整索引
                 if (photo == getCurrentPhoto() && currentPhotoIndex >= _photos.value.size) {
@@ -1871,7 +1871,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 GalleryManager.deletePhotoOnly(context, photo.id)
             }
             if (success) {
-                removePhotonPhotosFromState(setOf(photo.id))
+                removeAzxPhotosFromState(setOf(photo.id))
                 loadPhotosInternal()
 
                 // 如果删除的是当前照片，调整索引
@@ -1895,7 +1895,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.IO) {
                     GalleryManager.deletePhotoOnly(getApplication(), relatedVideo.id)
                 }
-                removePhotonPhotosFromState(setOf(relatedVideo.id))
+                removeAzxPhotosFromState(setOf(relatedVideo.id))
                 loadPhotosInternal()
             }
             pendingDeleteSystemPhoto?.let { removeSystemPhotosFromState(setOf(it.id)) }
@@ -2058,7 +2058,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             }
 
             exitSelectionMode()
-            removePhotonPhotosFromState(deletedIds)
+            removeAzxPhotosFromState(deletedIds)
             loadPhotosInternal()
             PLog.d(TAG, "Batch deleted $deletedCount photos (app only)")
         }
@@ -2073,13 +2073,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             if (selectedTab == GalleryTab.SYSTEM) {
-                val relatedPhotonVideos = photos.mapNotNull { it.relatedPhoto }.filter { it.isVideo }
-                if (relatedPhotonVideos.isNotEmpty()) {
+                val relatedAzxVideos = photos.mapNotNull { it.relatedPhoto }.filter { it.isVideo }
+                if (relatedAzxVideos.isNotEmpty()) {
                     val context = getApplication<Application>()
                     withContext(Dispatchers.IO) {
-                        relatedPhotonVideos.forEach { GalleryManager.deletePhotoOnly(context, it.id) }
+                        relatedAzxVideos.forEach { GalleryManager.deletePhotoOnly(context, it.id) }
                     }
-                    removePhotonPhotosFromState(relatedPhotonVideos.map { it.id }.toSet())
+                    removeAzxPhotosFromState(relatedAzxVideos.map { it.id }.toSet())
                     loadPhotosInternal()
                 }
                 removeSystemPhotosFromState(photos.map { it.id }.toSet())
@@ -2101,7 +2101,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                 }
-                removePhotonPhotosFromState(deletedIds)
+                removeAzxPhotosFromState(deletedIds)
                 loadPhotosInternal()
                 PLog.d(TAG, "Batch deleted $deletedCount internal photos after confirmation")
             }
@@ -2203,7 +2203,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
         if (currentMediaMetadata == null || currentPhotoMetadataId != targetPhoto.id) {
             val context = getApplication<Application>()
-            val metadata = if (selectedTab == GalleryTab.PHOTON) {
+            val metadata = if (selectedTab == GalleryTab.AZX) {
                 runBlocking {
                     withContext(Dispatchers.IO) {
                         GalleryManager.loadMetadata(context, targetPhoto.id)
@@ -2387,7 +2387,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val context = getApplication<Application>()
         loadPhotos(reset = true)
         val importedPhotoId = photo.relatedPhoto?.id
-            ?: findPhotonPhotoBySourceUri(photo.uri)?.id
+            ?: findAzxPhotoBySourceUri(photo.uri)?.id
             ?: GalleryManager.importPhoto(context, photo.uri, null)
 
         if (importedPhotoId == null) {
@@ -2398,13 +2398,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         loadPhotos(reset = true)
         val importedPhoto = _photos.value.firstOrNull { it.id == importedPhotoId }
         if (importedPhoto != null) {
-            linkSystemPhotoToPhoton(photo.id, importedPhoto)
+            linkSystemPhotoToAzx(photo.id, importedPhoto)
         }
         GalleryManager.loadMetadata(context, importedPhotoId)?.let { metadata ->
             applyPhotoMetadataUpdateToMemory(importedPhotoId, metadata)
             applyMetadataToEditState(metadata)
             _photos.value.firstOrNull { it.id == importedPhotoId }?.let { updatedPhoto ->
-                linkSystemPhotoToPhoton(photo.id, updatedPhoto)
+                linkSystemPhotoToAzx(photo.id, updatedPhoto)
             }
         }
         return true
@@ -3345,7 +3345,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     /**
      * 设置裁剪比例选项。
      *
-     * 系统相册中的 RAW 会先导入为 Photon 副本再进入编辑，外层系统条目的尺寸/方向
+     * 系统相册中的 RAW 会先导入为 Azx 副本再进入编辑，外层系统条目的尺寸/方向
      * 可能与实际编辑预览不同，因此裁剪框必须使用实际编辑源的元数据坐标系。
      */
     fun setCropAspectOption(option: CropAspectOption) {
@@ -3580,7 +3580,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      * 清除指定照片的预览缓存
      */
     /** 非 RAW 照片降噪基底的源图：与预览底图同序（虚化 > AI 降噪 > 原图）。 */
-    private fun photonDenoiseSource(
+    private fun azxDenoiseSource(
         context: Context,
         photoId: String,
         metadata: MediaMetadata,
@@ -3604,8 +3604,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         load: suspend (File) -> T,
     ): T? {
         if (strengths == null || isRaw && !metadata.hasAiDenoisedBase) return null
-        val source = photonDenoiseSource(context, photo.id, metadata, includeEdit) ?: return null
-        return contentRepository.photoProcessor.withPhotonDenoiseBase(
+        val source = azxDenoiseSource(context, photo.id, metadata, includeEdit) ?: return null
+        return contentRepository.photoProcessor.withAzxDenoiseBase(
             context, photo.id, source, strengths.first,
             if (metadata.hasAiDenoisedBase) 0f else strengths.second,
             metadata.iso, load,
@@ -3661,15 +3661,15 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         return null
     }
 
-    private var photonDenoiseBaseJob: Job? = null
-    private val _isPhotonDenoising = MutableStateFlow(false)
-    val isPhotonDenoising = _isPhotonDenoising.asStateFlow()
+    private var azxDenoiseBaseJob: Job? = null
+    private val _isAzxDenoising = MutableStateFlow(false)
+    val isAzxDenoising = _isAzxDenoising.asStateFlow()
 
     /**
      * 按当前编辑强度生成非 RAW 照片的降噪基底，并确认为编辑预览使用的强度。JPG 降噪的唯一
      * 入口：只在编辑页降噪滑块松手时调用。RAW 照片的降噪在 RAW 开发中烘焙，不走这里。
      */
-    fun refreshPhotonDenoiseBase(photo: MediaData) {
+    fun refreshAzxDenoiseBase(photo: MediaData) {
         if (photo.isVideo) return
         val savedMetadata = currentMediaMetadata ?: photo.metadata ?: MediaMetadata()
         val metadataNow = savedMetadata.copy(
@@ -3681,13 +3681,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         ).keepLegacyBokehCache(savedMetadata)
         // RAW denoise is baked in RAW development, except on an AI denoised base (a bitmap).
         if (isRawInGallery(photo.id) && !metadataNow.hasAiDenoisedBase) return
-        photonDenoiseBaseJob?.cancel()
-        // LAZY 启动保证 photonDenoiseBaseJob 已赋值，被新任务取消的旧任务不会清掉新任务的处理中状态
+        azxDenoiseBaseJob?.cancel()
+        // LAZY 启动保证 azxDenoiseBaseJob 已赋值，被新任务取消的旧任务不会清掉新任务的处理中状态
         val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val context = getApplication<Application>()
             try {
-                val (built, strengthsChanged) = buildPhotonDenoiseBase(
-                    context, photo.id, metadataNow, includeEdit = true, onBuild = { _isPhotonDenoising.value = true }
+                val (built, strengthsChanged) = buildAzxDenoiseBase(
+                    context, photo.id, metadataNow, includeEdit = true, onBuild = { _isAzxDenoising.value = true }
                 ) ?: return@launch
                 if (built || strengthsChanged) {
                     invalidatePreviewCache(photo.id)
@@ -3696,22 +3696,22 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PLog.e(TAG, "Failed to build Photon denoise base", e)
+                PLog.e(TAG, "Failed to build Azx denoise base", e)
             } finally {
-                if (photonDenoiseBaseJob === coroutineContext[Job]) _isPhotonDenoising.value = false
+                if (azxDenoiseBaseJob === coroutineContext[Job]) _isAzxDenoising.value = false
             }
         }
-        photonDenoiseBaseJob = job
+        azxDenoiseBaseJob = job
         job.start()
     }
 
     /**
-     * Builds the Photon denoise base of [photoId]'s current base image at the edit strengths and
+     * Builds the Azx denoise base of [photoId]'s current base image at the edit strengths and
      * records those strengths for the edit preview. With an AI denoised base only luma noise
      * reduction runs here: color noise was reduced before AI denoise. Returns (built, strengths
      * changed), or null when there is no source.
      */
-    private suspend fun buildPhotonDenoiseBase(
+    private suspend fun buildAzxDenoiseBase(
         context: Context,
         photoId: String,
         metadata: MediaMetadata,
@@ -3720,15 +3720,15 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     ): Pair<Boolean, Boolean>? {
         val noiseReduction = editNoiseReduction.value
         val chromaNoiseReduction = editChromaNoiseReduction.value
-        val source = photonDenoiseSource(context, photoId, metadata, includeEdit) ?: return null
-        val built = contentRepository.photoProcessor.updatePhotonDenoiseBase(
+        val source = azxDenoiseSource(context, photoId, metadata, includeEdit) ?: return null
+        val built = contentRepository.photoProcessor.updateAzxDenoiseBase(
             context, photoId, source, noiseReduction,
             if (metadata.hasAiDenoisedBase) 0f else chromaNoiseReduction,
             sensorIso = metadata.iso,
             onBuild = onBuild,
         )
         val strengths = noiseReduction to chromaNoiseReduction
-        return built to (photonDenoiseEditStrengths.put(photoId, strengths) != strengths)
+        return built to (azxDenoiseEditStrengths.put(photoId, strengths) != strengths)
     }
 
     /** True when the photo being edited has an AI denoised base. */
@@ -3910,7 +3910,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 val isRawPhoto = isRawCapture(context, photo.id)
                 val preserveExternalHdr = isSystemExternal && showOrigin && !useGlobalEdit
                 // 编辑中使用最后一次松手时确认的降噪基底，详情页使用已保存的强度。
-                val denoise = if (useGlobalEdit) photonDenoiseEditStrengths[photo.id] else finalNR to finalCNR
+                val denoise = if (useGlobalEdit) azxDenoiseEditStrengths[photo.id] else finalNR to finalCNR
                 val currentBitmap = bitmap ?: loadPreviewInput(
                     context, photo, finalMetadata, showOrigin, isRawPhoto, denoise, includeEdit = useGlobalEdit,
                 ) { uri ->
@@ -4455,7 +4455,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                         loadPhotos(reset = true)
                         applyPhotoMetadataUpdateToMemory(targetPhotoId, success)
                         _photos.value.firstOrNull { it.id == targetPhotoId }?.let { updatedPhoto ->
-                            linkSystemPhotoToPhoton(photo.id, updatedPhoto)
+                            linkSystemPhotoToAzx(photo.id, updatedPhoto)
                         }
                     } else {
                         // 更新 photos 列表中对应照片的 metadata，触发 UI 刷新
@@ -4508,7 +4508,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     fun refreshRawPreview(
         photo: MediaData,
-        forceRegeneratePhotonPgtm: Boolean = false,
+        forceRegenerateAzxPgtm: Boolean = false,
         onComplete: (Boolean) -> Unit = {},
     ) {
         if (refreshingPhotos.contains(photo.id)) return
@@ -4520,7 +4520,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 val result = GalleryManager.refreshRawPreview(
                     context = context,
                     photoId = photo.id,
-                    forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
+                    forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
                 )
                 if (result != null) {
                     val updatedMetadata = updatePhotoMetadata(photo.id) { it }
@@ -4584,7 +4584,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * 导出视频：使用 Media3 Transformer 将 LUT / 色彩配方效果烘焙到视频文件并保存到系统相册。
-     * 导出不修改原始视频，结果保存在 Movies/PhotonCamera/ 目录。
+     * 导出不修改原始视频，结果保存在 Movies/AzxCam/ 目录。
      */
     suspend fun getVideoExportOptions(photo: MediaData): List<VideoExportOption> {
         if (!photo.isVideo) return emptyList()
@@ -4639,13 +4639,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 // 获取色彩配方
                 val recipeParams = metadata?.colorRecipeParams
 
-                // 视频输入 URI：优先使用 sourceUri（PhotonCamera 录制的视频），否则使用 uri
+                // 视频输入 URI：优先使用 sourceUri（AzxCam 录制的视频），否则使用 uri
                 val inputUri = photo.sourceUri ?: photo.uri
 
                 // 生成输出文件名（基于原始文件名加 _edit 后缀）
                 val baseName = photo.displayName
                     .substringBeforeLast(".")
-                    .ifBlank { "PhotonCamera_video" }
+                    .ifBlank { "AzxCam_video" }
                 val lutSuffix = lutId?.let {
                     contentRepository.lutManager.getLutInfo(it)?.getName() ?: ""
                 }?.let { if (it.isNotEmpty()) ".$it" else "" } ?: ""
@@ -4795,7 +4795,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 val result = withContext(Dispatchers.IO) {
                     val targetPhotoId = if (selectedTabSnapshot == GalleryTab.SYSTEM) {
                         photo.relatedPhoto?.id
-                            ?: findPhotonPhotoBySourceUri(photo.uri)?.id
+                            ?: findAzxPhotoBySourceUri(photo.uri)?.id
                             ?: GalleryManager.importPhoto(context, photo.uri, null)
                     } else {
                         photo.id
@@ -4858,14 +4858,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 currentMediaMetadata = updated
                 currentPhotoMetadataId = photo.id
                 photo.relatedPhoto?.metadata = updated
-                if (selectedTabSnapshot == GalleryTab.PHOTON) {
+                if (selectedTabSnapshot == GalleryTab.AZX) {
                     photo.metadata = updated
                 }
                 applyPhotoMetadataUpdateToMemory(targetPhotoId, updated)
                 if (selectedTabSnapshot == GalleryTab.SYSTEM) {
                     loadPhotos(reset = true)
                     _photos.value.firstOrNull { it.id == targetPhotoId }?.let {
-                        linkSystemPhotoToPhoton(photo.id, it)
+                        linkSystemPhotoToAzx(photo.id, it)
                     }
                 }
                 photoRefreshKeys[targetPhotoId] = System.currentTimeMillis()
@@ -4880,7 +4880,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * 将剪贴板中的设置批量应用到选中的照片。系统相册照片会先建立 Photon 副本，
+     * 将剪贴板中的设置批量应用到选中的照片。系统相册照片会先建立 Azx 副本，
      * 使粘贴保持非破坏性，并与单张编辑保存使用同一份元数据链路。
      */
     fun pasteCopiedSettingsToSelectedPhotos(
@@ -4917,7 +4917,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                         try {
                             val targetPhotoId = if (selectedTabSnapshot == GalleryTab.SYSTEM) {
                                 photo.relatedPhoto?.id
-                                    ?: findPhotonPhotoBySourceUri(photo.uri)?.id
+                                    ?: findAzxPhotoBySourceUri(photo.uri)?.id
                                     ?: GalleryManager.importPhoto(context, photo.uri, null)
                             } else {
                                 photo.id
@@ -5187,8 +5187,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 if (importedIds.isNotEmpty()) {
-                    if (importedIds.size == 1 && selectedTab != GalleryTab.PHOTON) {
-                        selectTab(GalleryTab.PHOTON)
+                    if (importedIds.size == 1 && selectedTab != GalleryTab.AZX) {
+                        selectTab(GalleryTab.AZX)
                     } else {
                         loadPhotos()
                     }

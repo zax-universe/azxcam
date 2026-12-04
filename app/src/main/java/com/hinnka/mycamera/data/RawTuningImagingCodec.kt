@@ -4,24 +4,24 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.hinnka.mycamera.camera.MultiFrameConfig
-import com.hinnka.mycamera.processor.PhotonCoreImagingTuning
-import com.hinnka.mycamera.processor.PhotonDenoiseFrequencyResponse
-import com.hinnka.mycamera.processor.PhotonDenoisePoint
-import com.hinnka.mycamera.processor.PhotonDenoiseTuning
-import com.hinnka.mycamera.processor.PhotonImagingProfile
-import com.hinnka.mycamera.processor.PhotonNoiseModelTuning
-import com.hinnka.mycamera.processor.PhotonRawMaxDenoiseTuning
-import com.hinnka.mycamera.processor.PhotonSabreKernelTuning
-import com.hinnka.mycamera.processor.PhotonSabreResolveCoverage
-import com.hinnka.mycamera.processor.PhotonSabreResolveTuning
-import com.hinnka.mycamera.processor.PhotonSharpenPoint
-import com.hinnka.mycamera.processor.PhotonSharpenSnrNode
-import com.hinnka.mycamera.processor.PhotonSharpenTuning
-import com.hinnka.mycamera.processor.PhotonStackDenoiseNoiseSource
-import com.hinnka.mycamera.processor.photonDetailSnrNodes
-import com.hinnka.mycamera.processor.photonNativeSharpenBands
-import com.hinnka.mycamera.processor.photonSharpenContrastKnots
-import com.hinnka.mycamera.processor.photonSharpenTuning
+import com.hinnka.mycamera.processor.AzxCoreImagingTuning
+import com.hinnka.mycamera.processor.AzxDenoiseFrequencyResponse
+import com.hinnka.mycamera.processor.AzxDenoisePoint
+import com.hinnka.mycamera.processor.AzxDenoiseTuning
+import com.hinnka.mycamera.processor.AzxImagingProfile
+import com.hinnka.mycamera.processor.AzxNoiseModelTuning
+import com.hinnka.mycamera.processor.AzxRawMaxDenoiseTuning
+import com.hinnka.mycamera.processor.AzxSabreKernelTuning
+import com.hinnka.mycamera.processor.AzxSabreResolveCoverage
+import com.hinnka.mycamera.processor.AzxSabreResolveTuning
+import com.hinnka.mycamera.processor.AzxSharpenPoint
+import com.hinnka.mycamera.processor.AzxSharpenSnrNode
+import com.hinnka.mycamera.processor.AzxSharpenTuning
+import com.hinnka.mycamera.processor.AzxStackDenoiseNoiseSource
+import com.hinnka.mycamera.processor.azxDetailSnrNodes
+import com.hinnka.mycamera.processor.azxNativeSharpenBands
+import com.hinnka.mycamera.processor.azxSharpenContrastKnots
+import com.hinnka.mycamera.processor.azxSharpenTuning
 import com.hinnka.mycamera.raw.MgcSharpenCurveBuilder
 import com.hinnka.mycamera.raw.RawSharpeningDefaults
 import java.util.TreeMap
@@ -41,7 +41,7 @@ internal object RawTuningImagingCodec {
     private val sharpenGainFields = arrayOf("low_contrast_gain", "main_contrast_gain", "high_contrast_gain")
     private const val SHARPEN_DELTAS = "contrast_delta_by_reference_snr"
 
-    fun parse(json: String): PhotonImagingProfile {
+    fun parse(json: String): AzxImagingProfile {
         val document = canonicalDenoiseSnrKeys(parseRawTuningObject(json))
         val saved = runCatching { decode(document) }.getOrNull()
         if (saved != null) return saved
@@ -58,7 +58,7 @@ internal object RawTuningImagingCodec {
         val baseIsValid = accepts(canonicalBase)
         val result = if (baseIsValid) canonicalBase.deepCopy() else JsonObject()
         if (!baseIsValid) {
-            mergeFields(result, result, canonicalBase, emptyList(), PhotonCoreImagingTuning.defaultProfile.denoise.rawMax)
+            mergeFields(result, result, canonicalBase, emptyList(), AzxCoreImagingTuning.defaultProfile.denoise.rawMax)
         }
         val inheritedDenoise = decode(result).denoise.rawMax
         mergeFields(result, result, canonicalPatch, emptyList(), inheritedDenoise)
@@ -129,7 +129,7 @@ internal object RawTuningImagingCodec {
         target: JsonObject,
         patch: JsonObject,
         path: List<String>,
-        inheritedDenoise: PhotonRawMaxDenoiseTuning,
+        inheritedDenoise: AzxRawMaxDenoiseTuning,
     ): Boolean {
         if (path.size > 4) return false
         val fields = patch.entrySet().filter { path.isNotEmpty() || it.key in sections }
@@ -146,7 +146,7 @@ internal object RawTuningImagingCodec {
         key: String,
         value: JsonElement,
         path: List<String>,
-        inheritedDenoise: PhotonRawMaxDenoiseTuning,
+        inheritedDenoise: AzxRawMaxDenoiseTuning,
     ): Boolean {
         val previous = target[key]
         if (value == previous) return false
@@ -182,7 +182,7 @@ internal object RawTuningImagingCodec {
         }
     }
 
-    private fun denoiseFallbackArray(rawMax: PhotonRawMaxDenoiseTuning, path: List<String>, key: String): JsonArray? {
+    private fun denoiseFallbackArray(rawMax: AzxRawMaxDenoiseTuning, path: List<String>, key: String): JsonArray? {
         if (path.size != 4 || path[0] != "denoise" || path[1] != "raw_max" || path[2] !in denoiseCurves) return null
         val snr = denoiseSnr(path[3]) ?: return null
         val curve = when (path[2]) {
@@ -191,9 +191,9 @@ internal object RawTuningImagingCodec {
             else -> rawMax.chroma
         }
         val bands = when (key) {
-            "strength" -> PhotonDenoisePoint::strength
-            "revert_factor" -> PhotonDenoisePoint::revertFactor
-            "outlier_distance" -> PhotonDenoisePoint::outlierDistance
+            "strength" -> AzxDenoisePoint::strength
+            "revert_factor" -> AzxDenoisePoint::revertFactor
+            "outlier_distance" -> AzxDenoisePoint::outlierDistance
             else -> return null
         }
         val inherited = sampleDenoiseBands(curve.associateTo(TreeMap()) { it.snr to bands(it) }, snr)
@@ -213,10 +213,10 @@ internal object RawTuningImagingCodec {
         if (value == null) target.remove(key) else target.add(key, value)
     }
 
-    fun decode(document: JsonObject): PhotonImagingProfile {
+    fun decode(document: JsonObject): AzxImagingProfile {
         document.requireKeys(*sections)
-        val stock = PhotonCoreImagingTuning.defaultProfile
-        return PhotonImagingProfile(
+        val stock = AzxCoreImagingTuning.defaultProfile
+        return AzxImagingProfile(
             sabreKernel = document.obj("sabre_kernel")?.let { decodeKernel(it, stock.sabreKernel) }
                 ?: stock.sabreKernel,
             sabreResolve = document.obj("sabre_resolve")?.let { decodeResolve(it, stock.sabreResolve) }
@@ -228,7 +228,7 @@ internal object RawTuningImagingCodec {
         )
     }
 
-    private fun decodeKernel(json: JsonObject, stock: PhotonSabreKernelTuning): PhotonSabreKernelTuning {
+    private fun decodeKernel(json: JsonObject, stock: AzxSabreKernelTuning): AzxSabreKernelTuning {
         json.requireKeys(
             "snr_reference_frame_count", "directional_scale_by_effective_snr",
             "isotropic_scale_by_effective_snr", "weak_texture_broadening_threshold",
@@ -263,19 +263,19 @@ internal object RawTuningImagingCodec {
         )
     }
 
-    private fun decodeResolve(json: JsonObject, stock: PhotonSabreResolveTuning): PhotonSabreResolveTuning {
+    private fun decodeResolve(json: JsonObject, stock: AzxSabreResolveTuning): AzxSabreResolveTuning {
         json.requireKeys("coverage_by_stack_frame_count", "maximum_demosaic_exposure_ratio", "missing_demosaic_exposure_ratio")
         val coverage = json.obj("coverage_by_stack_frame_count")?.entrySet()?.map { (key, value) ->
             val frameCount = canonicalInt(key)
             require(frameCount in 1..MultiFrameConfig.MAX_FRAME_COUNT)
             val point = value.asJsonObject
             point.requireKeys(*coverageFields)
-            PhotonSabreResolveCoverage(
+            AzxSabreResolveCoverage(
                 frameCount,
                 requireNotNull(point.number("full_demosaic_frame_coverage", nonnegative)),
                 requireNotNull(point.number("full_accumulated_rgb_frame_coverage", positive)),
             )
-        }?.sortedBy(PhotonSabreResolveCoverage::stackFrameCount)
+        }?.sortedBy(AzxSabreResolveCoverage::stackFrameCount)
         return stock.copy(
             coverageByStackFrameCount = coverage ?: stock.coverageByStackFrameCount,
             maximumDemosaicExposureRatio = json.number("maximum_demosaic_exposure_ratio", Float.MIN_VALUE..1f)
@@ -285,7 +285,7 @@ internal object RawTuningImagingCodec {
         )
     }
 
-    private fun decodeNoise(json: JsonObject, stock: PhotonNoiseModelTuning): PhotonNoiseModelTuning {
+    private fun decodeNoise(json: JsonObject, stock: AzxNoiseModelTuning): AzxNoiseModelTuning {
         json.requireKeys(
             "stack_denoise_noise_source", "missing_reference_signal", "default_spectrum_seed",
             "sabre_correlation_spectrum_scale", "sabre_merged_variance_scale_by_reference_snr",
@@ -293,7 +293,7 @@ internal object RawTuningImagingCodec {
         )
         return stock.copy(
             stackDenoiseNoiseSource = json.text("stack_denoise_noise_source")
-                ?.let(PhotonStackDenoiseNoiseSource::valueOf) ?: stock.stackDenoiseNoiseSource,
+                ?.let(AzxStackDenoiseNoiseSource::valueOf) ?: stock.stackDenoiseNoiseSource,
             missingReferenceSignal = json.number("missing_reference_signal", unit) ?: stock.missingReferenceSignal,
             defaultSpectrumSeed = json.number("default_spectrum_seed", 0f..8f) ?: stock.defaultSpectrumSeed,
             sabreCorrelationSpectrumScale = json.number("sabre_correlation_spectrum_scale", 0f..8f)
@@ -305,7 +305,7 @@ internal object RawTuningImagingCodec {
         )
     }
 
-    private fun decodeDenoise(json: JsonObject, stock: PhotonDenoiseTuning): PhotonDenoiseTuning {
+    private fun decodeDenoise(json: JsonObject, stock: AzxDenoiseTuning): AzxDenoiseTuning {
         json.requireKeys("raw_max", "frequency_response")
         val rawMax = json.obj("raw_max")?.let {
             it.requireKeys(
@@ -323,7 +323,7 @@ internal object RawTuningImagingCodec {
         }
         val response = json.obj("frequency_response")?.let {
             it.requireKeys("response_offset", "cosine_offset")
-            PhotonDenoiseFrequencyResponse(
+            AzxDenoiseFrequencyResponse(
                 responseOffset = it.number("response_offset", -32f..32f) ?: stock.frequencyResponse.responseOffset,
                 cosineOffset = it.number("cosine_offset", -32f..32f) ?: stock.frequencyResponse.cosineOffset,
             )
@@ -334,37 +334,37 @@ internal object RawTuningImagingCodec {
         )
     }
 
-    private fun decodeSharpen(json: JsonObject): PhotonSharpenTuning {
+    private fun decodeSharpen(json: JsonObject): AzxSharpenTuning {
         json.requireKeys(*sharpenBands.toTypedArray(), SHARPEN_DELTAS)
         val sourceTuning = if (sharpenBands.any(json::has)) decodeSharpenSource(json)
-        else PhotonCoreImagingTuning.defaultProfile.sharpen
+        else AzxCoreImagingTuning.defaultProfile.sharpen
         val direct = json.obj(SHARPEN_DELTAS)
-        direct?.requireKeys(*photonDetailSnrNodes.map { it.toInt().toString() }.toTypedArray())
-        val tuning = if (direct == null) sourceTuning else PhotonSharpenTuning(sourceTuning.nodes.map { stock ->
+        direct?.requireKeys(*azxDetailSnrNodes.map { it.toInt().toString() }.toTypedArray())
+        val tuning = if (direct == null) sourceTuning else AzxSharpenTuning(sourceTuning.nodes.map { stock ->
             val row = direct.obj(stock.snr.toInt().toString()) ?: return@map stock
             row.requireKeys(*sharpenBands.toTypedArray())
             val values = sharpenBands.mapIndexed { index, band ->
                 val deltas = row[band]?.asJsonArray ?: return@mapIndexed stock[index]
-                require(deltas.size() == photonSharpenContrastKnots.size)
+                require(deltas.size() == azxSharpenContrastKnots.size)
                 deltas.map { rawTuningNumber(it, finite) }
             }
-            PhotonSharpenSnrNode(stock.snr, values[0], values[1], values[2])
+            AzxSharpenSnrNode(stock.snr, values[0], values[1], values[2])
         })
-        for (snr in photonDetailSnrNodes) {
+        for (snr in azxDetailSnrNodes) {
             MgcSharpenCurveBuilder.build(snr, tuning, RawSharpeningDefaults.valueRange.endInclusive)
         }
         return tuning
     }
 
-    private fun decodeSharpenSource(json: JsonObject): PhotonSharpenTuning =
-        photonSharpenTuning(sharpenBands.mapIndexed { bandIndex, band ->
+    private fun decodeSharpenSource(json: JsonObject): AzxSharpenTuning =
+        azxSharpenTuning(sharpenBands.mapIndexed { bandIndex, band ->
             val source = json.obj(band)
             source?.requireKeys(*sharpenSourceNodes.toTypedArray())
             sharpenSourceNodes.mapIndexed { pointIndex, snr ->
-                val stock = photonNativeSharpenBands[bandIndex][pointIndex]
+                val stock = azxNativeSharpenBands[bandIndex][pointIndex]
                 source?.obj(snr)?.let {
                     it.requireKeys("low_contrast_input", *sharpenGainFields)
-                    PhotonSharpenPoint(
+                    AzxSharpenPoint(
                         lowInput = it.number("low_contrast_input", 0f..0.02f)
                             ?.also { input -> require(input < 0.02f) } ?: stock.lowInput,
                         mainGain = it.number("main_contrast_gain", nonnegative) ?: stock.mainGain,
@@ -384,18 +384,18 @@ internal object RawTuningImagingCodec {
             require(points.isNotEmpty() && points.zipWithNext().all { (lo, hi) -> lo.first < hi.first })
         }
 
-    private fun JsonObject.denoiseCurve(name: String, stock: List<PhotonDenoisePoint>): List<PhotonDenoisePoint> {
+    private fun JsonObject.denoiseCurve(name: String, stock: List<AzxDenoisePoint>): List<AzxDenoisePoint> {
         val rows = obj(name)?.entrySet() ?: return stock
         val authored = rows.associate { (key, value) ->
             val snr = requireNotNull(denoiseSnr(key))
             snr to value.asJsonObject.apply { requireKeys(*denoiseFields) }
         }
         require(authored.size == rows.size)
-        val strength = denoiseBands(stock, authored, "strength", nonnegative, PhotonDenoisePoint::strength)
-        val revert = denoiseBands(stock, authored, "revert_factor", finite, PhotonDenoisePoint::revertFactor)
-        val outlier = denoiseBands(stock, authored, "outlier_distance", finite, PhotonDenoisePoint::outlierDistance)
-        return (stock.map(PhotonDenoisePoint::snr) + authored.keys).distinct().sorted().map { snr ->
-            PhotonDenoisePoint(
+        val strength = denoiseBands(stock, authored, "strength", nonnegative, AzxDenoisePoint::strength)
+        val revert = denoiseBands(stock, authored, "revert_factor", finite, AzxDenoisePoint::revertFactor)
+        val outlier = denoiseBands(stock, authored, "outlier_distance", finite, AzxDenoisePoint::outlierDistance)
+        return (stock.map(AzxDenoisePoint::snr) + authored.keys).distinct().sorted().map { snr ->
+            AzxDenoisePoint(
                 snr = snr,
                 strength = sampleDenoiseBands(strength, snr),
                 revertFactor = sampleDenoiseBands(revert, snr),
@@ -405,11 +405,11 @@ internal object RawTuningImagingCodec {
     }
 
     private fun denoiseBands(
-        stock: List<PhotonDenoisePoint>,
+        stock: List<AzxDenoisePoint>,
         authored: Map<Float, JsonObject>,
         key: String,
         range: ClosedFloatingPointRange<Float>,
-        bands: (PhotonDenoisePoint) -> List<Float>,
+        bands: (AzxDenoisePoint) -> List<Float>,
     ): TreeMap<Float, List<Float>> = TreeMap<Float, List<Float>>().apply {
         stock.forEach { point -> put(point.snr, bands(point)) }
         for ((snr, row) in authored) {
@@ -433,7 +433,7 @@ internal object RawTuningImagingCodec {
         ?.let { if (it == 0f) 0f else it }
 
     private fun JsonObject.medianType(): Int? = integer("chroma_median_filter_type")?.also {
-        require(it in PhotonDenoiseTuning.CHROMA_MEDIAN_NONE..PhotonDenoiseTuning.CHROMA_MEDIAN_DUAL_3_POINT)
+        require(it in AzxDenoiseTuning.CHROMA_MEDIAN_NONE..AzxDenoiseTuning.CHROMA_MEDIAN_DUAL_3_POINT)
     }
 
     private fun canonicalInt(value: String): Int = value.toInt().also { require(it.toString() == value) }

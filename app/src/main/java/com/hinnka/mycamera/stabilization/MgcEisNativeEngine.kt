@@ -5,7 +5,7 @@ import com.hinnka.mycamera.utils.PLog
 import java.io.File
 
 /**
- * Lifecycle wrapper around Photon’s source reconstruction of MGC’s sensor EIS path.
+ * Lifecycle wrapper around Azx’s source reconstruction of MGC’s sensor EIS path.
  *
  * MGC 9.6.080 resolves the installed `device_key=blueline` to product profile 7. The original
  * factory selects method 4, 12 strips and a seven-frame look-ahead for that profile. This class

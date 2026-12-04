@@ -46,7 +46,7 @@ internal class BokehPassTiming private constructor() {
         private const val TAG = "OglBokehProcessor"
 
         fun create(): BokehPassTiming? =
-            if (BuildConfig.DEBUG && SystemPropertiesUtil.get("debug.photon.bokeh.timing") == "true") {
+            if (BuildConfig.DEBUG && SystemPropertiesUtil.get("debug.azx.bokeh.timing") == "true") {
                 BokehPassTiming()
             } else {
                 null

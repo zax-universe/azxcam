@@ -72,7 +72,7 @@ data class RawSceneExposureDeviceLimits(
 
 /** Metadata generated before a RAW buffer is written as DNG. */
 data class RawDngProfilePreparationOptions(
-    val generatePhotonPgtm: Boolean = false,
+    val generateAzxPgtm: Boolean = false,
     /** One Bayer-phase-preserving crop shared by AE, Fast Moments, HDRNet and PGTM. */
     val statsBounds: Rect? = null,
     val captureProfilePreparer: RawDngCaptureProfilePreparer? = null,
@@ -110,7 +110,7 @@ data class RawDngCaptureProfileResult(
     val hdrRatio: Float?,
     /** Physical source-to-short gain, present in HDRNet mode. */
     val finalShortGain: Float?,
-    /** Capture-time MGC AE inputs and results serialized as photon:SummaryText in the DNG XMP. */
+    /** Capture-time MGC AE inputs and results serialized as azx:SummaryText in the DNG XMP. */
     val rawSceneExposureSummaryText: String? = null,
     val profileGainTableMap: DngProfileGainTableMap?,
     val gpuDemosaicedRawSource: GpuDemosaicedRawSource? = null,

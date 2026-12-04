@@ -128,7 +128,7 @@ class VideoRecorder(
     private var requestedCodecMime: String = MediaFormat.MIMETYPE_VIDEO_AVC
     private var requestedOrientationHintDegrees: Int = 0
     private var requestedFlipEncodedFrame: Boolean = false
-    private var requestedRecordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_PHOTON
+    private var requestedRecordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_AZX
     private var requestedRecordingTreeUri: String? = null
     private var preferredAudioInputId: String = VIDEO_AUDIO_INPUT_AUTO
     private var requestedColorConfig: VideoEncoderColorRequest = VideoEncoderColorRequest()
@@ -222,7 +222,7 @@ class VideoRecorder(
         enhancedStabilization: Boolean = false,
         enhancedStabilizationStrength: Float = DEFAULT_VIDEO_STABILIZATION_STRENGTH,
         enhancedStabilizationLookahead: Int = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD,
-        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_PHOTON,
+        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_AZX,
         recordingTreeUri: String? = null,
         isFrameOpticallyInverted: (Long) -> Boolean = { false },
         onError: ((String) -> Unit)? = null,

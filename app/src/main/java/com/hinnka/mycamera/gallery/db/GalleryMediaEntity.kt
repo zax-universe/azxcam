@@ -87,12 +87,12 @@ data class GalleryMediaEntity(
     val rawFilmicBlackRelativeExposure: Float,
     val rawFilmicWhiteRelativeExposure: Float,
     @ColumnInfo(name = "rawGooglePixelToneMap")
-    val legacyPhotonToneMap: Boolean,
+    val legacyAzxToneMap: Boolean,
     @ColumnInfo(defaultValue = "1")
     val rawProfileToneMap: Boolean,
     val rawOppoMasterToneMap: Boolean,
-    @ColumnInfo(name = "rawPhotonPgtmToneMap")
-    val rawPhotonHdr: Boolean,
+    @ColumnInfo(name = "rawAzxPgtmToneMap")
+    val rawAzxHdr: Boolean,
     val rawAppleProRawToneMap: Boolean,
     val frameId: String?,
     val width: Int,

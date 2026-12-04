@@ -1,6 +1,6 @@
 package com.hinnka.mycamera.viewmodel
 
-import com.hinnka.mycamera.mgc.PhotonLookContract
+import com.hinnka.mycamera.mgc.AzxLookContract
 import android.app.Application
 import android.app.ActivityManager
 import android.content.Context
@@ -1185,7 +1185,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
         if (presetLook != null) {
-            PhotonLookContract.notifyLookChanged(getApplication<Application>())
+            AzxLookContract.notifyLookChanged(getApplication<Application>())
         }
 
         if (reconfigureCameraIfNeeded && needsCameraReopen && !captureModeWillChange) {
@@ -1307,7 +1307,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             videoPresetRecipe = null
                         }
                         resolveLookForMode(userPreferencesRepository.latest(), state.value.captureMode)?.let(::applyLut)
-                        PhotonLookContract.notifyLookChanged(getApplication<Application>())
+                        AzxLookContract.notifyLookChanged(getApplication<Application>())
                     }
                 }
             }
@@ -4017,7 +4017,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 userPreferencesRepository.update {
                     if (useVideoSlot) videoLutId = selection.lutId else this.lutId = selection.lutId
                 }
-                if (!useVideoSlot) PhotonLookContract.notifyLookChanged(getApplication<Application>())
+                if (!useVideoSlot) AzxLookContract.notifyLookChanged(getApplication<Application>())
             }
         }
     }

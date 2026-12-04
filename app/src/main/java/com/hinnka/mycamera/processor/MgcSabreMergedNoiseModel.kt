@@ -10,7 +10,7 @@ internal object MgcSabreMergedNoiseModel {
     fun merge(
         frames: List<Frame>,
         referenceSnr: Float,
-        noiseTuning: PhotonNoiseModelTuning,
+        noiseTuning: AzxNoiseModelTuning,
     ): Output {
         require(frames.isNotEmpty())
         require(noiseTuning.defaultSpectrumSeed.isFinite() && noiseTuning.defaultSpectrumSeed >= 0f)
@@ -48,7 +48,7 @@ internal object MgcSabreMergedNoiseModel {
     }
 
     /** Average(1 / d) scales every coefficient by d; it preserves the correlation spectrum. */
-    internal fun snrCorrection(referenceSnr: Float, noiseTuning: PhotonNoiseModelTuning): Float {
+    internal fun snrCorrection(referenceSnr: Float, noiseTuning: AzxNoiseModelTuning): Float {
         require(referenceSnr.isFinite() && referenceSnr >= 0f)
         val nodes = noiseTuning.sabreMergedVarianceScaleByReferenceSnr
         if (referenceSnr < nodes.first().first) return nodes.first().second

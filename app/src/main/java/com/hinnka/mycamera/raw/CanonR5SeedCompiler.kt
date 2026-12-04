@@ -10,7 +10,7 @@ import java.security.MessageDigest
  *
  * Scope: six built-in styles, ordinary still-color selector mode, output color-space ID 1.
  * DPP HDR/override arguments are fixed to their ordinary branch (0, 0, -1); this does not
- * inspect or alter the host's usePhotonHdr, PGTM or HDR rendering.
+ * inspect or alter the host's useAzxHdr, PGTM or HDR rendering.
  */
 internal class CanonR5SeedCompiler private constructor(private val sources: Map<Int, IntArray>) {
     /**

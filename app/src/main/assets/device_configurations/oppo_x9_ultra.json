@@ -1,5 +1,5 @@
 {
-  "format": "photon_device_configuration",
+  "format": "azx_device_configuration",
   "version": 1,
   "name": "OPPO X9 Ultra",
   "manufacturer": "OPPO",

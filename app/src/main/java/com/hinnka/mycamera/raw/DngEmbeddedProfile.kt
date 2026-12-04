@@ -16,8 +16,8 @@ internal data class DngEmbeddedProfileEntry(
     val hasProfileGainTableMap: Boolean
         get() = profileGainTableMap?.isValid == true
 
-    val isPhotonHdr: Boolean
-        get() = DngEmbeddedProfile.isPhotonHdrProfileName(profileName)
+    val isAzxHdr: Boolean
+        get() = DngEmbeddedProfile.isAzxHdrProfileName(profileName)
 }
 
 internal object DngEmbeddedProfile {
@@ -154,10 +154,10 @@ internal object DngEmbeddedProfile {
         } ?: profiles.firstOrNull { it.id == PRIMARY_PROFILE_ID }
     }
 
-    fun isPhotonHdrProfileName(profileName: String?): Boolean {
+    fun isAzxHdrProfileName(profileName: String?): Boolean {
         return profileName
             ?.trim()
-            ?.equals(DngProfileToneCurve.PHOTON_PGTM_PROFILE_NAME, ignoreCase = true) == true
+            ?.equals(DngProfileToneCurve.AZX_PGTM_PROFILE_NAME, ignoreCase = true) == true
     }
 
     private fun decodeEntry(

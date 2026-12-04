@@ -72,7 +72,7 @@ internal object MgcSpatialMergeTuning {
      * model into the base exposure domain (read variance *= exposureScale^2), then compares
      * the shadow/read variances. V25 derives a smaller exponent only when per-frame
      * motion_pix_per_ms metadata is present. Missing metadata is represented as -1, clamped to
-     * zero scene motion, and therefore produces exponent 1. Photon has no equivalent motion
+     * zero scene motion, and therefore produces exponent 1. Azx has no equivalent motion
      * metering metadata, so the default below follows that exact missing-metadata path.
      */
     fun maximumMergeWeight(

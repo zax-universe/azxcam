@@ -96,7 +96,7 @@ internal data class HncsColorMap(
 internal data class HncsGammaParameters(
     /**
      * AddHNCSFilters only inserts CGammaFilter for a new-format CImageCorrection
-     * (stored version >= 4 with its gamma-stage flag set). PhotonCamera has no
+     * (stored version >= 4 with its gamma-stage flag set). AzxCam has no
      * imported Phocus correction object, so the real Phocus defaults
      * (stored version 2, flag false) keep this stage disabled.
      */
@@ -658,7 +658,7 @@ class HncsProfileManager(private val context: Context) {
          *   D = filmCurveType 7,    companding 1
          *   E = filmCurveType 7,    companding 2
          *
-         * PhotonCamera exposes Standard=C and Reproduction=E. Type 7 alone is
+         * AzxCam exposes Standard=C and Reproduction=E. Type 7 alone is
          * ambiguous: companding 1 would select D, not E.
          */
         private val STANDARD_FILM_CURVE_ASSET = HncsFilmCurveAsset(

@@ -396,7 +396,7 @@ private fun LogEntryItem(
  * 将日志直接保存到系统下载目录。
  */
 private fun downloadLogs(context: Context, text: String): Result<String> = runCatching {
-    val fileName = "Photon_logs_${
+    val fileName = "Azx_logs_${
         SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     }.txt"
     val resolver = context.contentResolver

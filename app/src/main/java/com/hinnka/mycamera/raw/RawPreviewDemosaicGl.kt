@@ -27,7 +27,7 @@ internal class RawPreviewDemosaicGl {
         val height: Int,
         val metadata: RawMetadata,
         val crop: RawPhysicalCrop,
-        val faceSamplingArea: PhotonPgtmSamplingArea?,
+        val faceSamplingArea: AzxPgtmSamplingArea?,
     )
 
     private data class CropKey(
@@ -169,7 +169,7 @@ internal class RawPreviewDemosaicGl {
             checkGl("demosaic")
             val faceSamplingArea = if (frame.rawBlackBorderCrop != null && metadata.faceRects.isNotEmpty()) {
                 val active = crop.activeSourceBounds
-                PhotonPgtmSamplingArea(
+                AzxPgtmSamplingArea(
                     originH = (source.left - active.left).toDouble() / active.width(),
                     originV = (source.top - active.top).toDouble() / active.height(),
                     extentH = crop.width.toDouble() / active.width(),

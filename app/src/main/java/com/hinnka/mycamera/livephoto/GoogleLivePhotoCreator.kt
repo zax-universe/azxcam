@@ -109,7 +109,7 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
                         GCamera:MicroVideoVersion="1"
                         GCamera:MicroVideoOffset="$videoLength"
                         OpCamera:MotionPhotoPrimaryPresentationTimestampUs="$presentationTimestampUs"
-                        OpCamera:MotionPhotoOwner="PhotonCamera"
+                        OpCamera:MotionPhotoOwner="AzxCam"
                         OpCamera:OLivePhotoVersion="1"
                         OpCamera:VideoLength="$videoLength"/>
                     <rdf:Description

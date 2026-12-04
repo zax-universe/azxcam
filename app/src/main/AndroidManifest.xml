@@ -210,12 +210,12 @@
         </provider>
 
         <provider
-                android:name=".mgc.PhotonLookProvider"
+                android:name=".mgc.AzxLookProvider"
                 android:authorities="${applicationId}.mgc.look"
                 android:exported="true" />
 
         <provider
-                android:name=".mgc.PhotonRawProvider"
+                android:name=".mgc.AzxRawProvider"
                 android:authorities="${applicationId}.mgc.raw"
                 android:exported="true" />
 

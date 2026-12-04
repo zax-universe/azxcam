@@ -27,7 +27,7 @@ object VideoMediaStoreWriter {
     fun createPendingVideo(
         context: Context,
         dateTakenMs: Long = System.currentTimeMillis(),
-        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_PHOTON,
+        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_AZX,
         recordingTreeUri: String? = null
     ): PendingVideo? {
         val fileName = buildFileName(dateTakenMs)
@@ -118,7 +118,7 @@ object VideoMediaStoreWriter {
         context: Context,
         sourceFile: File,
         dateTakenMs: Long = System.currentTimeMillis(),
-        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_PHOTON,
+        recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_AZX,
         recordingTreeUri: String? = null
     ): Uri? = withContext(Dispatchers.IO) {
         if (!sourceFile.exists() || sourceFile.length() <= 0L) {
@@ -171,7 +171,7 @@ object VideoMediaStoreWriter {
     }
 
     private fun buildFileName(dateTakenMs: Long): String {
-        return "PhotonCamera_${
+        return "AzxCam_${
             SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(dateTakenMs))
         }.mp4"
     }

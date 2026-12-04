@@ -5,7 +5,7 @@ package com.hinnka.mycamera.processor
  *
  * The guide, rejection, dilation and merge equations below retain the embedded GLSL equations and
  * constants. The original program first extracts RAW16 into a half-resolution Bayer texture.
- * Photon reads R16UI directly; the RGB branch reconstructs jointly from native CFA observations.
+ * Azx reads R16UI directly; the RGB branch reconstructs jointly from native CFA observations.
  * Float samplers (including helper parameters) must remain highp: the CPU/Halide alignment
  * products are Float32, and normalized flow/noise samples cannot use the default lowp precision.
  */

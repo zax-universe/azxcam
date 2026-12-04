@@ -3,7 +3,7 @@ package com.hinnka.mycamera.lut
 import android.content.Context
 import com.hinnka.mycamera.raw.DngBaselineExposure
 import com.hinnka.mycamera.raw.DngQualcommAdrcPgtm
-import com.hinnka.mycamera.raw.PhotonPgtmSamplingArea
+import com.hinnka.mycamera.raw.AzxPgtmSamplingArea
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.raw.RawForwardPreviewEngineGl
 import com.hinnka.mycamera.raw.RawHdrNetExposureGl
@@ -42,7 +42,7 @@ internal class RawAdaptivePreviewGl(context: Context) {
         width: Int,
         height: Int,
         metadata: RawMetadata,
-        faceSamplingArea: PhotonPgtmSamplingArea?,
+        faceSamplingArea: AzxPgtmSamplingArea?,
         mode: RawAdaptiveExposureMode,
         streamId: Long,
         cameraId: String,

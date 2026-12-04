@@ -7,7 +7,7 @@ import com.hinnka.mycamera.camera.MultiFrameConfig
  *
  * MGC V25's finish upsamplers are two mutually exclusive implementations: `LancetUpsample`
  * (Lanczos) and `RaisrUpsample` (RAISR). RAISR's per-shift 5x5 filtering only accepts integer
- * scale factors of 2x/3x/4x and its stage rejects a resample rate below 2.0, so within Photon's
+ * scale factors of 2x/3x/4x and its stage rejects a resample rate below 2.0, so within Azx's
  * 1x..2x output scale range it is only reachable at exactly 2x. Selecting RAISR therefore pins
  * the output scale; Lanczos-3 keeps the whole continuous range.
  */

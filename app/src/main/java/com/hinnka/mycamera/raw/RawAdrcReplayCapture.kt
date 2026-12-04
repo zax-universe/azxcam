@@ -82,12 +82,12 @@ private data class AdrcReplayManifest(
  * 256x192 linear GPU input fed into Qualcomm ADRC/TMC12 + LTM for deterministic offline replay
  * and tuning against the live viewfinder.
  *
- * Enable via: adb shell setprop debug.photon.adrc.replay_capture true
+ * Enable via: adb shell setprop debug.azx.adrc.replay_capture true
  */
 internal object RawAdrcReplayCapture {
     private const val TAG = "RawAdrcReplayCapture"
-    private const val PROPERTY = "debug.photon.adrc.replay_capture"
-    private const val DOWNLOAD_SUBDIRECTORY = "PhotonCamera/adrc-replay"
+    private const val PROPERTY = "debug.azx.adrc.replay_capture"
+    private const val DOWNLOAD_SUBDIRECTORY = "AzxCam/adrc-replay"
 
     internal data class PreparedAdrcSnapshot(
         val linearRgba: FloatArray,
@@ -172,7 +172,7 @@ internal object RawAdrcReplayCapture {
 
             val effectiveRawMeta = snapshot?.metadata ?: rawMetadata
             val exposureMode = RawAdaptiveExposureMode.resolve(
-                usePhotonHdr = mediaMetadata.rawToneMappingParameters.usePhotonHdr,
+                useAzxHdr = mediaMetadata.rawToneMappingParameters.useAzxHdr,
                 useQualcommAdrc = mediaMetadata.rawToneMappingParameters.useQualcommAdrc,
             )
             val bounds = snapshot?.statsBounds ?: statsBounds

@@ -10,7 +10,7 @@ import com.hinnka.mycamera.raw.RawCaptureExposureCompensationMetadata
 import com.hinnka.mycamera.raw.RawDigitalZoomResampling
 import com.hinnka.mycamera.raw.RawMgcTuningSnr
 import com.hinnka.mycamera.raw.RawOutputScaling
-import com.hinnka.mycamera.raw.RawPhotonHdrMetadata
+import com.hinnka.mycamera.raw.RawAzxHdrMetadata
 import com.hinnka.mycamera.utils.PLog
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -262,10 +262,10 @@ internal object RawHdrSidecarStore {
             rawRenderingEngine.name, rawToneMappingParameters.normalized(),
             rawDcpId, rawEmbeddedDngProfileId, rawHncsProfileId,
             rawHncsRenderIntent.name, rawHncsFilmCurveMode.name,
-            RawPhotonHdrMetadata.read(customProperties), RawPhotonHdrMetadata.readFinalShortGain(customProperties),
+            RawAzxHdrMetadata.read(customProperties), RawAzxHdrMetadata.readFinalShortGain(customProperties),
             spectralFilmStock, spectralFilmPrint, spectralFilmParameters, fotufilmDocument,
         ) + listOfNotNull(
-            mgcTuning?.photonSensorSizeGroup?.name,
+            mgcTuning?.azxSensorSizeGroup?.name,
             mgcTuning?.imagingTuningJson,
             mgcTuning?.sharpenAttenuationScale,
         )

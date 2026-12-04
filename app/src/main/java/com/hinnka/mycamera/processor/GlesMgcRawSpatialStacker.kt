@@ -63,7 +63,7 @@ internal class GlesMgcRawSpatialStacker(
     whiteLevel: Int,
     whiteBalanceGains: FloatArray,
     private val noiseProfileSelection: RawNoiseProfileSelection,
-    private val imagingTuning: PhotonImagingProfile,
+    private val imagingTuning: AzxImagingProfile,
     private val lensShading: FloatArray?,
     private val lensShadingWidth: Int,
     private val lensShadingHeight: Int,
@@ -360,7 +360,7 @@ internal class GlesMgcRawSpatialStacker(
             (gain / greenBase).coerceIn(MIN_WHITE_BALANCE_GAIN, MAX_WHITE_BALANCE_GAIN)
 
         // MGC performs guide/rejection/merge in a white-balanced calculation domain. Keep the
-        // two greens unified, as Photon’s RCD calculation contract does before it removes the
+        // two greens unified, as Azx’s RCD calculation contract does before it removes the
         // calculation gains at output.
         floatArrayOf(
             relative(safeGain(0, greenBase)),

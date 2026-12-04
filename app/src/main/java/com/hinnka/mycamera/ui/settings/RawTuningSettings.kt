@@ -174,7 +174,7 @@ internal fun RawTuningFileActions(preferencesRepository: UserPreferencesReposito
         ) {
             Text(stringResource(R.string.settings_raw_tuning_import))
         }
-        TextButton(enabled = !busy, onClick = { exportLauncher.launch("photon-raw-tuning.jsonc") }) {
+        TextButton(enabled = !busy, onClick = { exportLauncher.launch("azx-raw-tuning.jsonc") }) {
             Text(stringResource(R.string.settings_raw_tuning_export))
         }
     }

@@ -39,7 +39,7 @@ class DeviceConfiguration private constructor(private val document: JsonObject) 
 
     companion object {
         const val MAX_FILE_BYTES = 1024 * 1024
-        const val FORMAT = "photon_device_configuration"
+        const val FORMAT = "azx_device_configuration"
 
         fun read(input: InputStream): DeviceConfiguration {
             val output = ByteArrayOutputStream()

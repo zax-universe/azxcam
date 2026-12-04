@@ -13,15 +13,15 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.UUID
 
-class PhotonRawProvider : ContentProvider() {
+class AzxRawProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val appContext = context?.applicationContext ?: return null
         return when (method) {
-            PhotonRawContract.METHOD_BEGIN_RAW_SESSION -> beginSession(appContext)
-            PhotonRawContract.METHOD_RENDER_RAW_SESSION -> renderSession(appContext, arg, extras)
-            PhotonRawContract.METHOD_ABORT_RAW_SESSION -> abortSession(appContext, arg)
+            AzxRawContract.METHOD_BEGIN_RAW_SESSION -> beginSession(appContext)
+            AzxRawContract.METHOD_RENDER_RAW_SESSION -> renderSession(appContext, arg, extras)
+            AzxRawContract.METHOD_ABORT_RAW_SESSION -> abortSession(appContext, arg)
             else -> super.call(method, arg, extras)
         }
     }
@@ -67,9 +67,9 @@ class PhotonRawProvider : ContentProvider() {
         val sessionId = UUID.randomUUID().toString()
         sessionDngFile(context, sessionId, create = true)
         return Bundle().apply {
-            putInt(PhotonRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
-            putString(PhotonRawContract.EXTRA_SESSION_ID, sessionId)
-            putString(PhotonRawContract.EXTRA_INPUT_URI, PhotonRawContract.inputUri(context, sessionId).toString())
+            putInt(AzxRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
+            putString(AzxRawContract.EXTRA_SESSION_ID, sessionId)
+            putString(AzxRawContract.EXTRA_INPUT_URI, AzxRawContract.inputUri(context, sessionId).toString())
         }
     }
 
@@ -79,7 +79,7 @@ class PhotonRawProvider : ContentProvider() {
         extras: Bundle?
     ): Bundle {
         val sessionId = arg?.takeIf { it.isNotBlank() }
-            ?: extras?.getString(PhotonRawContract.EXTRA_SESSION_ID)
+            ?: extras?.getString(AzxRawContract.EXTRA_SESSION_ID)
             ?: return rejected("missing session id")
         if (!isValidSessionId(sessionId)) {
             return rejected("invalid session id")
@@ -90,14 +90,14 @@ class PhotonRawProvider : ContentProvider() {
             return rejected("missing DNG payload")
         }
 
-        val sourcePackage = extras?.getString(PhotonRawContract.EXTRA_SOURCE_PACKAGE)
-        val source = extras?.getString(PhotonRawContract.EXTRA_SOURCE)
-        val sourceUri = extras?.getString(PhotonRawContract.EXTRA_SOURCE_URI)
+        val sourcePackage = extras?.getString(AzxRawContract.EXTRA_SOURCE_PACKAGE)
+        val source = extras?.getString(AzxRawContract.EXTRA_SOURCE)
+        val sourceUri = extras?.getString(AzxRawContract.EXTRA_SOURCE_URI)
             ?.takeIf { it.isNotBlank() }
             ?.let(Uri::parse)
-        val dateTaken = extras?.getLong(PhotonRawContract.EXTRA_DATE_TAKEN, 0L)
+        val dateTaken = extras?.getLong(AzxRawContract.EXTRA_DATE_TAKEN, 0L)
             ?.takeIf { it > 0L }
-        val rotation = extras?.getInt(PhotonRawContract.EXTRA_ROTATION, 0) ?: 0
+        val rotation = extras?.getInt(AzxRawContract.EXTRA_ROTATION, 0) ?: 0
 
         val photoId = runBlocking {
             runCatching {
@@ -119,10 +119,10 @@ class PhotonRawProvider : ContentProvider() {
         sessionDir(context, sessionId).deleteRecursively()
 
         return Bundle().apply {
-            putInt(PhotonRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
-            putBoolean(PhotonRawContract.EXTRA_ACCEPTED, true)
-            putString(PhotonRawContract.EXTRA_SESSION_ID, sessionId)
-            putString(PhotonRawContract.EXTRA_PHOTO_ID, photoId)
+            putInt(AzxRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
+            putBoolean(AzxRawContract.EXTRA_ACCEPTED, true)
+            putString(AzxRawContract.EXTRA_SESSION_ID, sessionId)
+            putString(AzxRawContract.EXTRA_PHOTO_ID, photoId)
         }
     }
 
@@ -132,16 +132,16 @@ class PhotonRawProvider : ContentProvider() {
             sessionDir(context, sessionId).deleteRecursively()
         }
         return Bundle().apply {
-            putInt(PhotonRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
-            putBoolean(PhotonRawContract.EXTRA_ACCEPTED, true)
+            putInt(AzxRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
+            putBoolean(AzxRawContract.EXTRA_ACCEPTED, true)
         }
     }
 
     private fun rejected(reason: String): Bundle {
         PLog.w(TAG, "Reject MGC RAW session: $reason")
         return Bundle().apply {
-            putInt(PhotonRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
-            putBoolean(PhotonRawContract.EXTRA_ACCEPTED, false)
+            putInt(AzxRawContract.EXTRA_SCHEMA_VERSION, SCHEMA_VERSION)
+            putBoolean(AzxRawContract.EXTRA_ACCEPTED, false)
         }
     }
 
@@ -182,7 +182,7 @@ class PhotonRawProvider : ContentProvider() {
         value.length in 16..80 && value.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
     companion object {
-        private const val TAG = "PhotonRawProvider"
+        private const val TAG = "AzxRawProvider"
         private const val SCHEMA_VERSION = 1
         private const val SESSION_ROOT = "mgc_raw_sessions"
         private const val STALE_SESSION_MS = 24L * 60L * 60L * 1000L

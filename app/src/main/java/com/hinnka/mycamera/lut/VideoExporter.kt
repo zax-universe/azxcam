@@ -287,9 +287,9 @@ suspend fun exportVideoWithEffects(
                 "size=${tempFile.length()} bytes",
         )
 
-        // 将临时文件写入 MediaStore Movies/PhotonCamera/
+        // 将临时文件写入 MediaStore Movies/AzxCam/
         val displayName = outputDisplayName
-            ?: "PhotonCamera_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}_edit"
+            ?: "AzxCam_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}_edit"
         val savedUri = saveVideoToMediaStore(context, tempFile, "$displayName.mp4")
         PLog.d(TAG, "Video saved to MediaStore: $savedUri")
         savedUri
@@ -592,7 +592,7 @@ private fun canUseVideoTransformer(operation: String): Boolean {
 }
 
 /**
- * 将临时文件插入 MediaStore（Movies/PhotonCamera/）。
+ * 将临时文件插入 MediaStore（Movies/AzxCam/）。
  */
 private suspend fun saveVideoToMediaStore(
     context: Context,
@@ -605,7 +605,7 @@ private suspend fun saveVideoToMediaStore(
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
             put(
                 MediaStore.MediaColumns.RELATIVE_PATH,
-                Environment.DIRECTORY_MOVIES + "/PhotonCamera"
+                Environment.DIRECTORY_MOVIES + "/AzxCam"
             )
         }
 

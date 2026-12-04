@@ -180,7 +180,7 @@ abstract class GalleryDatabase : RoomDatabase() {
 
         private val MIGRATION_22_23 = object : androidx.room.migration.Migration(22, 23) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE gallery_media ADD COLUMN rawPhotonPgtmToneMap INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE gallery_media ADD COLUMN rawAzxPgtmToneMap INTEGER NOT NULL DEFAULT 0")
             }
         }
 

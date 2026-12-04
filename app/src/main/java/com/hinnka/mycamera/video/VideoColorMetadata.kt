@@ -13,9 +13,9 @@ import java.nio.ByteBuffer
 /** The encoded pixels' profile, stored in the MP4 rather than inferred from BT.2020/SDR tags. */
 object VideoColorMetadata {
     private const val TAG = "VideoColorMetadata"
-    private const val MIME_TYPE = "application/x-photoncamera-color"
+    private const val MIME_TYPE = "application/x-azxcamera-color"
     private const val MAX_SAMPLE_BYTES = 4096
-    const val OVERRIDE_KEY = "photon.video.sourceLogProfile"
+    const val OVERRIDE_KEY = "azx.video.sourceLogProfile"
 
     fun addTrack(muxer: MediaMuxer): Int = muxer.addTrack(MediaFormat().apply {
         setString(MediaFormat.KEY_MIME, MIME_TYPE)

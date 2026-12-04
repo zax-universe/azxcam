@@ -245,7 +245,7 @@ private val SettingsRippleAlpha = RippleAlpha(
     hoveredAlpha = 0.03f
 )
 
-private const val TELEGRAM_GROUP_URL = "https://t.me/photoncameraapp"
+private const val TELEGRAM_GROUP_URL = "https://t.me/azxcameraapp"
 private const val QQ_GROUP_URL = "https://qun.qq.com/universal-share/share?ac=1&authKey=SFezWP1Ub5Egb5yMc7dbc1W4BVKGzzs1Ld9RD%2BKYn%2FlXiuqD4XZCGse48v%2FNcvrq&busi_data=eyJncm91cENvZGUiOiI1Njk2MDU0NTIiLCJ0b2tlbiI6IjNTM0Z4MkN1NUpDQVU1OXJDZ0xFVlJOb0xHZHFCQ0xWc1pKQWpSVzNVT0FwaHFRcEFYR0lFTU9mNUxuNFl5TDEiLCJ1aW4iOiI0MTk3NzQ2OTYifQ%3D%3D&data=WwMa6V5hKvkhzfvOaOKz8MKqNOvSSjTxTRj6Dn-1bHP68fZuRJ66cyD5xOhydrUkF8yIA70R_yXqlFRwJGoaCQ&svctype=4&tempid=h5_group_info"
 
 private val RAW_MIN_SHUTTER_SPEED_OPTIONS = listOf(
@@ -277,7 +277,7 @@ private fun formatPersistedTreeLabel(uriString: String?): String {
 @Composable
 private fun PhotoSavePath.displayName(): String {
     return when (this) {
-        PhotoSavePath.DCIM_PHOTON -> stringResource(R.string.settings_storage_path_dcim)
+        PhotoSavePath.DCIM_AZX -> stringResource(R.string.settings_storage_path_dcim)
         PhotoSavePath.EXTERNAL_TREE -> stringResource(R.string.settings_storage_path_external_tree)
     }
 }
@@ -285,7 +285,7 @@ private fun PhotoSavePath.displayName(): String {
 @Composable
 private fun VideoRecordingPath.displayName(): String {
     return when (this) {
-        VideoRecordingPath.DCIM_PHOTON -> stringResource(R.string.settings_storage_path_dcim)
+        VideoRecordingPath.DCIM_AZX -> stringResource(R.string.settings_storage_path_dcim)
         VideoRecordingPath.EXTERNAL_TREE -> stringResource(R.string.settings_storage_path_external_tree)
     }
 }
@@ -1534,8 +1534,8 @@ fun SettingsScreen(
                             onOptionSelected = { selected ->
                                 val selectedIndex = photoSavePathLabels.indexOf(selected)
                                 when (photoSavePathOptions.getOrNull(selectedIndex)) {
-                                    PhotoSavePath.DCIM_PHOTON -> {
-                                        viewModel.setPhotoSavePath(PhotoSavePath.DCIM_PHOTON)
+                                    PhotoSavePath.DCIM_AZX -> {
+                                        viewModel.setPhotoSavePath(PhotoSavePath.DCIM_AZX)
                                     }
                                     PhotoSavePath.EXTERNAL_TREE -> {
                                         photoSaveTreeLauncher.launch(null)
@@ -1935,8 +1935,8 @@ fun SettingsScreen(
                             onOptionSelected = { selected ->
                                 val selectedIndex = videoRecordingPathLabels.indexOf(selected)
                                 when (videoRecordingPathOptions.getOrNull(selectedIndex)) {
-                                    VideoRecordingPath.DCIM_PHOTON -> {
-                                        viewModel.setVideoRecordingPath(VideoRecordingPath.DCIM_PHOTON)
+                                    VideoRecordingPath.DCIM_AZX -> {
+                                        viewModel.setVideoRecordingPath(VideoRecordingPath.DCIM_AZX)
                                     }
                                     VideoRecordingPath.EXTERNAL_TREE -> {
                                         videoRecordingTreeLauncher.launch(null)
@@ -2237,8 +2237,8 @@ fun SettingsScreen(
                             title = stringResource(R.string.settings_raw_adaptive_exposure_mode),
                             description = stringResource(R.string.settings_raw_adaptive_exposure_mode_description),
                             levels = listOf(
-                                RawAdaptiveExposureMode.PHOTON_HDR to
-                                    stringResource(R.string.settings_raw_adaptive_exposure_mode_photon_hdr),
+                                RawAdaptiveExposureMode.AZX_HDR to
+                                    stringResource(R.string.settings_raw_adaptive_exposure_mode_azx_hdr),
                                 RawAdaptiveExposureMode.QUALCOMM_ADRC to
                                     stringResource(R.string.settings_raw_adaptive_exposure_mode_qualcomm_adrc),
                                 RawAdaptiveExposureMode.OFF to
@@ -3193,7 +3193,7 @@ fun SettingsScreen(
             onConfirm = {
                 pendingBackupCategories = selectedBackupCategories.toList()
                 showBackupSelectionDialog = false
-                backupLauncher.launch("photon_camera_backup_${System.currentTimeMillis()}.zip")
+                backupLauncher.launch("azx_camera_backup_${System.currentTimeMillis()}.zip")
             },
         )
     }

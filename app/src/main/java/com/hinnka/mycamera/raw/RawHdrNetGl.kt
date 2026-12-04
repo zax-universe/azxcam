@@ -210,13 +210,13 @@ internal class RawHdrNetGl {
 
     companion object {
         private const val TAG = "RawHdrNetGl"
-        private const val INPUT_WIDTH = DngPhotonProfileGainTableGenerator.HDRNET_INPUT_WIDTH
-        private const val INPUT_HEIGHT = DngPhotonProfileGainTableGenerator.HDRNET_INPUT_HEIGHT
+        private const val INPUT_WIDTH = DngAzxProfileGainTableGenerator.HDRNET_INPUT_WIDTH
+        private const val INPUT_HEIGHT = DngAzxProfileGainTableGenerator.HDRNET_INPUT_HEIGHT
         private const val CURVE_WIDTH = 1024
         private const val TILE = GlesComputeWorkGroup.IMAGE_TILE_SIZE
         private const val LUMA_GLSL = "const vec3 HDRNET_LUMA = vec3(0.298828125, 0.5869140625, 0.1142578125);"
-        private val GUIDE_SHIFTS = DngPhotonProfileGainTableGenerator.HDRNET_GUIDE_SHIFTS.joinToString()
-        private val GUIDE_SLOPES = DngPhotonProfileGainTableGenerator.HDRNET_GUIDE_SLOPES.joinToString()
+        private val GUIDE_SHIFTS = DngAzxProfileGainTableGenerator.HDRNET_GUIDE_SHIFTS.joinToString()
+        private val GUIDE_SLOPES = DngAzxProfileGainTableGenerator.HDRNET_GUIDE_SLOPES.joinToString()
 
         private fun location(program: Int, uniform: String): Int = GLES30.glGetUniformLocation(program, uniform)
 

@@ -356,7 +356,7 @@ fun GalleryEditScreen(
     val editComputationalAperture by viewModel.editComputationalAperture.collectAsState()
     val editBokehStyle by viewModel.editBokehStyle.collectAsState()
     val isBokehProcessing by viewModel.isBokehProcessing.collectAsState()
-    val isPhotonDenoising by viewModel.isPhotonDenoising.collectAsState()
+    val isAzxDenoising by viewModel.isAzxDenoising.collectAsState()
     val editFocusX by viewModel.editFocusPointX.collectAsState()
     val editFocusY by viewModel.editFocusPointY.collectAsState()
 
@@ -396,12 +396,12 @@ fun GalleryEditScreen(
             withContext(Dispatchers.IO) {
                 val dngFile = GalleryManager.getDngFile(context, photo.id)
                 val profiles = DngEmbeddedProfile.readAllFrom(dngFile)
-                val visibleProfiles = profiles.filterNot { it.isPhotonHdr }
+                val visibleProfiles = profiles.filterNot { it.isAzxHdr }
                 PLog.d(
                     "GalleryEditScreen",
                     "DNG embedded profiles: " + profiles.joinToString { profile ->
                         "${profile.id}:${profile.profileName}" +
-                            "(pgtm=${profile.hasProfileGainTableMap},photon=${profile.isPhotonHdr})"
+                            "(pgtm=${profile.hasProfileGainTableMap},azx=${profile.isAzxHdr})"
                     }
                 )
                 EmbeddedDngProfileUiState(
@@ -727,17 +727,17 @@ fun GalleryEditScreen(
     val previewBackdrop = rememberLiquidGlassBackdrop()
 
     var pendingRawPreviewRefresh by remember(currentEditSourcePhoto.id) { mutableStateOf(false) }
-    var pendingPhotonPgtmRegeneration by remember(currentEditSourcePhoto.id) { mutableStateOf(false) }
+    var pendingAzxPgtmRegeneration by remember(currentEditSourcePhoto.id) { mutableStateOf(false) }
     var pendingRawRefreshToast by remember(currentEditSourcePhoto.id) { mutableStateOf(false) }
     val isRefreshingRawPreview = viewModel.refreshingPhotos.contains(currentEditSourcePhoto.id)
 
     fun refreshRawPreview(
         showResultToast: Boolean = false,
-        forceRegeneratePhotonPgtm: Boolean = false,
+        forceRegenerateAzxPgtm: Boolean = false,
     ) {
         viewModel.refreshRawPreview(
             photo = currentEditSourcePhoto,
-            forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
+            forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
         ) { success ->
             if (showResultToast) {
                 Toast.makeText(
@@ -751,31 +751,31 @@ fun GalleryEditScreen(
 
     fun requestRawPreviewRefresh(
         showResultToast: Boolean = false,
-        forceRegeneratePhotonPgtm: Boolean = false,
+        forceRegenerateAzxPgtm: Boolean = false,
     ) {
         if (!isRaw) return
         if (viewModel.refreshingPhotos.contains(currentEditSourcePhoto.id)) {
-            pendingPhotonPgtmRegeneration = pendingPhotonPgtmRegeneration || forceRegeneratePhotonPgtm
+            pendingAzxPgtmRegeneration = pendingAzxPgtmRegeneration || forceRegenerateAzxPgtm
             pendingRawRefreshToast = pendingRawRefreshToast || showResultToast
             pendingRawPreviewRefresh = true
             return
         }
         refreshRawPreview(
             showResultToast = showResultToast,
-            forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
+            forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
         )
     }
 
     LaunchedEffect(isRefreshingRawPreview, pendingRawPreviewRefresh, currentEditSourcePhoto.id) {
         if (!isRefreshingRawPreview && pendingRawPreviewRefresh) {
-            val forceRegeneratePhotonPgtm = pendingPhotonPgtmRegeneration
+            val forceRegenerateAzxPgtm = pendingAzxPgtmRegeneration
             val showResultToast = pendingRawRefreshToast
             pendingRawPreviewRefresh = false
-            pendingPhotonPgtmRegeneration = false
+            pendingAzxPgtmRegeneration = false
             pendingRawRefreshToast = false
             refreshRawPreview(
                 showResultToast = showResultToast,
-                forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
+                forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
             )
         }
     }
@@ -1221,7 +1221,7 @@ fun GalleryEditScreen(
 
                 // 虚化 / 降噪基底处理中提示
                 AnimatedVisibility(
-                    visible = (isBokehProcessing || isPhotonDenoising) && !currentPhoto.isVideo,
+                    visible = (isBokehProcessing || isAzxDenoising) && !currentPhoto.isVideo,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
@@ -1325,11 +1325,11 @@ fun GalleryEditScreen(
 
                                 IconButton(
                                     onClick = {
-                                        // Explicit refresh recomputes Photon PGTM; changing an
+                                        // Explicit refresh recomputes Azx PGTM; changing an
                                         // edit setting or enabling HDR reuses the embedded map.
                                         requestRawPreviewRefresh(
                                             showResultToast = true,
-                                            forceRegeneratePhotonPgtm = editRawToneMappingParameters.usePhotonHdr ||
+                                            forceRegenerateAzxPgtm = editRawToneMappingParameters.useAzxHdr ||
                                                 editRawToneMappingParameters.useQualcommAdrc,
                                         )
                                     },
@@ -1834,17 +1834,17 @@ fun GalleryEditScreen(
                                                     // Luma noise reduction runs on the AI output.
                                                     if (isRaw) {
                                                         viewModel.persistCurrentRawEditMetadata(currentEditSourcePhoto) { success ->
-                                                            if (success) viewModel.refreshPhotonDenoiseBase(currentEditSourcePhoto)
+                                                            if (success) viewModel.refreshAzxDenoiseBase(currentEditSourcePhoto)
                                                         }
                                                     } else {
-                                                        viewModel.refreshPhotonDenoiseBase(currentEditSourcePhoto)
+                                                        viewModel.refreshAzxDenoiseBase(currentEditSourcePhoto)
                                                     }
                                                 } else if (isRaw) {
                                                     viewModel.persistCurrentRawEditMetadata(currentEditSourcePhoto) { success ->
                                                         if (success) requestRawPreviewRefresh()
                                                     }
                                                 } else {
-                                                    viewModel.refreshPhotonDenoiseBase(currentEditSourcePhoto)
+                                                    viewModel.refreshAzxDenoiseBase(currentEditSourcePhoto)
                                                 }
                                             }
                                         )
@@ -1871,7 +1871,7 @@ fun GalleryEditScreen(
                                                         if (success) requestRawPreviewRefresh()
                                                     }
                                                 } else {
-                                                    viewModel.refreshPhotonDenoiseBase(currentEditSourcePhoto)
+                                                    viewModel.refreshAzxDenoiseBase(currentEditSourcePhoto)
                                                 }
                                             }
                                         )
@@ -1894,8 +1894,8 @@ fun GalleryEditScreen(
                                             thumbnail = previewBitmap,
                                             rawExposureCompensation = editRawExposureCompensation,
                                             rawAdaptiveExposureMode = RawAdaptiveExposureMode.resolve(
-                                                usePhotonHdr =
-                                                    editRawToneMappingParameters.usePhotonHdr,
+                                                useAzxHdr =
+                                                    editRawToneMappingParameters.useAzxHdr,
                                                 useQualcommAdrc =
                                                     editRawToneMappingParameters.useQualcommAdrc,
                                             ),
@@ -1962,8 +1962,8 @@ fun GalleryEditScreen(
                                                 ) { success ->
                                                     if (success) {
                                                         requestRawPreviewRefresh(
-                                                            forceRegeneratePhotonPgtm =
-                                                                mode.usesPhotonHdr || mode.usesQualcommAdrc,
+                                                            forceRegenerateAzxPgtm =
+                                                                mode.usesAzxHdr || mode.usesQualcommAdrc,
                                                         )
                                                     }
                                                 }

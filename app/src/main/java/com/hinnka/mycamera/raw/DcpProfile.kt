@@ -50,7 +50,7 @@ enum class DcpDefaultBlackRender(val tagValue: Int) {
             return values().firstOrNull { it.tagValue == tagValue } ?: Auto
         }
 
-        /** Black-render policy authored into PhotonCamera's generated DNG profiles. */
+        /** Black-render policy authored into AzxCam's generated DNG profiles. */
         fun generated(isLinearRaw: Boolean, hasGainMap: Boolean): DcpDefaultBlackRender =
             if (isLinearRaw || hasGainMap) None else Auto
     }

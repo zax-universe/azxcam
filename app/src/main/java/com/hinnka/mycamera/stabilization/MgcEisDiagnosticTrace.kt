@@ -24,7 +24,7 @@ internal class MgcEisDiagnosticTrace(
     }
 
     private val writer = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "Photon-MGC-EIS-Trace").apply { isDaemon = true }
+        Thread(runnable, "Azx-MGC-EIS-Trace").apply { isDaemon = true }
     }
     private val entries = ArrayList<String>(MAX_FRAME_CALLS + MAX_GYRO_SAMPLES)
 

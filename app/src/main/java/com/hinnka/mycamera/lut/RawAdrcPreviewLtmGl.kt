@@ -4,7 +4,7 @@ import android.opengl.GLES30
 import android.opengl.GLES31
 import android.opengl.Matrix
 import com.hinnka.mycamera.processor.GlesComputeWorkGroup
-import com.hinnka.mycamera.raw.DngPhotonProfileGainTableGenerator
+import com.hinnka.mycamera.raw.DngAzxProfileGainTableGenerator
 import com.hinnka.mycamera.raw.RawFullscreenQuad
 import com.hinnka.mycamera.raw.RawGlesProgram
 import com.hinnka.mycamera.utils.PLog
@@ -250,7 +250,7 @@ internal class RawAdrcPreviewLtmGl {
             return false
         }
 
-        private val camxToneGlsl = DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS.let { w ->
+        private val camxToneGlsl = DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS.let { w ->
             """
             uniform int uCamxGtmX[65];
             uniform vec2 uLtmGamma16Knots[65];

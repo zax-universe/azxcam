@@ -4,7 +4,7 @@ package com.hinnka.mycamera.lut
  * Shader-only Basic Tone module shared with the standalone MGC hook.
  *
  * Texture ownership and asset loading stay in [BasicToneLut] so the hook can compile this
- * source without depending on Photon app runtime classes.
+ * source without depending on Azx app runtime classes.
  */
 internal object BasicToneLutShader {
     val GLSL = """

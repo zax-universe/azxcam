@@ -34,7 +34,7 @@ class PresetPackageManager(
 ) {
     companion object {
         private const val TAG = "PresetPackageManager"
-        private const val FORMAT = "com.hinnka.photon.preset"
+        private const val FORMAT = "com.hinnka.azx.preset"
         private const val VERSION = 2
         private const val MANIFEST_ENTRY = "manifest.json"
         private const val STORAGE_REFERENCE = "reference"

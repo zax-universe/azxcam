@@ -8,7 +8,7 @@ import com.hinnka.mycamera.utils.PLog
  * Entry point for the non-AI MGC Spatial RAW pipeline recovered from
  * MGC 9.6.080 V24's libgcastartup.
  *
- * MGC selects a non-ultrashort base frame before SpatialMergeProcessor::Run. Photon preserves that
+ * MGC selects a non-ultrashort base frame before SpatialMergeProcessor::Run. Azx preserves that
  * contract with MGC's RAW-content sharpness objective: reference candidacy and merge admission are
  * separate, so choosing a base never removes another normal frame from the stack. Valid long
  * bracketed frames enter regular SpatialMerge, while the single lowest-TET ultrashort frame enters
@@ -24,7 +24,7 @@ internal class GlesMgcRawFusion(
     private val whiteBalanceGains: FloatArray,
     private val cameraWhite: FloatArray,
     private val noiseProfileSelection: RawNoiseProfileSelection,
-    private val imagingTuning: PhotonImagingProfile,
+    private val imagingTuning: AzxImagingProfile,
     private val lensShading: FloatArray?,
     private val lensShadingWidth: Int,
     private val lensShadingHeight: Int,

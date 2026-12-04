@@ -58,7 +58,7 @@
             "placement": { "x": 0.5, "y": 0.68, "widthFraction": 0.88 }
         },
         {
-            "type": "logo", "logoType": "BRAND", "overrideSource": "photon",
+            "type": "logo", "logoType": "BRAND", "overrideSource": "azx",
             "alignment": "START", "width": 900, "light": true,
             "placement": { "x": 0.03, "y": 0.95, "anchorX": 0, "widthFraction": 0.88 }
         },

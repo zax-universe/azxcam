@@ -186,7 +186,7 @@ data class MediaMetadata(
             exposureBias = exposureBias,
             exposureCompensation = RawCaptureExposureCompensationMetadata.read(customProperties),
             exposureTime = parseExposureTime(shutterSpeed),
-            software = software ?: "PhotonCamera",
+            software = software ?: "AzxCam",
             latitude = latitude,
             longitude = longitude,
             altitude = altitude,
@@ -420,11 +420,11 @@ data class MediaMetadata(
                         useQualcommAdrc = obj.optString("rawAutoExposureMode")
                             .equals("QUALCOMM_ADRC", ignoreCase = true) ||
                             obj.optBoolean("rawQualcommAdrc", false),
-                        usePhotonHdr =
+                        useAzxHdr =
                             !obj.optString("rawAutoExposureMode")
                                 .equals("QUALCOMM_ADRC", ignoreCase = true) &&
-                                (obj.optBoolean("rawPhotonHdr", false) ||
-                                    obj.optBoolean("rawPhotonPgtmToneMap", false) ||
+                                (obj.optBoolean("rawAzxHdr", false) ||
+                                    obj.optBoolean("rawAzxPgtmToneMap", false) ||
                                     obj.optBoolean("rawGooglePixelToneMap", false))
                     ).normalized(),
                     rawBlackLevelMode = if (obj.isNull("rawBlackLevelMode")) null else obj.optString("rawBlackLevelMode"),

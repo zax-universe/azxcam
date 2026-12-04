@@ -46,8 +46,8 @@ import com.hinnka.mycamera.processor.GpuLinearRgbStorage
 import com.hinnka.mycamera.processor.MgcSpatialOutputMode
 import com.hinnka.mycamera.processor.MgcMergeMethod
 import com.hinnka.mycamera.processor.MultiFrameStacker
-import com.hinnka.mycamera.processor.PhotonImagingProfile
-import com.hinnka.mycamera.processor.PhotonSensorSizeGroup
+import com.hinnka.mycamera.processor.AzxImagingProfile
+import com.hinnka.mycamera.processor.AzxSensorSizeGroup
 import com.hinnka.mycamera.processor.RawBurstCapture
 import com.hinnka.mycamera.raw.RawNoiseProfileManager
 import com.hinnka.mycamera.processor.RawStackBufferLayout
@@ -78,7 +78,7 @@ import com.hinnka.mycamera.raw.RawSharpeningDefaults
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.raw.RawCaptureProfileCoordinator
 import com.hinnka.mycamera.raw.RawSceneExposureMath
-import com.hinnka.mycamera.raw.RawPhotonHdrMetadata
+import com.hinnka.mycamera.raw.RawAzxHdrMetadata
 import com.hinnka.mycamera.raw.RawProfileToneMapMode
 import com.hinnka.mycamera.raw.SpectralFilmTuning
 import com.hinnka.mycamera.raw.fotufilm.FotufilmDocumentStorage
@@ -302,7 +302,7 @@ object GalleryManager {
             val baselineLutId = preferences?.rawBaselineLutId
             val rawToneMappingParameters =
                 (preferences?.rawToneMappingParameters ?: RawToneMappingParameters.DEFAULT)
-                    .withPhotonHdr(true)
+                    .withAzxHdr(true)
             val spectralFilmStock = preferences?.rawSpectralFilmStock ?: "kodak_portra_400"
             val spectralFilmTuning = (
                 preferences?.rawSpectralFilmTuningsByStock?.get(spectralFilmStock)
@@ -384,7 +384,7 @@ object GalleryManager {
             }
 
             notifyPhotoLibraryChanged()
-            PLog.d(TAG, "MGC RAW DNG rendered into Photon gallery photoId=$photoId")
+            PLog.d(TAG, "MGC RAW DNG rendered into Azx gallery photoId=$photoId")
             photoId
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to save MGC RAW DNG", e)
@@ -648,7 +648,7 @@ object GalleryManager {
     }
 
     /**
-     * Suspends until a prepared Photon photo publishes a non-empty internal display file.
+     * Suspends until a prepared Azx photo publishes a non-empty internal display file.
      *
      * Capture creates an empty [PHOTO_FILE] so the pending item can enter the gallery, then
      * atomically moves the completed JPEG/HEIC into the same directory. Watching the directory
@@ -738,8 +738,8 @@ object GalleryManager {
         return File(getPhotoDir(context, photoId), DNG_FILE)
     }
 
-    /** 非 RAW 照片降噪基底条目所在目录（PhotoProcessor.updatePhotonDenoiseBase 管理条目）。 */
-    fun getPhotonDenoiseDir(context: Context, photoId: String): File {
+    /** 非 RAW 照片降噪基底条目所在目录（PhotoProcessor.updateAzxDenoiseBase 管理条目）。 */
+    fun getAzxDenoiseDir(context: Context, photoId: String): File {
         return getPhotoDir(context, photoId)
     }
 
@@ -798,7 +798,7 @@ object GalleryManager {
     }
 
     private fun bokehSettingsKey(metadata: MediaMetadata): String = with(metadata) {
-        "photon-bokeh-v1|${bokehDepthModel.persistedName}|${computationalAperture?.toBits()}|" +
+        "azx-bokeh-v1|${bokehDepthModel.persistedName}|${computationalAperture?.toBits()}|" +
             "${BokehStyle.fromPersistedName(computationalBokehStyle).persistedName}|" +
             "${focusPointX?.toBits()}|${focusPointY?.toBits()}|$hasAiDenoisedBase"
     }
@@ -1737,7 +1737,7 @@ object GalleryManager {
             .userPreferencesRepository
             .userPreferences
             .firstOrNull()
-        val savePath = preferences?.photoSavePath ?: PhotoSavePath.DCIM_PHOTON
+        val savePath = preferences?.photoSavePath ?: PhotoSavePath.DCIM_AZX
         val treeUri = preferences?.photoSaveTreeUri?.takeIf { it.isNotBlank() }
         return if (savePath == PhotoSavePath.EXTERNAL_TREE && treeUri != null) {
             PhotoExportDestination(savePath, treeUri)
@@ -1745,7 +1745,7 @@ object GalleryManager {
             if (savePath == PhotoSavePath.EXTERNAL_TREE) {
                 PLog.w(TAG, "Photo external save path selected without tree URI, falling back to MediaStore")
             }
-            PhotoExportDestination(PhotoSavePath.DCIM_PHOTON, null)
+            PhotoExportDestination(PhotoSavePath.DCIM_AZX, null)
         }
     }
 
@@ -1760,7 +1760,7 @@ object GalleryManager {
         return if (destination.savePath == PhotoSavePath.EXTERNAL_TREE) {
             createPhotoExportTreeUri(context, destination.treeUri, displayName, mimeType)
         } else {
-            val relativePath = destination.savePath.relativePath ?: PhotoSavePath.DCIM_PHOTON.relativePath
+            val relativePath = destination.savePath.relativePath ?: PhotoSavePath.DCIM_AZX.relativePath
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
@@ -2140,7 +2140,7 @@ object GalleryManager {
                 }
 
                 val baseFilename =
-                    "PhotonCamera_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(date))}$withSuffix"
+                    "AzxCam_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(date))}$withSuffix"
 
                 if (shouldPreferHeic && !isLivePhoto) {
                     val heicExported = exportEncodedPhotoToMediaStore(
@@ -2376,7 +2376,7 @@ object GalleryManager {
             var withSuffix = suffix?.let { "_$it" } ?: ""
             lutName?.let { withSuffix += ".$it" }
             val filename =
-                "PhotonCamera_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(date))}$withSuffix.jpg"
+                "AzxCam_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(date))}$withSuffix.jpg"
 
             FileOutputStream(tempExportFile).use { outputStream ->
                 writeFinalJpeg(bitmap, outputStream, photoQuality)
@@ -2482,7 +2482,7 @@ object GalleryManager {
                 val dateTaken = metadata.dateTaken ?: System.currentTimeMillis()
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                     .format(Date(dateTaken))
-                val dngFilename = "PhotonCamera_${timestamp}.dng"
+                val dngFilename = "AzxCam_${timestamp}.dng"
                 val destination = resolvePhotoExportDestination(context)
                 val uri = exportBytesToConfiguredPhotoStorage(
                     context = context,
@@ -2525,7 +2525,7 @@ object GalleryManager {
                 val dateTaken = metadata.dateTaken ?: System.currentTimeMillis()
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                     .format(Date(dateTaken))
-                val dngFilename = "PhotonCamera_${timestamp}.dng"
+                val dngFilename = "AzxCam_${timestamp}.dng"
                 val destination = resolvePhotoExportDestination(context)
                 val uri = exportFileToConfiguredPhotoStorage(
                     context = context,
@@ -3102,7 +3102,7 @@ object GalleryManager {
             ) ?: return@withContext
             preparedDemosaicSourceToRelease = preparedProfile.gpuDemosaicedRawSource
             updatedMetadata = updatedMetadata.copy(
-                customProperties = RawPhotonHdrMetadata.write(
+                customProperties = RawAzxHdrMetadata.write(
                     updatedMetadata.customProperties,
                     preparedProfile.hdrRatio,
                     preparedProfile.finalShortGain,
@@ -3244,8 +3244,8 @@ object GalleryManager {
                     context = context,
                     includeHdrReference = updatedMetadata.manualHdrEffectEnabled && shouldAutoSave,
                     includeHdrSidecar = updatedMetadata.manualHdrEffectEnabled && supportsRawHdrSidecar(updatedMetadata),
-                    photonHdrRatio = preparedProfile.hdrRatio,
-                    photonSourceToShortGain = preparedProfile.finalShortGain,
+                    azxHdrRatio = preparedProfile.hdrRatio,
+                    azxSourceToShortGain = preparedProfile.finalShortGain,
                     rawData = rawBuffer.duplicate(),
                     width = rawWidth,
                     height = rawHeight,
@@ -4064,7 +4064,7 @@ object GalleryManager {
         rawMaxMergeMethod: MgcMergeMethod = MgcMergeMethod.SPATIAL_BAYER,
         useDynamicWhiteLevel: Boolean = false,
         rawNoiseProfileId: String,
-        imagingTuning: PhotonImagingProfile,
+        imagingTuning: AzxImagingProfile,
         imagingTuningJson: String,
     ) = withContext(Dispatchers.IO + DngCaptureDiagnostics.context(photoId)) {
         val diagnostics = DngCaptureDiagnostics.currentContext()
@@ -4122,13 +4122,13 @@ object GalleryManager {
             ).let(physicalRawCrop::rebase).copy(
                 exposureCompensation = captureExposureCompensationEv,
             )
-            val measuredSensorSizeGroup = PhotonSensorSizeGroup.fromPhysicalSize(
+            val measuredSensorSizeGroup = AzxSensorSizeGroup.fromPhysicalSize(
                 widthMm = captureRawMetadata.sensorPhysicalWidthMm,
                 heightMm = captureRawMetadata.sensorPhysicalHeightMm,
             )
-            val photonSensorSizeGroup = measuredSensorSizeGroup ?: PhotonSensorSizeGroup.LARGE
-            DngCaptureDiagnostics.put("capture.photonSensorSizeGroup", photonSensorSizeGroup.name)
-            DngCaptureDiagnostics.put("capture.photonSensorSizeGroupFallback", measuredSensorSizeGroup == null)
+            val azxSensorSizeGroup = measuredSensorSizeGroup ?: AzxSensorSizeGroup.LARGE
+            DngCaptureDiagnostics.put("capture.azxSensorSizeGroup", azxSensorSizeGroup.name)
+            DngCaptureDiagnostics.put("capture.azxSensorSizeGroupFallback", measuredSensorSizeGroup == null)
             DngCaptureDiagnostics.put("capture.sensorPhysicalWidthMm", captureRawMetadata.sensorPhysicalWidthMm)
             DngCaptureDiagnostics.put("capture.sensorPhysicalHeightMm", captureRawMetadata.sensorPhysicalHeightMm)
             val noiseProfileManager = ContentRepository.getInstance(context).rawNoiseProfileManager
@@ -4136,8 +4136,8 @@ object GalleryManager {
                 requestedId = rawNoiseProfileId,
             )
             val rawMetadata = captureRawMetadata.withNoiseProfileSelection(noiseProfileSelection).copy(
-                photonSensorSizeGroup = photonSensorSizeGroup,
-                photonImagingTuning = imagingTuning,
+                azxSensorSizeGroup = azxSensorSizeGroup,
+                azxImagingTuning = imagingTuning,
             )
             val captureRawDefaultCrop = physicalRawCrop.outputBounds
             val captureBlackBorderCrop =
@@ -4269,7 +4269,7 @@ object GalleryManager {
                 enableHdrFusion = rawMaxHdrFusionEnabled,
                 mergeMethod = rawMaxMergeMethod,
                 outputMode = rawMaxSpatialOutputMode,
-                photonSensorSizeGroup = photonSensorSizeGroup,
+                azxSensorSizeGroup = azxSensorSizeGroup,
                 imagingTuningJson = imagingTuningJson,
                 cameraId = metadata.cameraId,
                 rawMetadataCameraId = characteristics.associatedMetadataCameraId(),
@@ -4555,14 +4555,14 @@ object GalleryManager {
                 adrcReplayStatsBounds = profileOptions.statsBounds
                 updatedMetadata = updatedMetadata.copy(
                     customProperties = RawMgcTuningSnr.write(
-                        RawPhotonHdrMetadata.write(
+                        RawAzxHdrMetadata.write(
                             updatedMetadata.customProperties,
                             dngProfilePreparation.hdrRatio,
                             dngProfilePreparation.finalShortGain,
                         ),
                         sharpen = finalStackResult.mgcSharpenTuningSnr,
                         denoise = finalStackResult.mgcDenoiseTuningSnr,
-                        photonSensorSizeGroup = photonSensorSizeGroup,
+                        azxSensorSizeGroup = azxSensorSizeGroup,
                         imagingTuningJson = imagingTuningJson,
                         sharpenAttenuationScale = finalStackResult.mgcSharpenAttenuationScale,
                     ),
@@ -4700,8 +4700,8 @@ object GalleryManager {
                         context = context,
                         includeHdrReference = updatedMetadata.manualHdrEffectEnabled && shouldAutoSave,
                         includeHdrSidecar = updatedMetadata.manualHdrEffectEnabled && supportsRawHdrSidecar(updatedMetadata),
-                        photonHdrRatio = dngProfilePreparation.hdrRatio,
-                        photonSourceToShortGain = dngProfilePreparation.finalShortGain,
+                        azxHdrRatio = dngProfilePreparation.hdrRatio,
+                        azxSourceToShortGain = dngProfilePreparation.finalShortGain,
                         rawData = null,
                         width = finalStackResult.width,
                         height = finalStackResult.height,
@@ -5338,7 +5338,7 @@ object GalleryManager {
         rawMaxMergeMethod: MgcMergeMethod = MgcMergeMethod.SPATIAL_BAYER,
         useDynamicWhiteLevel: Boolean = false,
         rawNoiseProfileId: String,
-        imagingTuning: PhotonImagingProfile,
+        imagingTuning: AzxImagingProfile,
         imagingTuningJson: String,
     ) = withContext(Dispatchers.IO) {
         when (val format = images[0].format) {
@@ -5418,10 +5418,10 @@ object GalleryManager {
             .userPreferencesRepository.userPreferences.firstOrNull()?.mlAeMaxHdrRatio
             ?: RawSceneExposureMath.FAST_MOMENTS_MAX_HDR_RATIO
         val exposureMode = RawAdaptiveExposureMode.resolve(
-            usePhotonHdr = metadata.rawToneMappingParameters.usePhotonHdr,
+            useAzxHdr = metadata.rawToneMappingParameters.useAzxHdr,
             useQualcommAdrc = metadata.rawToneMappingParameters.useQualcommAdrc,
         )
-        val generatePhotonPgtm = exposureMode.generatesProfileGainTableMap
+        val generateAzxPgtm = exposureMode.generatesProfileGainTableMap
         val blackBorderDefaultCrop =
             RawDefaultCropOverride.resolveRawBlackBorderDefaultCrop(
                 width = width,
@@ -5436,7 +5436,7 @@ object GalleryManager {
             userCrop = cropRegion,
             metadataDefaultCrop = blackBorderDefaultCrop ?: defaultCrop,
         ).takeUnless { it.hasSameBounds(Rect(0, 0, width, height)) }
-        val captureProfilePreparer = if (generatePhotonPgtm) {
+        val captureProfilePreparer = if (generateAzxPgtm) {
             RawDngCaptureProfilePreparer { input ->
                 RawCaptureProfileCoordinator.prepareCaptureProfile(
                     renderer = RawDemosaicProcessor.getInstance(),
@@ -5465,11 +5465,11 @@ object GalleryManager {
             TAG,
             "RAW_ADAPTIVE_EXPOSURE stage=DNG_PREPARE mode=$exposureMode " +
                 "curve=DEFAULT blackBorderDefaultCrop=$blackBorderDefaultCrop " +
-                "photonPgtm=$generatePhotonPgtm processingBounds=$statsBounds " +
+                "azxPgtm=$generateAzxPgtm processingBounds=$statsBounds " +
                 "additionalExposureEv=${metadata.rawExposureCompensation ?: 0f}"
         )
         return RawDngProfilePreparationOptions(
-            generatePhotonPgtm = generatePhotonPgtm,
+            generateAzxPgtm = generateAzxPgtm,
             statsBounds = statsBounds,
             captureProfilePreparer = captureProfilePreparer,
         )
@@ -5886,7 +5886,7 @@ object GalleryManager {
                 return null
             }
 
-            // Photon 列表项已携带完整元数据，直接使用当前快照，避免在删除交互中
+            // Azx 列表项已携带完整元数据，直接使用当前快照，避免在删除交互中
             // 同步等待 Room 查询或 metadataMutex（例如导出正在写入元数据时）。
             val exportedUris = collectExportedDeleteUriStrings(metadata)
 
@@ -6255,27 +6255,27 @@ object GalleryManager {
         } else {
             emptyList()
         }
-        val embeddedPhotonProfile = embeddedProfiles
-            .firstOrNull { it.isPhotonHdr && it.hasProfileGainTableMap }
-        val importedHdrProperties = if (embeddedPhotonProfile != null) {
+        val embeddedAzxProfile = embeddedProfiles
+            .firstOrNull { it.isAzxHdr && it.hasProfileGainTableMap }
+        val importedHdrProperties = if (embeddedAzxProfile != null) {
             val summary = runCatching {
                 DngCameraRawProfileXmp.readSceneExposureSummary(
                     ExifInterface(dngFile).getAttribute(ExifInterface.TAG_XMP),
                 )
             }.getOrNull()
-            RawPhotonHdrMetadata.restoreFromSummary(customProperties, summary)
+            RawAzxHdrMetadata.restoreFromSummary(customProperties, summary)
         } else {
             customProperties
         }
         val embeddedProfile = embeddedProfiles.asSequence()
-            .filterNot { it.isPhotonHdr }
+            .filterNot { it.isAzxHdr }
             .filter { it.profile?.toneCurve?.isValid == true }
             .sortedBy { it.id != DngEmbeddedProfile.PRIMARY_PROFILE_ID }
             .firstOrNull()
-        // A valid embedded Photon map carries the capture's rendering intent. Restore it on
+        // A valid embedded Azx map carries the capture's rendering intent. Restore it on
         // import, but do not opt other RAWs into HDRNet based on the global capture defaults.
         val importedToneMappingParameters = globalToneMappingParameters
-            .withPhotonHdr(embeddedPhotonProfile != null)
+            .withAzxHdr(embeddedAzxProfile != null)
             .let {
                 if (embeddedProfile != null) {
                     it.withProfileToneMapMode(RawProfileToneMapMode.Profile)
@@ -6288,10 +6288,10 @@ object GalleryManager {
             "Applying RAW tone defaults to imported RAW: " +
                 "profile=${importedToneMappingParameters.profileToneMapMode} " +
                 "embeddedProfile=${embeddedProfile?.profileName ?: "none"} " +
-                "embeddedPhotonPgtm=${embeddedPhotonProfile?.id ?: "none"} " +
-                "photonHdr=${importedToneMappingParameters.usePhotonHdr} " +
+                "embeddedAzxPgtm=${embeddedAzxProfile?.id ?: "none"} " +
+                "azxHdr=${importedToneMappingParameters.useAzxHdr} " +
                 "dng=$isDng activation=${when {
-                    embeddedPhotonProfile != null -> "embedded-photon-pgtm"
+                    embeddedAzxProfile != null -> "embedded-azx-pgtm"
                     embeddedProfile != null -> "embedded-profile"
                     else -> "manual-only"
                 }}"
@@ -6570,7 +6570,7 @@ object GalleryManager {
     suspend fun refreshRawPreview(
         context: Context,
         photoId: String,
-        forceRegeneratePhotonPgtm: Boolean = false,
+        forceRegenerateAzxPgtm: Boolean = false,
     ): Bitmap? {
         return withContext(Dispatchers.IO) {
             var hdrSidecarTexture: RawHdrSidecarTexture? = null
@@ -6625,11 +6625,11 @@ object GalleryManager {
                         ?: MediaMetadata().rawHncsFilmCurveMode,
                     rawRenderingEngine = updatedMetadata?.rawRenderingEngine ?: MediaMetadata().rawRenderingEngine,
                     rawToneMappingParameters = updatedMetadata?.rawToneMappingParameters ?: MediaMetadata().rawToneMappingParameters,
-                    forceRegeneratePhotonPgtm = forceRegeneratePhotonPgtm,
-                    photonHdrRatio = RawPhotonHdrMetadata.read(
+                    forceRegenerateAzxPgtm = forceRegenerateAzxPgtm,
+                    azxHdrRatio = RawAzxHdrMetadata.read(
                         rawMetadata.customProperties,
                     ),
-                    photonSourceToShortGain = RawPhotonHdrMetadata.readFinalShortGain(
+                    azxSourceToShortGain = RawAzxHdrMetadata.readFinalShortGain(
                         rawMetadata.customProperties,
                     ),
                     rawCfaCorrectionMode = updatedMetadata?.rawCfaCorrectionMode,

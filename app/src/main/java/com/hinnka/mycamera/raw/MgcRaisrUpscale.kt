@@ -11,7 +11,7 @@ import java.nio.ByteBuffer
  * The chain is five AOT kernels lifted byte-identically from the pinned
  * `libgcastartup.so` (RGB to grey, orientation, filter-class hash, 2x per-shift
  * filtering and the artifact composite); the npcam glue around them is rebuilt
- * in `mgc_raisr_driver.cpp`, and `mgc_raisr_jni.cpp` drives it over Photon's own
+ * in `mgc_raisr_driver.cpp`, and `mgc_raisr_jni.cpp` drives it over Azx's own
  * containers. Everything runs in the UInt8 finish domain, which the on-device
  * probe confirmed kernel by kernel.
  *

@@ -1,6 +1,6 @@
 <resources>
     <string name="camera_video_fps_unavailable">No se puede grabar porque la cámara no proporcionó intervalos válidos de fotogramas por segundo.</string>
-    <string name="app_name">Photon Camera</string>
+    <string name="app_name">AzxCam</string>
 
     <!-- Camera Controls -->
     <string name="switch_camera">Cambiar de cámara</string>
@@ -78,7 +78,7 @@
     <!-- Zoom -->
 
     <!-- Gallery -->
-    <string name="gallery_photon">Photon</string>
+    <string name="gallery_photon">AzxCam</string>
     <string name="gallery_system">Sistema</string>
     <string name="gallery_prepare_edit_failed">No se pudo preparar esta foto para editarla</string>
     <string name="gallery_group_today">Hoy</string>
@@ -393,7 +393,7 @@
     <string name="settings_storage_path_video_description_arg">vídeos</string>
     <string name="settings_storage_path_title">Carpeta de %1$s</string>
     <string name="settings_storage_path_description">Elige dónde guardar tus %1$s.</string>
-    <string name="settings_storage_path_dcim">Predeterminada (DCIM/PhotonCamera)</string>
+    <string name="settings_storage_path_dcim">Predeterminada (DCIM/AzxCam)</string>
     <string name="settings_storage_path_external_tree">Carpeta…</string>
     <string name="settings_storage_path_external_selected">Carpeta: %1$s</string>
     <string name="settings_storage_path_permission_failed">No se pudo guardar el permiso de acceso a la carpeta</string>
@@ -513,7 +513,7 @@
     <string name="billing_feature_lifetime">Compra única con acceso de por vida</string>
     <string name="billing_premium_get_access">Obtener acceso prémium</string>
     <string name="billing_price_region_notice">El precio varía según la región</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">Desbloquea todas las LUT prémium y apoya nuestro trabajo.</string>
 
     <!-- Custom Import -->
@@ -877,10 +877,10 @@
 
     <!-- About & Donation -->
     <string name="settings_community_group">Grupo de la comunidad</string>
-    <string name="settings_community_group_telegram_description">Telegram: https://t.me/photoncameraapp</string>
+    <string name="settings_community_group_telegram_description">Telegram: https://t.me/azxcamapp</string>
     <string name="settings_community_group_qq_description">Grupo de QQ: 569605452</string>
     <string name="settings_donation">Donar</string>
-    <string name="settings_donation_description">Apoya el desarrollo de Photon Camera</string>
+    <string name="settings_donation_description">Apoya el desarrollo de AzxCam</string>
     <string name="settings_check_update">Buscar actualizaciones</string>
     <string name="settings_check_update_description">Versión actual: %1$s</string>
     <string name="settings_check_update_running">Buscando y descargando actualizaciones…</string>

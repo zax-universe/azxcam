@@ -338,7 +338,7 @@ internal class RawForwardPreviewEngineGl(
         ) else null
         val resources = assets.colorResources(
             profile, profileExposure, engineWhite, metadata.iso,
-            applyDcpHueSatMap = tone.usePhotonHdr,
+            applyDcpHueSatMap = tone.useAzxHdr,
         )
         return FrameColor(
             cameraToProfile, cameraWhite, profileToEngine, hncsDomain,

@@ -1,8 +1,8 @@
 package com.hinnka.mycamera.raw
 
-import com.hinnka.mycamera.processor.PhotonSharpenTuning
-import com.hinnka.mycamera.processor.photonDetailSnrNodes
-import com.hinnka.mycamera.processor.photonSharpenContrastKnots
+import com.hinnka.mycamera.processor.AzxSharpenTuning
+import com.hinnka.mycamera.processor.azxDetailSnrNodes
+import com.hinnka.mycamera.processor.azxSharpenContrastKnots
 
 /** Interpolates the effective contrast deltas at the shared SNR and contrast knots. */
 internal object MgcSharpenCurveBuilder {
@@ -14,11 +14,11 @@ internal object MgcSharpenCurveBuilder {
         val interpolation: Float,
     )
 
-    fun build(snr: Float, tuning: PhotonSharpenTuning, curveStrength: Float = 1f): Selection {
+    fun build(snr: Float, tuning: AzxSharpenTuning, curveStrength: Float = 1f): Selection {
         require(snr.isFinite() && snr >= 0f)
         require(curveStrength in RawSharpeningDefaults.valueRange)
         val nodes = tuning.nodes
-        require(nodes.map { it.snr } == photonDetailSnrNodes)
+        require(nodes.map { it.snr } == azxDetailSnrNodes)
         val upperIndex = nodes.indexOfFirst { it.snr >= snr }
             .let { if (it < 0) nodes.lastIndex else it }
         val lowerIndex = if (snr >= nodes.last().snr) nodes.lastIndex
@@ -26,13 +26,13 @@ internal object MgcSharpenCurveBuilder {
         val lower = nodes[lowerIndex]
         val upper = nodes[upperIndex]
         val t = if (lowerIndex == upperIndex) 0f else (snr - lower.snr) / (upper.snr - lower.snr)
-        val result = FloatArray(3 * photonSharpenContrastKnots.size)
+        val result = FloatArray(3 * azxSharpenContrastKnots.size)
         for (band in 0..2) {
             val a = lower[band]
             val b = upper[band]
-            for (point in photonSharpenContrastKnots.indices) {
+            for (point in azxSharpenContrastKnots.indices) {
                 val delta = (a[point] * (1f - t) + b[point] * t) * curveStrength
-                val output = photonSharpenContrastKnots[point] + delta
+                val output = azxSharpenContrastKnots[point] + delta
                 require(output.isFinite() && output >= 0f) {
                     "Invalid sharpen response at band=$band point=$point strength=$curveStrength"
                 }

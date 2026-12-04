@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 相册数据仓库
- * 负责从私有存储读取和管理 PhotonCamera 拍摄的照片
+ * 负责从私有存储读取和管理 AzxCam 拍摄的照片
  */
 class GalleryRepository(private val context: Context) {
 
@@ -41,7 +41,7 @@ class GalleryRepository(private val context: Context) {
     }
 
     /**
-     * 分页获取 Photon 相册照片
+     * 分页获取 Azx 相册照片
      */
     suspend fun getPhotosPage(offset: Int, limit: Int): List<MediaData> = withContext(Dispatchers.IO) {
         queryPhotos(offset = offset, limit = limit)

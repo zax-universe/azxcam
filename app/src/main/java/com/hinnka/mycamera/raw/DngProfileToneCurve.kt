@@ -3,7 +3,7 @@ package com.hinnka.mycamera.raw
 import kotlin.math.pow
 
 internal object DngProfileToneCurve {
-    const val PHOTON_PGTM_PROFILE_NAME = "Photon HDR"
+    const val AZX_PGTM_PROFILE_NAME = "Azx HDR"
 
     private const val POINT_TOLERANCE = 2e-4f
     private const val LUT_TOLERANCE = 2e-3f
@@ -86,19 +86,19 @@ internal object DngProfileToneCurve {
     // Larger toe power deepens the lowest shadows; toe width extends that behavior upward.
     // Mid power controls the body contrast. Larger shoulder power softens the approach to white.
     // Balance moves the curve vertically without changing either endpoint.
-    private const val PHOTON_PGTM_TOE_POWER = 2.8
-    private const val PHOTON_PGTM_TOE_WIDTH = 0.01
-    private const val PHOTON_PGTM_MID_POWER = 1
-    private const val PHOTON_PGTM_SHOULDER_POWER = 1.15
-    private const val PHOTON_PGTM_BALANCE = 0.95
+    private const val AZX_PGTM_TOE_POWER = 2.8
+    private const val AZX_PGTM_TOE_WIDTH = 0.01
+    private const val AZX_PGTM_MID_POWER = 1
+    private const val AZX_PGTM_SHOULDER_POWER = 1.15
+    private const val AZX_PGTM_BALANCE = 0.95
 
-    private val PHOTON_PGTM_TONE_CURVE_LUT by lazy {
-        DcpToneCurve(photonPgtmToneCurvePoints()).toLut(256)
+    private val AZX_PGTM_TONE_CURVE_LUT by lazy {
+        DcpToneCurve(azxPgtmToneCurvePoints()).toLut(256)
     }
 
-    private val GOOGLE_TO_PHOTON_MIDDLE_GRAY_INPUT by lazy {
+    private val GOOGLE_TO_AZX_MIDDLE_GRAY_INPUT by lazy {
         val googleMiddleGrayOutput = googleHdrToneCurveOutput(JPG_TONE_CURVE_MIDDLE_GRAY)
-        photonPgtmInputForOutput(googleMiddleGrayOutput)
+        azxPgtmInputForOutput(googleMiddleGrayOutput)
     }
 
     fun googleHdrToneCurvePoints(): FloatArray {
@@ -120,43 +120,43 @@ internal object DngProfileToneCurve {
         return DcpToneCurve(linearToneCurvePoints()).toLut(sampleCount)
     }
 
-    fun photonPgtmToneCurvePoints(): FloatArray {
+    fun azxPgtmToneCurvePoints(): FloatArray {
         return FloatArray(DNG_PROFILE_TONE_CURVE_POINT_COUNT * 2) { index ->
             val pointIndex = index / 2
             val input = pointIndex.toDouble() / (DNG_PROFILE_TONE_CURVE_POINT_COUNT - 1).toDouble()
             if ((index and 1) == 0) {
                 input.toFloat()
             } else {
-                photonPgtmToneCurve(input).toFloat()
+                azxPgtmToneCurve(input).toFloat()
             }
         }
     }
 
-    private fun photonPgtmToneCurve(input: Double): Double {
+    private fun azxPgtmToneCurve(input: Double): Double {
         if (input <= 0.0) return 0.0
         if (input >= 1.0) return 1.0
 
         // n(x) is strictly increasing and s(x) is strictly decreasing for positive parameters.
         // Therefore n(x) / (n(x) + s(x)) is smooth and strictly increasing on (0, 1).
         val normalizedToeInput =
-            (input + PHOTON_PGTM_TOE_WIDTH) / (1.0 + PHOTON_PGTM_TOE_WIDTH)
+            (input + AZX_PGTM_TOE_WIDTH) / (1.0 + AZX_PGTM_TOE_WIDTH)
         val toeTransition = normalizedToeInput
-            .pow(PHOTON_PGTM_MID_POWER - PHOTON_PGTM_TOE_POWER)
-        val numerator = input.pow(PHOTON_PGTM_TOE_POWER) * toeTransition
-        val shoulder = PHOTON_PGTM_BALANCE *
-            (1.0 - input).pow(PHOTON_PGTM_SHOULDER_POWER)
+            .pow(AZX_PGTM_MID_POWER - AZX_PGTM_TOE_POWER)
+        val numerator = input.pow(AZX_PGTM_TOE_POWER) * toeTransition
+        val shoulder = AZX_PGTM_BALANCE *
+            (1.0 - input).pow(AZX_PGTM_SHOULDER_POWER)
         return numerator / (numerator + shoulder)
     }
 
-    fun photonPgtmToneCurveLut(sampleCount: Int = 256): FloatArray {
-        return if (sampleCount == PHOTON_PGTM_TONE_CURVE_LUT.size) {
-            PHOTON_PGTM_TONE_CURVE_LUT.copyOf()
+    fun azxPgtmToneCurveLut(sampleCount: Int = 256): FloatArray {
+        return if (sampleCount == AZX_PGTM_TONE_CURVE_LUT.size) {
+            AZX_PGTM_TONE_CURVE_LUT.copyOf()
         } else {
-            DcpToneCurve(photonPgtmToneCurvePoints()).toLut(sampleCount)
+            DcpToneCurve(azxPgtmToneCurvePoints()).toLut(sampleCount)
         }
     }
 
-    internal fun photonPgtmInputForOutput(output: Float): Float {
+    internal fun azxPgtmInputForOutput(output: Float): Float {
         val target = output.coerceIn(0f, 1f)
         if (target <= 0f) return 0f
         if (target >= 1f) return 1f
@@ -165,7 +165,7 @@ internal object DngProfileToneCurve {
         var upper = 1.0
         repeat(32) {
             val input = (lower + upper) * 0.5
-            if (photonPgtmToneCurve(input) < target) {
+            if (azxPgtmToneCurve(input) < target) {
                 lower = input
             } else {
                 upper = input
@@ -175,45 +175,45 @@ internal object DngProfileToneCurve {
     }
 
     /**
-     * Builds the input transform used before Photon LUT rendering for MGC-produced JPEGs.
+     * Builds the input transform used before Azx LUT rendering for MGC-produced JPEGs.
      *
      * MGC's JPEG is sRGB-encoded after Google's profile tone curve. Each sample follows this
      * exact sequence:
-     * sRGB -> linear -> inverse Google curve -> middle-gray alignment -> Photon curve -> sRGB.
+     * sRGB -> linear -> inverse Google curve -> middle-gray alignment -> Azx curve -> sRGB.
      *
      * Middle-gray alignment is piecewise linear around 18% gray. It maps Google's linear
-     * middle-gray output to the same Photon output while preserving black and white exactly.
+     * middle-gray output to the same Azx output while preserving black and white exactly.
      */
-    fun googleToPhotonJpegToneCurveLut(sampleCount: Int = 4096): FloatArray {
+    fun googleToAzxJpegToneCurveLut(sampleCount: Int = 4096): FloatArray {
         require(sampleCount >= 2) { "sampleCount must be at least 2" }
         return FloatArray(sampleCount) { index ->
             val encoded = index / (sampleCount - 1f)
-            applyGoogleToPhotonJpegToneCurve(encoded)
+            applyGoogleToAzxJpegToneCurve(encoded)
         }
     }
 
-    internal fun applyGoogleToPhotonJpegToneCurve(encoded: Float): Float {
+    internal fun applyGoogleToAzxJpegToneCurve(encoded: Float): Float {
         val googleOutputLinear = srgbToLinear(encoded.coerceIn(0f, 1f))
         val googleInputLinear = inverseUniformCurve(
             curve = GOOGLE_HDR_TONE_CURVE_Y,
             output = googleOutputLinear,
         )
-        val photonInputLinear = alignGoogleAndPhotonMiddleGray(googleInputLinear)
-        val photonOutputLinear = photonPgtmToneCurve(photonInputLinear.toDouble()).toFloat()
-        return linearToSrgb(photonOutputLinear).coerceIn(0f, 1f)
+        val azxInputLinear = alignGoogleAndAzxMiddleGray(googleInputLinear)
+        val azxOutputLinear = azxPgtmToneCurve(azxInputLinear.toDouble()).toFloat()
+        return linearToSrgb(azxOutputLinear).coerceIn(0f, 1f)
     }
 
     internal fun googleHdrToneCurveOutput(input: Float): Float {
         return sampleUniformCurve(GOOGLE_HDR_TONE_CURVE_Y, input)
     }
 
-    internal fun googleToPhotonMiddleGrayInput(): Float {
-        return GOOGLE_TO_PHOTON_MIDDLE_GRAY_INPUT
+    internal fun googleToAzxMiddleGrayInput(): Float {
+        return GOOGLE_TO_AZX_MIDDLE_GRAY_INPUT
     }
 
-    private fun alignGoogleAndPhotonMiddleGray(input: Float): Float {
+    private fun alignGoogleAndAzxMiddleGray(input: Float): Float {
         val sourceMiddleGray = JPG_TONE_CURVE_MIDDLE_GRAY
-        val targetMiddleGray = googleToPhotonMiddleGrayInput()
+        val targetMiddleGray = googleToAzxMiddleGrayInput()
         val clamped = input.coerceIn(0f, 1f)
         return if (clamped <= sourceMiddleGray) {
             clamped * targetMiddleGray / sourceMiddleGray
@@ -305,15 +305,15 @@ internal object DngProfileToneCurve {
         return isLinearToneCurveLut(toneCurve.toLut())
     }
 
-    fun isPhotonPgtmToneCurve(toneCurve: DcpToneCurve?): Boolean {
+    fun isAzxPgtmToneCurve(toneCurve: DcpToneCurve?): Boolean {
         if (toneCurve?.isValid != true) return false
-        val photonPoints = photonPgtmToneCurvePoints()
-        if (toneCurve.points.size == photonPoints.size) {
+        val azxPoints = azxPgtmToneCurvePoints()
+        if (toneCurve.points.size == azxPoints.size) {
             return toneCurve.points.indices.all { index ->
-                kotlin.math.abs(toneCurve.points[index] - photonPoints[index]) <= POINT_TOLERANCE
+                kotlin.math.abs(toneCurve.points[index] - azxPoints[index]) <= POINT_TOLERANCE
             }
         }
-        return isPhotonPgtmToneCurveLut(toneCurve.toLut())
+        return isAzxPgtmToneCurveLut(toneCurve.toLut())
     }
 
     fun isOppoEmbeddedToneCurveLut(lut: FloatArray?): Boolean {
@@ -332,11 +332,11 @@ internal object DngProfileToneCurve {
         }
     }
 
-    fun isPhotonPgtmToneCurveLut(lut: FloatArray?): Boolean {
+    fun isAzxPgtmToneCurveLut(lut: FloatArray?): Boolean {
         if (lut == null || lut.isEmpty()) return false
-        val photonLut = photonPgtmToneCurveLut(lut.size)
+        val azxLut = azxPgtmToneCurveLut(lut.size)
         return lut.indices.all { index ->
-            kotlin.math.abs(lut[index] - photonLut[index]) <= LUT_TOLERANCE
+            kotlin.math.abs(lut[index] - azxLut[index]) <= LUT_TOLERANCE
         }
     }
 

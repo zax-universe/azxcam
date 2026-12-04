@@ -78,7 +78,7 @@
         {
             "type": "logo",
             "logoType": "BRAND",
-            "overrideSource": "photon",
+            "overrideSource": "azx",
             "alignment": "END",
             "light": false,
             "line": -1,

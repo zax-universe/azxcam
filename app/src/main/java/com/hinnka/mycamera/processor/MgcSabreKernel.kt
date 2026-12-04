@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * - covariance uniform conversion: 0x34929fc
  */
 internal object MgcSabreKernel {
-    private val stockTuning = PhotonSabreKernelTuning()
+    private val stockTuning = AzxSabreKernelTuning()
 
     data class Parameters(
         val directionalScale: Float,
@@ -45,7 +45,7 @@ internal object MgcSabreKernel {
     fun build(
         referenceSnr: Float,
         frameCount: Int,
-        tuning: PhotonSabreKernelTuning = stockTuning,
+        tuning: AzxSabreKernelTuning = stockTuning,
     ): Parameters {
         val finiteSnr = referenceSnr.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
         val effectiveSnr = effectiveSnr(finiteSnr, frameCount.coerceAtLeast(0), tuning)
@@ -73,7 +73,7 @@ internal object MgcSabreKernel {
     internal fun effectiveSnr(
         referenceSnr: Float,
         frameCount: Int,
-        tuning: PhotonSabreKernelTuning = stockTuning,
+        tuning: AzxSabreKernelTuning = stockTuning,
     ): Float = referenceSnr * sqrt(frameCount.toFloat() / tuning.snrReferenceFrameCount)
 
     private fun interpolate(x: Float, points: List<Pair<Float, Float>>): Float {

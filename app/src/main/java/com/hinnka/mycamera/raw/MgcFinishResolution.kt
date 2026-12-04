@@ -15,7 +15,7 @@ internal class MgcFinishResolution private constructor(val log2Downsample: Int) 
          * 0x2E8F62C: max(output / crop); 0x333889C: snap (0.9, 1.1) to 1.
          * 0x343B0F8: ceil(log2(4 / scale)), clamped to levels 1..2.
          * The original flag defaults to -1; a nonnegative value overrides the level.
-         * Photon has no override setting and uses the original automatic policy.
+         * Azx has no override setting and uses the original automatic policy.
          */
         fun resolve(cropWidth: Int, cropHeight: Int, outputWidth: Int, outputHeight: Int,
                     scaleOverride: Float = -1f, levelOverride: Int = -1): MgcFinishResolution {

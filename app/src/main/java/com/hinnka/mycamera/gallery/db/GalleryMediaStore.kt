@@ -226,7 +226,7 @@ object GalleryMediaStore {
             rawExposureCompensation = metadata.rawExposureCompensation,
             rawAutoExposure = false,
             rawAutoExposureMode = RawAdaptiveExposureMode.resolve(
-                usePhotonHdr = metadata.rawToneMappingParameters.usePhotonHdr,
+                useAzxHdr = metadata.rawToneMappingParameters.useAzxHdr,
                 useQualcommAdrc = metadata.rawToneMappingParameters.useQualcommAdrc,
             ).persistedValue,
             rawHighlightsAdjustment = metadata.rawHighlightsAdjustment,
@@ -247,7 +247,7 @@ object GalleryMediaStore {
             rawAgxShoulder = metadata.rawToneMappingParameters.agxShoulder,
             rawFilmicBlackRelativeExposure = metadata.rawToneMappingParameters.filmicBlackRelativeExposure,
             rawFilmicWhiteRelativeExposure = metadata.rawToneMappingParameters.filmicWhiteRelativeExposure,
-            legacyPhotonToneMap = false,
+            legacyAzxToneMap = false,
             rawProfileToneMap = metadata.rawToneMappingParameters.useProfileToneMap,
             rawOppoMasterToneMap = metadata.rawToneMappingParameters.useOppoMasterToneMap,
             rawLumixPhotoStyle = metadata.rawToneMappingParameters.lumixPhotoStyle.assetName,
@@ -259,7 +259,7 @@ object GalleryMediaStore {
             rawHncsColorMatchingEnabled = metadata.rawToneMappingParameters.hncsColorMatchingEnabled,
             rawCanonUseR5ColorMatrix = metadata.rawToneMappingParameters.canonUseR5ColorMatrix,
             rawLeicaUseM9ColorMatrix = metadata.rawToneMappingParameters.leicaUseM9ColorMatrix,
-            rawPhotonHdr = metadata.rawToneMappingParameters.usePhotonHdr,
+            rawAzxHdr = metadata.rawToneMappingParameters.useAzxHdr,
             rawAppleProRawToneMap = false,
             frameId = metadata.frameId,
             width = metadata.width,
@@ -465,7 +465,7 @@ object GalleryMediaStore {
                 canonUseR5ColorMatrix = rawCanonUseR5ColorMatrix,
                 leicaUseM9ColorMatrix = rawLeicaUseM9ColorMatrix,
                 useQualcommAdrc = isQualcommAdrcMode,
-                usePhotonHdr = !isQualcommAdrcMode && (rawPhotonHdr || legacyPhotonToneMap)
+                useAzxHdr = !isQualcommAdrcMode && (rawAzxHdr || legacyAzxToneMap)
             ).normalized(),
             frameId = frameId,
             width = width,

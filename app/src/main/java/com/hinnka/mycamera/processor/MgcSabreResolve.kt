@@ -9,7 +9,7 @@ package com.hinnka.mycamera.processor
  * - demosaic sharpness TET ratio: 0x348a234
  */
 internal object MgcSabreResolve {
-    private val stockTuning = PhotonSabreResolveTuning()
+    private val stockTuning = AzxSabreResolveTuning()
 
     data class Parameters(
         val demosaicExposureRatio: Float,
@@ -21,7 +21,7 @@ internal object MgcSabreResolve {
         frameCount: Int,
         desiredExposureProduct: Double?,
         actualExposureProduct: Double,
-        tuning: PhotonSabreResolveTuning = stockTuning,
+        tuning: AzxSabreResolveTuning = stockTuning,
     ): Parameters {
         require(frameCount > 0)
         val coverage = resolveCoverage(frameCount, tuning.coverageByStackFrameCount)
@@ -40,8 +40,8 @@ internal object MgcSabreResolve {
 
     private fun resolveCoverage(
         frameCount: Int,
-        nodes: List<PhotonSabreResolveCoverage>,
-    ): PhotonSabreResolveCoverage {
+        nodes: List<AzxSabreResolveCoverage>,
+    ): AzxSabreResolveCoverage {
         if (frameCount <= nodes.first().stackFrameCount) return nodes.first()
         for (index in 1 until nodes.size) {
             val upper = nodes[index]
@@ -51,7 +51,7 @@ internal object MgcSabreResolve {
             val demosaicDelta = upper.fullDemosaicFrameCoverage - lower.fullDemosaicFrameCoverage
             val accumulatedRgbDelta =
                 upper.fullAccumulatedRgbFrameCoverage - lower.fullAccumulatedRgbFrameCoverage
-            return PhotonSabreResolveCoverage(
+            return AzxSabreResolveCoverage(
                 stackFrameCount = frameCount,
                 fullDemosaicFrameCoverage = lower.fullDemosaicFrameCoverage + blend * demosaicDelta,
                 fullAccumulatedRgbFrameCoverage =
@@ -64,7 +64,7 @@ internal object MgcSabreResolve {
     // Original V24 tuning retained for reference comparisons.
     internal fun greenImbalanceRetention(
         referenceSnr: Float,
-        tuning: PhotonSabreResolveTuning = stockTuning,
+        tuning: AzxSabreResolveTuning = stockTuning,
     ): Float {
         val points = tuning.greenImbalanceRetentionByReferenceSnr
         val snr = referenceSnr.takeIf { it.isFinite() } ?: points.first().first
@@ -88,7 +88,7 @@ internal object MgcSabreResolve {
     internal fun demosaicExposureRatio(
         desiredExposureProduct: Double?,
         actualExposureProduct: Double,
-        tuning: PhotonSabreResolveTuning = stockTuning,
+        tuning: AzxSabreResolveTuning = stockTuning,
     ): Float {
         val desired = desiredExposureProduct
             ?.takeIf { it.isFinite() && it > 0.0 }

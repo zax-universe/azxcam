@@ -153,7 +153,7 @@ object RawProcessor {
             frameCount = 1,
             mgcSharpenTuningSnr = baseMetadata.mgcSharpenTuningSnr,
             mgcSharpenAttenuationScale = baseMetadata.mgcSharpenAttenuationScale,
-            photonImagingTuning = baseMetadata.photonImagingTuning,
+            azxImagingTuning = baseMetadata.azxImagingTuning,
             rotation = rotation,
             profileGainTableMap = profilePreparation.profileGainTableMap,
         )
@@ -275,7 +275,7 @@ object RawProcessor {
     }
 
     /**
-     * The NoiseProfile serialized into Photon DNGs ([DngNoiseProfile] R, G, B order) in the
+     * The NoiseProfile serialized into Azx DNGs ([DngNoiseProfile] R, G, B order) in the
      * DNG_RGB metadata layout. [override] replaces the single-frame Camera2 model when the
      * pixels are not single-frame (a merge's output noise model).
      */
@@ -779,11 +779,11 @@ object RawProcessor {
             )
         )
         val finalBaselineExposureEv = DngBaselineExposure.sanitize(sourceBaselineExposureEv)
-        val profileRequired = options.generatePhotonPgtm
+        val profileRequired = options.generateAzxPgtm
         if (profileRequired && captureProfile?.profileGainTableMap == null) {
             PLog.e(
                 TAG,
-                "GPU RAW profile preparation failed: photonPgtm=${options.generatePhotonPgtm} " +
+                "GPU RAW profile preparation failed: azxPgtm=${options.generateAzxPgtm} " +
                     "size=${width}x$height samplesPerPixel=$inputSamplesPerPixel"
             )
             return null
@@ -812,7 +812,7 @@ object RawProcessor {
                     "finalBaselineEv=${finalProfile.baselineExposureEv} " +
                     "finalBaselineGain=${DngBaselineExposure.exactGain(finalProfile.baselineExposureEv)} " +
                     "pgtm=${finalProfile.profileGainTableMap != null} " +
-                    "pgtmSource=GPU photon=${options.generatePhotonPgtm} " +
+                    "pgtmSource=GPU azx=${options.generateAzxPgtm} " +
                     "processingBounds=${options.statsBounds}"
             )
         }
@@ -860,7 +860,7 @@ object RawProcessor {
         val resolvedBlackLevel = resolveBlackLevelForMode(blackLevel, blackLevelMode, customBlackLevel)
         val resolvedWhiteLevel = resolveWhiteLevelForMode(whiteLevel.toFloat(), whiteLevelMode, customWhiteLevel).toInt()
         val hasCfaOverride = RawCfaCorrection.isOverrideMode(cfaCorrectionMode)
-        // All Photon-created DNGs carry a self-contained capture MakerNote. DngCreator has no
+        // All Azx-created DNGs carry a self-contained capture MakerNote. DngCreator has no
         // API for it, so the custom writer is required even for an uncompressed CFA image.
         if (hasCfaOverride && resolvedCfaPattern != cfaPattern) {
             PLog.d(TAG, "RAW DNG CFA override mode=$cfaCorrectionMode cfa=$cfaPattern->$resolvedCfaPattern")
@@ -905,16 +905,16 @@ object RawProcessor {
         } else {
             profileGainTableMap
         }
-        val photonHdrCaptureRequested =
-            dngProfilePreparationOptions?.generatePhotonPgtm == true
-        val writtenProfileName = if (photonHdrCaptureRequested) {
-            DngProfileToneCurve.PHOTON_PGTM_PROFILE_NAME
+        val azxHdrCaptureRequested =
+            dngProfilePreparationOptions?.generateAzxPgtm == true
+        val writtenProfileName = if (azxHdrCaptureRequested) {
+            DngProfileToneCurve.AZX_PGTM_PROFILE_NAME
         } else {
             profileName
         }
-        val writtenProfileToneCurve = if (photonHdrCaptureRequested) {
+        val writtenProfileToneCurve = if (azxHdrCaptureRequested) {
             if (profileToneCurve != null) {
-                PLog.w(TAG, "Ignoring ProfileToneCurve for Photon HDR capture")
+                PLog.w(TAG, "Ignoring ProfileToneCurve for Azx HDR capture")
             }
             null
         } else {

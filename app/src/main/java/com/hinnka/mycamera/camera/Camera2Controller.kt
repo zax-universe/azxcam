@@ -660,7 +660,7 @@ class Camera2Controller(private val context: Context) {
     private val supportsManualSensorExposure: Boolean
         get() = isManualSensorSupported && CaptureRequest.CONTROL_AE_MODE_OFF in availableAeModes
     private val videoTimingDiagnosticsEnabled = BuildConfig.DEBUG &&
-        com.hinnka.mycamera.utils.SystemPropertiesUtil.get("debug.photon.video.timing") == "true"
+        com.hinnka.mycamera.utils.SystemPropertiesUtil.get("debug.azx.video.timing") == "true"
     private var videoCaptureStatsWindowStartMs: Long = 0L
     private var videoCaptureStatsFrames: Int = 0
     private var videoCaptureStatsFirstTimestampNs: Long = 0L

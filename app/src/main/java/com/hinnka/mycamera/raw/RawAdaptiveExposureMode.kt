@@ -3,35 +3,35 @@ package com.hinnka.mycamera.raw
 /**
  * The mutually exclusive capture/development modes for adaptive RAW exposure handling.
  *
- * [QUALCOMM_ADRC] and [PHOTON_HDR] share Fast Moments exposure metering.
+ * [QUALCOMM_ADRC] and [AZX_HDR] share Fast Moments exposure metering.
  * [QUALCOMM_ADRC] applies scene-linear TMC12 and multi-scale Guided Filter LTM.
- * [PHOTON_HDR] is the default and applies HDRNet bilateral tone mapping.
+ * [AZX_HDR] is the default and applies HDRNet bilateral tone mapping.
  * [OFF] disables adaptive exposure and local tone mapping.
  */
 enum class RawAdaptiveExposureMode(val persistedValue: String) {
     QUALCOMM_ADRC("QUALCOMM_ADRC"),
-    PHOTON_HDR("PHOTON_HDR"),
+    AZX_HDR("AZX_HDR"),
     OFF("OFF");
 
     val usesQualcommAdrc: Boolean
         get() = this == QUALCOMM_ADRC
 
-    val usesPhotonHdr: Boolean
-        get() = this == PHOTON_HDR
+    val usesAzxHdr: Boolean
+        get() = this == AZX_HDR
 
     val generatesProfileGainTableMap: Boolean
-        get() = usesQualcommAdrc || usesPhotonHdr
+        get() = usesQualcommAdrc || usesAzxHdr
 
     companion object {
-        val DEFAULT: RawAdaptiveExposureMode = PHOTON_HDR
+        val DEFAULT: RawAdaptiveExposureMode = AZX_HDR
 
         fun resolve(
-            usePhotonHdr: Boolean,
+            useAzxHdr: Boolean,
             useQualcommAdrc: Boolean = false,
         ): RawAdaptiveExposureMode {
             return when {
                 useQualcommAdrc -> QUALCOMM_ADRC
-                usePhotonHdr -> PHOTON_HDR
+                useAzxHdr -> AZX_HDR
                 else -> OFF
             }
         }
@@ -43,9 +43,9 @@ enum class RawAdaptiveExposureMode(val persistedValue: String) {
             if (value == null) return fallback
             return when {
                 value.equals(QUALCOMM_ADRC.persistedValue, ignoreCase = true) -> QUALCOMM_ADRC
-                value.equals(PHOTON_HDR.persistedValue, ignoreCase = true) ||
+                value.equals(AZX_HDR.persistedValue, ignoreCase = true) ||
                     value.equals("HDRNET", ignoreCase = true) ||
-                    value.equals("HDR_NET", ignoreCase = true) -> PHOTON_HDR
+                    value.equals("HDR_NET", ignoreCase = true) -> AZX_HDR
                 value.equals(OFF.persistedValue, ignoreCase = true) -> OFF
                 else -> fallback
             }

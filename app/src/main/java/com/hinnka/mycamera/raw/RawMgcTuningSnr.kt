@@ -1,6 +1,6 @@
 package com.hinnka.mycamera.raw
 
-import com.hinnka.mycamera.processor.PhotonSensorSizeGroup
+import com.hinnka.mycamera.processor.AzxSensorSizeGroup
 
 /**
  * The MGC tuning coordinates and imaging settings selected at capture. A merged DNG carries the merge
@@ -10,18 +10,18 @@ import com.hinnka.mycamera.processor.PhotonSensorSizeGroup
 data class RawMgcTuningSnr(
     val sharpen: Float?,
     val denoise: Float?,
-    val photonSensorSizeGroup: PhotonSensorSizeGroup? = null,
+    val azxSensorSizeGroup: AzxSensorSizeGroup? = null,
     val imagingTuningJson: String? = null,
     val sharpenAttenuationScale: Float? = null,
 ) {
     val isMergedCapture: Boolean
-        get() = sharpen != null || denoise != null || photonSensorSizeGroup != null
+        get() = sharpen != null || denoise != null || azxSensorSizeGroup != null
 
     companion object {
         private const val SHARPEN_PROPERTY = "mgcSharpenTuningSnr"
         private const val DENOISE_PROPERTY = "mgcDenoiseTuningSnr"
-        private const val SENSOR_SIZE_GROUP_PROPERTY = "photonSensorSizeGroup"
-        private const val IMAGING_TUNING_PROPERTY = "photonRawImagingTuning"
+        private const val SENSOR_SIZE_GROUP_PROPERTY = "azxSensorSizeGroup"
+        private const val IMAGING_TUNING_PROPERTY = "azxRawImagingTuning"
         private const val SHARPEN_ATTENUATION_PROPERTY = "mgcSharpenAttenuationScale"
         private val CAPTURE_PROPERTIES = setOf(
             SHARPEN_PROPERTY,
@@ -41,14 +41,14 @@ data class RawMgcTuningSnr(
             properties: Map<String, String>,
             sharpen: Float?,
             denoise: Float?,
-            photonSensorSizeGroup: PhotonSensorSizeGroup? = null,
+            azxSensorSizeGroup: AzxSensorSizeGroup? = null,
             imagingTuningJson: String? = null,
             sharpenAttenuationScale: Float? = null,
         ): Map<String, String> = properties.toMutableMap().apply {
             keys.removeAll(CAPTURE_PROPERTIES)
             sharpen?.takeIf { it.isFinite() && it >= 0f }?.let { put(SHARPEN_PROPERTY, it.toString()) }
             denoise?.takeIf { it.isFinite() && it >= 0f }?.let { put(DENOISE_PROPERTY, it.toString()) }
-            photonSensorSizeGroup?.let { put(SENSOR_SIZE_GROUP_PROPERTY, it.name) }
+            azxSensorSizeGroup?.let { put(SENSOR_SIZE_GROUP_PROPERTY, it.name) }
             imagingTuningJson?.takeIf(String::isNotBlank)?.let { put(IMAGING_TUNING_PROPERTY, it) }
             sharpenAttenuationScale?.takeIf { it.isFinite() && it >= 0f }
                 ?.let { put(SHARPEN_ATTENUATION_PROPERTY, it.toString()) }
@@ -59,13 +59,13 @@ data class RawMgcTuningSnr(
             val sharpen = value(SHARPEN_PROPERTY)
             val denoise = value(DENOISE_PROPERTY)
             val groupName = properties[SENSOR_SIZE_GROUP_PROPERTY]
-            val group = PhotonSensorSizeGroup.entries.firstOrNull { it.name == groupName }
+            val group = AzxSensorSizeGroup.entries.firstOrNull { it.name == groupName }
             val imagingTuningJson = properties[IMAGING_TUNING_PROPERTY]?.takeIf(String::isNotBlank)
             if (sharpen == null && denoise == null && group == null && imagingTuningJson == null) return null
             return RawMgcTuningSnr(
                 sharpen = sharpen,
                 denoise = denoise,
-                photonSensorSizeGroup = group,
+                azxSensorSizeGroup = group,
                 imagingTuningJson = imagingTuningJson,
                 sharpenAttenuationScale = value(SHARPEN_ATTENUATION_PROPERTY),
             )

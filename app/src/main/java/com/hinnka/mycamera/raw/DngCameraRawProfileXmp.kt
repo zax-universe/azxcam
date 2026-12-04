@@ -14,9 +14,9 @@ internal object DngCameraRawProfileXmp {
 
     private const val CAMERA_RAW_VERSION = "16.0"
     private const val PROCESS_VERSION = "15.4"
-    private const val PHOTON_NAMESPACE = "https://hinnka.github.io/PhotonCamera/xmp/1.0/"
+    private const val AZX_NAMESPACE = "https://hinnka.github.io/AzxCam/xmp/1.0/"
 
-    /** Reads the single Photon recipe summary from embedded DNG XMP. */
+    /** Reads the single Azx recipe summary from embedded DNG XMP. */
     fun readSceneExposureSummary(xmp: String?): String? {
         if (xmp == null || xmp.length > 1024 * 1024 ||
             xmp.contains("<!DOCTYPE", ignoreCase = true)
@@ -28,7 +28,7 @@ internal object DngCameraRawProfileXmp {
             }.newDocumentBuilder()
             builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
             val document = builder.parse(InputSource(StringReader(xmp)))
-            val summaries = document.getElementsByTagNameNS(PHOTON_NAMESPACE, "SummaryText")
+            val summaries = document.getElementsByTagNameNS(AZX_NAMESPACE, "SummaryText")
             if (summaries.length != 1) return@runCatching null
             summaries.item(0).textContent?.takeIf { it.isNotBlank() && it.length <= 256 * 1024 }
         }.getOrNull()
@@ -80,17 +80,17 @@ internal object DngCameraRawProfileXmp {
             ""
         }
         return """
-            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="PhotonCamera">
+            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="AzxCam">
              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
               <rdf:Description rdf:about=""
                xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
-               xmlns:photon="https://hinnka.github.io/PhotonCamera/xmp/1.0/"
+               xmlns:azx="https://hinnka.github.io/AzxCam/xmp/1.0/"
                crs:Version="$CAMERA_RAW_VERSION"
                crs:ProcessVersion="$PROCESS_VERSION"
                crs:HasSettings="True"
                crs:AlreadyApplied="False">
                ${escapedRawSceneExposureSummaryText?.let {
-                   "<photon:SummaryText>$it</photon:SummaryText>"
+                   "<azx:SummaryText>$it</azx:SummaryText>"
                }.orEmpty()}
                $cameraRawLook
               </rdf:Description>
@@ -103,7 +103,7 @@ internal object DngCameraRawProfileXmp {
         // The Look identity must not change when its bound base profile is renamed;
         // otherwise Camera Raw keeps both identities in its profile cache.
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("PhotonCamera Camera Raw Look:$profileLookName".toByteArray(Charsets.UTF_8))
+            .digest("AzxCam Camera Raw Look:$profileLookName".toByteArray(Charsets.UTF_8))
         return digest.take(16).joinToString(separator = "") { byte ->
             "%02X".format(byte.toInt() and 0xFF)
         }

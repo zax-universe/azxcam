@@ -216,7 +216,7 @@ class UserPreferences internal constructor(
     }) { p, v ->
         p[K.TOP_SHEET_ASPECT_RATIOS] = AspectRatio.sanitizeTopSheetRatios(v).joinToString(",") { it.name }
     }
-    /** 不提供默认值，由 CameraViewModel 根据配置文件设置。写入后需调用 PhotonLookContract.notifyLookChanged。 */
+    /** 不提供默认值，由 CameraViewModel 根据配置文件设置。写入后需调用 AzxLookContract.notifyLookChanged。 */
     var lutId: String? by stored({ p -> p[K.LUT_ID_KEY] ?: p[K.LEGACY_PHANTOM_LUT_ID_KEY] }) { p, v ->
         p.put(K.LUT_ID_KEY, v)
         p.remove(K.LEGACY_PHANTOM_LUT_ID_KEY)
@@ -299,7 +299,7 @@ class UserPreferences internal constructor(
             hncsColorMatchingEnabled = p[K.RAW_HNCS_COLOR_MATCHING_KEY] ?: true,
             canonUseR5ColorMatrix = p[K.RAW_CANON_USE_R5_COLOR_MATRIX_KEY] ?: false,
             leicaUseM9ColorMatrix = p[K.RAW_LEICA_USE_M9_COLOR_MATRIX_KEY] ?: false,
-            usePhotonHdr = resolveRawAdaptiveExposureMode(p).usesPhotonHdr,
+            useAzxHdr = resolveRawAdaptiveExposureMode(p).usesAzxHdr,
             useQualcommAdrc = resolveRawAdaptiveExposureMode(p).usesQualcommAdrc,
         ).normalized()
     }) { p, value ->

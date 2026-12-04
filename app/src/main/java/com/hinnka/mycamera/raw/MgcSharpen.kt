@@ -1,6 +1,6 @@
 package com.hinnka.mycamera.raw
 
-import com.hinnka.mycamera.processor.PhotonSharpenTuning
+import com.hinnka.mycamera.processor.AzxSharpenTuning
 
 /** MGC FinishRaw sharpening: the GLES SharpenTo16Bit port, or the GLES GuidedUpsample when prepared. */
 internal class MgcSharpen {
@@ -15,7 +15,7 @@ internal class MgcSharpen {
         snr: Float,
         curveStrength: Float,
         haloSuppression: Float,
-        tuning: PhotonSharpenTuning,
+        tuning: AzxSharpenTuning,
     ) {
         require(width > 0 && height > 0 && snr.isFinite() && snr >= 0f)
         require(haloSuppression.isFinite() && haloSuppression >= 0f)

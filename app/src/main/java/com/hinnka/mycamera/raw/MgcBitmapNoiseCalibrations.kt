@@ -5,7 +5,7 @@ package com.hinnka.mycamera.raw
 /** Offline bitmap noise calibrations (calibrate.py), ascending by ISO. */
 internal object MgcBitmapNoiseCalibrations {
     val ENTRIES: List<MgcBitmapNoiseModel.Calibration> = listOf(
-        // PhotonCamera_20261109_143038.标准.jpg, ISO 270; source: tools/bitmap_noise_calibration/oppo_a3x_iso270.json
+        // AzxCam_20261109_143038.标准.jpg, ISO 270; source: tools/bitmap_noise_calibration/oppo_a3x_iso270.json
         MgcBitmapNoiseModel.Calibration(
             iso = 270,
             lumaRead = 0f,
@@ -69,7 +69,7 @@ internal object MgcBitmapNoiseCalibrations {
                 ),
             ),
         ),
-        // PhotonCamera_20261109_134217.标准.jpg, ISO 6400; source: tools/bitmap_noise_calibration/oppo_a3x_iso6400.json
+        // AzxCam_20261109_134217.标准.jpg, ISO 6400; source: tools/bitmap_noise_calibration/oppo_a3x_iso6400.json
         MgcBitmapNoiseModel.Calibration(
             iso = 6400,
             lumaRead = 0.001729636f,

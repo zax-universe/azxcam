@@ -17,7 +17,7 @@ import kotlin.math.floor
 import kotlin.math.max
 
 /** Compute shaders for capture-time DNG ProfileGainTableMap preparation. */
-internal object DngPhotonProfileGainTableInputShader {
+internal object DngAzxProfileGainTableInputShader {
     val PROFILE_INPUT = """
         #version 310 es
 
@@ -112,13 +112,13 @@ internal object DngPhotonProfileGainTableInputShader {
                     vec3 unclippedProfileRgb = uColorCorrectionMatrix * storedCameraRgb;
                     vec3 rangeRgb = max(unclippedProfileRgb, vec3(0.0));
                     float tableIntensity = dot(rangeRgb, vec3(
-                        ${DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[0]},
-                        ${DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[1]},
-                        ${DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[2]}
+                        ${DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[0]},
+                        ${DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[1]},
+                        ${DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[2]}
                     )) + min(rangeRgb.r, min(rangeRgb.g, rangeRgb.b)) *
-                        ${DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[3]} +
+                        ${DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[3]} +
                         max(rangeRgb.r, max(rangeRgb.g, rangeRgb.b)) *
-                        ${DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[4]};
+                        ${DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS[4]};
                     validIntensity = validIntensity && !any(isnan(unclippedProfileRgb)) &&
                         !any(isinf(unclippedProfileRgb)) && !isnan(tableIntensity) && !isinf(tableIntensity);
                     maximumIntensity = max(maximumIntensity, tableIntensity);
@@ -133,7 +133,7 @@ internal object DngPhotonProfileGainTableInputShader {
     """.trimIndent()
 }
 
-internal class DngPhotonProfileGainTableAlgorithm {
+internal class DngAzxProfileGainTableAlgorithm {
     enum class Mode {
         QUALCOMM_ADRC,
         HDR_NET,
@@ -192,7 +192,7 @@ internal class DngPhotonProfileGainTableAlgorithm {
         if (!sourceBounds.intersect(Rect(0, 0, input.linearRgbTextureWidth, input.linearRgbTextureHeight)) ||
             sourceBounds.isEmpty
         ) return null
-        val samplingArea = PhotonPgtmSamplingArea(
+        val samplingArea = AzxPgtmSamplingArea(
             originH = stage3Bounds.left.toDouble() / input.width,
             originV = stage3Bounds.top.toDouble() / input.height,
             extentH = stage3Bounds.width().toDouble() / input.width,
@@ -216,7 +216,7 @@ internal class DngPhotonProfileGainTableAlgorithm {
 
     private fun generateHdrNet(
         input: Input,
-        samplingArea: PhotonPgtmSamplingArea,
+        samplingArea: AzxPgtmSamplingArea,
         sourceBounds: Rect,
     ): Output? {
         val prepared = hdrNet.prepare(
@@ -254,7 +254,7 @@ internal class DngPhotonProfileGainTableAlgorithm {
         input: Input,
         stage3Bounds: Rect,
         sourceBounds: Rect,
-        samplingArea: PhotonPgtmSamplingArea,
+        samplingArea: AzxPgtmSamplingArea,
         colorMatrix: FloatArray,
     ): Output? {
         val rendererBaselineGain = DngBaselineExposure.exactGain(input.rendererBaselineExposureEv)
@@ -324,7 +324,7 @@ internal class DngPhotonProfileGainTableAlgorithm {
     private fun prepareCaptureInput(input: Input, sourceBounds: Rect, colorMatrix: FloatArray): Boolean {
         if (captureInputProgram == 0) {
             captureInputProgram = RawGlesProgram.compileCompute(
-                DngPhotonProfileGainTableInputShader.PROFILE_INPUT, "DNG_ADAPTIVE_PROFILE_INPUT",
+                DngAzxProfileGainTableInputShader.PROFILE_INPUT, "DNG_ADAPTIVE_PROFILE_INPUT",
             )
         }
         if (captureInputProgram == 0 || !ensureCaptureInputTexture()) return false
@@ -525,7 +525,7 @@ internal class DngPhotonProfileGainTableAlgorithm {
     }
 
     private companion object {
-        const val TAG = "PhotonPGTM"
+        const val TAG = "AzxPGTM"
         const val CAPTURE_INPUT_WIDTH = RawAdrcPreviewStatsGl.WIDTH
         const val CAPTURE_INPUT_HEIGHT = RawAdrcPreviewStatsGl.HEIGHT
         val PROFILE_TO_LINEAR_SRGB = RawToneMappingGl.computeWorkingToOutputTransform(ColorSpace.ProPhoto, ColorSpace.SRGB)

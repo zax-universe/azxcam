@@ -93,12 +93,12 @@ enum class VideoCodec(val displayName: String, val mimeType: String) {
 }
 
 enum class VideoRecordingPath(val relativePath: String?) {
-    DCIM_PHOTON(Environment.DIRECTORY_DCIM + "/PhotonCamera"),
+    DCIM_AZX(Environment.DIRECTORY_DCIM + "/AzxCam"),
     EXTERNAL_TREE(null);
 
     companion object {
         fun fromPersistedName(name: String?): VideoRecordingPath {
-            return entries.firstOrNull { it.name == name } ?: DCIM_PHOTON
+            return entries.firstOrNull { it.name == name } ?: DCIM_AZX
         }
     }
 }
@@ -143,7 +143,7 @@ data class VideoConfig(
     val bitrate: VideoBitratePreset = VideoBitratePreset.P1,
     val codec: VideoCodec = VideoCodec.H264,
     val audioInputId: String = VIDEO_AUDIO_INPUT_AUTO,
-    val recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_PHOTON,
+    val recordingPath: VideoRecordingPath = VideoRecordingPath.DCIM_AZX,
     val recordingTreeUri: String? = null,
     val stabilizationMode: VideoStabilizationMode = VideoStabilizationMode.OIS,
     val enhancedStabilizationStrength: Float = DEFAULT_VIDEO_STABILIZATION_STRENGTH,

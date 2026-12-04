@@ -25,7 +25,7 @@ import java.io.IOException
  * Persistent on-device aesthetic scores of gallery photos ([AestheticScorer]).
  *
  * A score is keyed by the photo's thumbnail URI and stored with a signature of the image it was
- * computed from (the thumbnail file's mtime and size for PhotonCamera photos, which are re-rendered
+ * computed from (the thumbnail file's mtime and size for AzxCam photos, which are re-rendered
  * after edits; the MediaStore size, date and dimensions for system photos). Scores are computed
  * from the gallery thumbnail, one at a time, most recent request first, so the photos currently on
  * screen are scored before the ones scrolled past. A stored score whose signature no longer matches

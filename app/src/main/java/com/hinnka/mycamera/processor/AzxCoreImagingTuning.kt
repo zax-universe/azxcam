@@ -2,9 +2,9 @@ package com.hinnka.mycamera.processor
 
 import com.hinnka.mycamera.raw.RawNoiseProfileManager
 
-internal val photonDetailSnrNodes = listOf(4f, 8f, 16f, 32f, 48f, 64f)
+internal val azxDetailSnrNodes = listOf(4f, 8f, 16f, 32f, 48f, 64f)
 
-enum class PhotonSensorSizeGroup {
+enum class AzxSensorSizeGroup {
     SMALL, MEDIUM, LARGE;
 
     companion object {
@@ -12,7 +12,7 @@ enum class PhotonSensorSizeGroup {
         private const val MEDIUM_MIN_AREA_MM2 = 40f
         private const val LARGE_MIN_AREA_MM2 = 90f
 
-        internal fun fromPhysicalSize(widthMm: Float?, heightMm: Float?): PhotonSensorSizeGroup? {
+        internal fun fromPhysicalSize(widthMm: Float?, heightMm: Float?): AzxSensorSizeGroup? {
             if (widthMm == null || heightMm == null || widthMm <= 0f || heightMm <= 0f) return null
             val area = widthMm * heightMm
             if (!area.isFinite() || area <= 0f) return null
@@ -26,32 +26,32 @@ enum class PhotonSensorSizeGroup {
 }
 
 /** Source of truth for the RAW fusion, reconstruction, denoise and sharpening presets. */
-object PhotonCoreImagingTuning {
+object AzxCoreImagingTuning {
     const val DEFAULT_CAPTURE_NOISE_PROFILE_ID = RawNoiseProfileManager.LGV50_PROFILE_ID
 
     internal val defaultProfile by lazy {
-        PhotonImagingProfile(
-            sabreKernel = PhotonSabreKernelTuning(),
-            sabreResolve = PhotonSabreResolveTuning(),
-            noiseModel = PhotonNoiseModelTuning(stackDenoiseNoiseSource = PhotonStackDenoiseNoiseSource.PROPAGATED),
-            denoise = PhotonDenoiseTuning(rawMax = photonRawMaxDenoise()),
-            sharpen = photonSharpenTuning(),
+        AzxImagingProfile(
+            sabreKernel = AzxSabreKernelTuning(),
+            sabreResolve = AzxSabreResolveTuning(),
+            noiseModel = AzxNoiseModelTuning(stackDenoiseNoiseSource = AzxStackDenoiseNoiseSource.PROPAGATED),
+            denoise = AzxDenoiseTuning(rawMax = azxRawMaxDenoise()),
+            sharpen = azxSharpenTuning(),
         )
     }
 }
 
-data class PhotonImagingProfile(
-    val sabreKernel: PhotonSabreKernelTuning,
-    val sabreResolve: PhotonSabreResolveTuning,
-    val noiseModel: PhotonNoiseModelTuning,
-    val denoise: PhotonDenoiseTuning,
-    val sharpen: PhotonSharpenTuning,
+data class AzxImagingProfile(
+    val sabreKernel: AzxSabreKernelTuning,
+    val sabreResolve: AzxSabreResolveTuning,
+    val noiseModel: AzxNoiseModelTuning,
+    val denoise: AzxDenoiseTuning,
+    val sharpen: AzxSharpenTuning,
 )
 
-enum class PhotonStackDenoiseNoiseSource { OBSERVED, PROPAGATED }
+enum class AzxStackDenoiseNoiseSource { OBSERVED, PROPAGATED }
 
-data class PhotonNoiseModelTuning(
-    val stackDenoiseNoiseSource: PhotonStackDenoiseNoiseSource = PhotonStackDenoiseNoiseSource.OBSERVED,
+data class AzxNoiseModelTuning(
+    val stackDenoiseNoiseSource: AzxStackDenoiseNoiseSource = AzxStackDenoiseNoiseSource.OBSERVED,
     val missingReferenceSignal: Float = 0.18f,
     /** Seed for an unmeasured 128-bin noise spectrum. */
     val defaultSpectrumSeed: Float = 1f,
@@ -73,7 +73,7 @@ data class PhotonNoiseModelTuning(
         })
     }
 
-    fun normalized(): PhotonNoiseModelTuning = copy(
+    fun normalized(): AzxNoiseModelTuning = copy(
         missingReferenceSignal = missingReferenceSignal.takeIf(Float::isFinite)
             ?.coerceIn(0f, 1f) ?: 0.18f,
         defaultSpectrumSeed = defaultSpectrumSeed.takeIf(Float::isFinite)
@@ -84,7 +84,7 @@ data class PhotonNoiseModelTuning(
 }
 
 /** A native denoise curve sample with pyramid bands ordered from fine to coarse. */
-data class PhotonDenoisePoint(
+data class AzxDenoisePoint(
     val snr: Float,
     val strength: List<Float>,
     val revertFactor: List<Float>,
@@ -100,13 +100,13 @@ data class PhotonDenoisePoint(
 }
 
 /** Direct RAWmax denoise curves, each ordered by its own SNR knots. */
-data class PhotonRawMaxDenoiseTuning(
-    val sabreLuma: List<PhotonDenoisePoint>,
-    val spatialLuma: List<PhotonDenoisePoint>,
-    val chroma: List<PhotonDenoisePoint>,
+data class AzxRawMaxDenoiseTuning(
+    val sabreLuma: List<AzxDenoisePoint>,
+    val spatialLuma: List<AzxDenoisePoint>,
+    val chroma: List<AzxDenoisePoint>,
     /** Scales only FinishRaw filter variance, after the SNR used to select the curves. */
     val filterNoiseVarianceScale: Float,
-    val chromaMedianFilterType: Int = PhotonDenoiseTuning.CHROMA_MEDIAN_NONE,
+    val chromaMedianFilterType: Int = AzxDenoiseTuning.CHROMA_MEDIAN_NONE,
 ) {
     init {
         require(listOf(sabreLuma, spatialLuma, chroma).all { curve ->
@@ -117,7 +117,7 @@ data class PhotonRawMaxDenoiseTuning(
 }
 
 /** Fixed five-level pyramid multiplier with structural equality. */
-data class PhotonPyramidScales(
+data class AzxPyramidScales(
     val level1: Float = 1f,
     val level2: Float = 1f,
     val level3: Float = 1f,
@@ -126,11 +126,11 @@ data class PhotonPyramidScales(
 ) {
     fun toFloatArray(): FloatArray = floatArrayOf(level1, level2, level3, level4, level5)
 
-    fun normalized(): PhotonPyramidScales = map { value ->
+    fun normalized(): AzxPyramidScales = map { value ->
         value.takeIf(Float::isFinite)?.coerceIn(0f, MAX_SCALE) ?: 1f
     }
 
-    private fun map(transform: (Float) -> Float): PhotonPyramidScales = PhotonPyramidScales(
+    private fun map(transform: (Float) -> Float): AzxPyramidScales = AzxPyramidScales(
         transform(level1),
         transform(level2),
         transform(level3),
@@ -140,9 +140,9 @@ data class PhotonPyramidScales(
 
     companion object {
         private const val MAX_SCALE = 16f
-        val IDENTITY = PhotonPyramidScales()
+        val IDENTITY = AzxPyramidScales()
 
-        fun uniform(value: Float): PhotonPyramidScales = PhotonPyramidScales(
+        fun uniform(value: Float): AzxPyramidScales = AzxPyramidScales(
             level1 = value,
             level2 = value,
             level3 = value,
@@ -153,9 +153,9 @@ data class PhotonPyramidScales(
 }
 
 /** Direct controls for the RAWmax full-resolution luma/chroma denoise stage. */
-data class PhotonDenoiseTuning(
-    val rawMax: PhotonRawMaxDenoiseTuning,
-    val frequencyResponse: PhotonDenoiseFrequencyResponse = PhotonDenoiseFrequencyResponse.DEFAULT,
+data class AzxDenoiseTuning(
+    val rawMax: AzxRawMaxDenoiseTuning,
+    val frequencyResponse: AzxDenoiseFrequencyResponse = AzxDenoiseFrequencyResponse.DEFAULT,
 ) {
     companion object {
         // GCam raw_finish_tuning chroma_median_filter_type for the low-frequency branch.
@@ -166,11 +166,11 @@ data class PhotonDenoiseTuning(
 }
 
 /** Constants in the denoise pyramid response `(responseOffset-cos²)+(cos+cosineOffset)²`. */
-data class PhotonDenoiseFrequencyResponse(
+data class AzxDenoiseFrequencyResponse(
     val responseOffset: Float = DEFAULT_RESPONSE_OFFSET,
     val cosineOffset: Float = -1f,
 ) {
-    fun normalized(): PhotonDenoiseFrequencyResponse = copy(
+    fun normalized(): AzxDenoiseFrequencyResponse = copy(
         responseOffset = responseOffset.takeIf(Float::isFinite)?.coerceIn(-32f, 32f)
             ?: DEFAULT_RESPONSE_OFFSET,
         cosineOffset = cosineOffset.takeIf(Float::isFinite)?.coerceIn(-32f, 32f) ?: -1f,
@@ -178,12 +178,12 @@ data class PhotonDenoiseFrequencyResponse(
 
     companion object {
         const val DEFAULT_RESPONSE_OFFSET = 1f
-        val DEFAULT = PhotonDenoiseFrequencyResponse()
+        val DEFAULT = AzxDenoiseFrequencyResponse()
     }
 }
 
 /** Classic Bayer Sabre covariance curves and packed precision-matrix ranges. */
-data class PhotonSabreKernelTuning(
+data class AzxSabreKernelTuning(
     val snrReferenceFrameCount: Float = 12f,
     val directionalScaleByEffectiveSnr: List<Pair<Float, Float>> = listOf(7.2f to 0.33f, 14.4f to 0.25f),
     val isotropicScaleByEffectiveSnr: List<Pair<Float, Float>> = listOf(5.4f to 4.2f, 11f to 4f, 27f to 3f),
@@ -225,10 +225,10 @@ data class PhotonSabreKernelTuning(
 }
 
 /** Green imbalance and coverage transition for Classic Bayer Resolve. */
-data class PhotonSabreResolveTuning(
+data class AzxSabreResolveTuning(
     val greenImbalanceRetentionByReferenceSnr: List<Pair<Float, Float>> = listOf(5f to 0f, 20f to 0.5f, 40f to 1f),
-    val coverageByStackFrameCount: List<PhotonSabreResolveCoverage> = listOf(
-        PhotonSabreResolveCoverage(1, 3f, 4f),
+    val coverageByStackFrameCount: List<AzxSabreResolveCoverage> = listOf(
+        AzxSabreResolveCoverage(1, 3f, 4f),
     ),
     val maximumDemosaicExposureRatio: Float = 1f,
     val missingDemosaicExposureRatio: Float = 1f,
@@ -246,7 +246,7 @@ data class PhotonSabreResolveTuning(
 }
 
 /** Weighted frame coverage endpoints for blending demosaiced Bayer and accumulated RGB. */
-data class PhotonSabreResolveCoverage(
+data class AzxSabreResolveCoverage(
     val stackFrameCount: Int,
     val fullDemosaicFrameCoverage: Float,
     val fullAccumulatedRgbFrameCoverage: Float,
@@ -268,7 +268,7 @@ private fun requireSabreSnrCurve(points: List<Pair<Float, Float>>) {
  * This is the union of the resampled source breakpoints. The GPU extrapolates with slope 1
  * beyond the last response point.
  */
-internal val photonSharpenContrastKnots = listOf(
+internal val azxSharpenContrastKnots = listOf(
     0f, 0.0001f, 0.0002f, 0.0005f, 0.001f, 0.0015f, 0.00433333f, 0.008f,
     0.0088f, 0.01f, 0.014f, 0.02f, 0.024f, 0.03f, 1f, 1.405f,
     2f, 3f,
@@ -278,16 +278,16 @@ internal val photonSharpenContrastKnots = listOf(
 }
 
 /** Effective sharpening response at the shared linear reference-frame SNR nodes. */
-data class PhotonSharpenTuning(val nodes: List<PhotonSharpenSnrNode>) {
+data class AzxSharpenTuning(val nodes: List<AzxSharpenSnrNode>) {
     init {
-        require(nodes.map(PhotonSharpenSnrNode::snr) == photonDetailSnrNodes) {
+        require(nodes.map(AzxSharpenSnrNode::snr) == azxDetailSnrNodes) {
             "Sharpen tuning must use the shared reference SNR nodes"
         }
     }
 }
 
 /** Signed output minus input contrast for the three bands at each shared contrast knot. */
-data class PhotonSharpenSnrNode(
+data class AzxSharpenSnrNode(
     val snr: Float,
     val band0ContrastDelta: List<Float>,
     val band1ContrastDelta: List<Float>,
@@ -295,10 +295,10 @@ data class PhotonSharpenSnrNode(
 ) {
     init {
         for (band in listOf(band0ContrastDelta, band1ContrastDelta, band2ContrastDelta)) {
-            require(band.size == photonSharpenContrastKnots.size)
+            require(band.size == azxSharpenContrastKnots.size)
             require(band.first() == 0f)
             require(band.indices.all {
-                band[it].isFinite() && photonSharpenContrastKnots[it] + band[it] >= 0f
+                band[it].isFinite() && azxSharpenContrastKnots[it] + band[it] >= 0f
             })
         }
     }
@@ -311,30 +311,30 @@ data class PhotonSharpenSnrNode(
     }
 }
 
-internal val photonNativeSharpenBands = listOf(
+internal val azxNativeSharpenBands = listOf(
     listOf(
-        PhotonSharpenPoint(0.006f, 2.5f),
-        PhotonSharpenPoint(0.001f, 2.8f),
-        PhotonSharpenPoint(0.0002f, 5.2f),
+        AzxSharpenPoint(0.006f, 2.5f),
+        AzxSharpenPoint(0.001f, 2.8f),
+        AzxSharpenPoint(0.0002f, 5.2f),
     ),
     listOf(
-        PhotonSharpenPoint(0.002f, 1.8f),
-        PhotonSharpenPoint(0.0005f, 2.1f),
-        PhotonSharpenPoint(0.0001f, 2.1f),
+        AzxSharpenPoint(0.002f, 1.8f),
+        AzxSharpenPoint(0.0005f, 2.1f),
+        AzxSharpenPoint(0.0001f, 2.1f),
     ),
     listOf(
-        PhotonSharpenPoint(0.002f, 1.2f),
-        PhotonSharpenPoint(0.0005f, 1.4f),
-        PhotonSharpenPoint(0.0002f, 1.4f),
+        AzxSharpenPoint(0.002f, 1.2f),
+        AzxSharpenPoint(0.0005f, 1.4f),
+        AzxSharpenPoint(0.0002f, 1.4f),
     ),
 )
 
-internal fun photonSharpenTuning(points: List<List<PhotonSharpenPoint>> = photonNativeSharpenBands): PhotonSharpenTuning {
+internal fun azxSharpenTuning(points: List<List<AzxSharpenPoint>> = azxNativeSharpenBands): AzxSharpenTuning {
     val (fineBand, middleBand, coarseBand) = points.map { (low, middle, high) ->
-        PhotonSharpenBand(low, middle, high)
+        AzxSharpenBand(low, middle, high)
     }
-    return PhotonSharpenTuning(photonDetailSnrNodes.map { snr ->
-        PhotonSharpenSnrNode(
+    return AzxSharpenTuning(azxDetailSnrNodes.map { snr ->
+        AzxSharpenSnrNode(
             snr = snr,
             band0ContrastDelta = fineBand.contrastDeltas(snr),
             band1ContrastDelta = middleBand.contrastDeltas(snr),
@@ -344,17 +344,17 @@ internal fun photonSharpenTuning(points: List<List<PhotonSharpenPoint>> = photon
 }
 
 /** Output-to-input contrast gains at the low, main and high knots of a source curve. */
-internal data class PhotonSharpenPoint(
+internal data class AzxSharpenPoint(
     val lowInput: Float,
     val mainGain: Float,
     val lowGain: Float? = null,
     val highGain: Float? = null,
 )
 
-private class PhotonSharpenBand(
-    private val atSnr2: PhotonSharpenPoint,
-    private val atSnr8: PhotonSharpenPoint,
-    private val atSnr16: PhotonSharpenPoint,
+private class AzxSharpenBand(
+    private val atSnr2: AzxSharpenPoint,
+    private val atSnr8: AzxSharpenPoint,
+    private val atSnr16: AzxSharpenPoint,
 ) {
     fun contrastDeltas(snr: Float): List<Float> {
         // The first Sabre bank uses these fixed main/high contrast inputs.
@@ -381,7 +381,7 @@ private class PhotonSharpenBand(
                 fraction,
             )
         }
-        return photonSharpenContrastKnots.map { input ->
+        return azxSharpenContrastKnots.map { input ->
             when {
                 input <= 0f -> 0f
                 input < lowInput -> lowOutput * (input / lowInput) - input

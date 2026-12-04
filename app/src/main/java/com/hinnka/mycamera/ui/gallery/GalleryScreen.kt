@@ -114,7 +114,7 @@ fun GalleryScreen(
     val context = LocalContext.current
     val isLoading by viewModel.isLoading.collectAsState()
     val isSystemLoadingMore by viewModel.isSystemLoadingMore.collectAsState()
-    val isPhotonLoadingMore by viewModel.isPhotonLoadingMore.collectAsState()
+    val isAzxLoadingMore by viewModel.isAzxLoadingMore.collectAsState()
     val isSharing by viewModel.isSharing.collectAsState()
     val isExporting by viewModel.isExporting.collectAsState()
     val isPastingSettings by viewModel.isPastingSettings.collectAsState()
@@ -200,8 +200,8 @@ fun GalleryScreen(
     val batchDeleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK || viewModel.selectedTab == GalleryTab.PHOTON) {
-            // User confirmed deletion or we are in PHOTON tab (delete internal photos anyway)
+        if (result.resultCode == Activity.RESULT_OK || viewModel.selectedTab == GalleryTab.AZX) {
+            // User confirmed deletion or we are in AZX tab (delete internal photos anyway)
             viewModel.deleteBatchPhotosAfterConfirmation()
         } else {
             // User cancelled deletion in SYSTEM tab
@@ -546,7 +546,7 @@ fun GalleryScreen(
                             }
 
                             // 批量导出
-                            if (viewModel.selectedTab == GalleryTab.PHOTON) {
+                            if (viewModel.selectedTab == GalleryTab.AZX) {
                                 val canExport = selectedImageCount > 0 &&
                                     !isBatchOperationRunning
                                 Column(
@@ -677,7 +677,7 @@ fun GalleryScreen(
                     isSelectionEnabled = !isBatchOperationRunning,
                     aestheticScores = if (isAestheticScoreVisible) aestheticScores else null,
                     isLoadingMore = (selectedTab == GalleryTab.SYSTEM && isSystemLoadingMore) ||
-                            (selectedTab == GalleryTab.PHOTON && isPhotonLoadingMore),
+                            (selectedTab == GalleryTab.AZX && isAzxLoadingMore),
                     onPhotoClick = onPhotoClick,
                     onLoadMore = { scope.launch { viewModel.loadCurrentTabMore() } },
                     modifier = Modifier.fillMaxSize()
@@ -726,7 +726,7 @@ fun GalleryScreen(
                     Text(
                         text = stringResource(R.string.delete_multiple_confirm, selectedPhotos.size)
                     )
-                    if (viewModel.selectedTab == GalleryTab.PHOTON) {
+                    if (viewModel.selectedTab == GalleryTab.AZX) {
                         if (exportedPhotosCount > 0) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Row(
@@ -763,8 +763,8 @@ fun GalleryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val finalDeleteExported = if (viewModel.selectedTab == GalleryTab.PHOTON && exportedPhotosCount > 0) deleteExportedState else true
-                        if (viewModel.selectedTab == GalleryTab.PHOTON && exportedPhotosCount > 0) {
+                        val finalDeleteExported = if (viewModel.selectedTab == GalleryTab.AZX && exportedPhotosCount > 0) deleteExportedState else true
+                        if (viewModel.selectedTab == GalleryTab.AZX && exportedPhotosCount > 0) {
                             deleteExportedPref = deleteExportedState
                         }
                         viewModel.deleteSelectedPhotos(finalDeleteExported)
@@ -804,9 +804,9 @@ private fun GalleryTabRow(
         }
     ) {
         Tab(
-            selected = selectedTab == GalleryTab.PHOTON,
-            onClick = { onTabSelected(GalleryTab.PHOTON) },
-            text = { Text(stringResource(R.string.gallery_photon)) }
+            selected = selectedTab == GalleryTab.AZX,
+            onClick = { onTabSelected(GalleryTab.AZX) },
+            text = { Text(stringResource(R.string.gallery_azx)) }
         )
         Tab(
             selected = selectedTab == GalleryTab.SYSTEM,
@@ -837,10 +837,10 @@ private fun GalleryRecyclerGrid(
     }
 
     // Preserve scroll state for each tab separately
-    var photonScrollState by rememberSaveable { mutableStateOf<Parcelable?>(null) }
+    var azxScrollState by rememberSaveable { mutableStateOf<Parcelable?>(null) }
     var systemScrollState by rememberSaveable { mutableStateOf<Parcelable?>(null) }
 
-    val currentScrollState = if (selectedTab == GalleryTab.PHOTON) photonScrollState else systemScrollState
+    val currentScrollState = if (selectedTab == GalleryTab.AZX) azxScrollState else systemScrollState
 
     key(selectedTab) {
         val currentTab = selectedTab
@@ -848,8 +848,8 @@ private fun GalleryRecyclerGrid(
         DisposableEffect(Unit) {
             onDispose {
                 val state = rvHolder[0]?.layoutManager?.onSaveInstanceState()
-                if (currentTab == GalleryTab.PHOTON) {
-                    photonScrollState = state
+                if (currentTab == GalleryTab.AZX) {
+                    azxScrollState = state
                 } else {
                     systemScrollState = state
                 }
@@ -886,8 +886,8 @@ private fun GalleryRecyclerGrid(
                         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                             if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                                 val state = layoutManager?.onSaveInstanceState()
-                                if (selectedTab == GalleryTab.PHOTON) {
-                                    photonScrollState = state
+                                if (selectedTab == GalleryTab.AZX) {
+                                    azxScrollState = state
                                 } else {
                                     systemScrollState = state
                                 }
@@ -918,8 +918,8 @@ private fun GalleryRecyclerGrid(
 
                 fastScroller.onScrollEnd = {
                     val state = recyclerView.layoutManager?.onSaveInstanceState()
-                    if (selectedTab == GalleryTab.PHOTON) {
-                        photonScrollState = state
+                    if (selectedTab == GalleryTab.AZX) {
+                        azxScrollState = state
                     } else {
                         systemScrollState = state
                     }
@@ -939,8 +939,8 @@ private fun GalleryRecyclerGrid(
                     rotationDegrees = OrientationObserver.uiRotationDegrees,
                     onPhotoClick = { tab, index ->
                         val state = recyclerView.layoutManager?.onSaveInstanceState()
-                        if (tab == GalleryTab.PHOTON) {
-                            photonScrollState = state
+                        if (tab == GalleryTab.AZX) {
+                            azxScrollState = state
                         } else {
                             systemScrollState = state
                         }
@@ -1163,7 +1163,7 @@ private class GalleryGridSpacingDecoration(
 private class GalleryRecyclerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var entries: List<GalleryGridEntry> = emptyList()
-    private var selectedTab: GalleryTab = GalleryTab.PHOTON
+    private var selectedTab: GalleryTab = GalleryTab.AZX
     private var viewModel: GalleryViewModel? = null
     private var selectedPhotoIds: Set<String> = emptySet()
     private var processingPhotos: Map<String, ProcessingPhoto> = emptyMap()
@@ -1565,14 +1565,14 @@ private class GalleryPhotoItemView(context: Context) : FrameLayout(context) {
             processingPhoto.isDisplayReady && processingPhoto.isRawSource
         } else {
             when (viewModel.selectedTab) {
-                GalleryTab.PHOTON -> viewModel.isRawInGallery(photo.id)
+                GalleryTab.AZX -> viewModel.isRawInGallery(photo.id)
                 GalleryTab.SYSTEM -> photo.isSystemRawImage()
             }
         }
         rawBadge.visibility = if (photo.isImage && isRawPhoto) VISIBLE else GONE
         rawBadge.text = context.getString(R.string.gallery_raw_badge)
         importedBadge.visibility =
-            if (viewModel.selectedTab == GalleryTab.PHOTON && photo.sourceUri != null) VISIBLE else GONE
+            if (viewModel.selectedTab == GalleryTab.AZX && photo.sourceUri != null) VISIBLE else GONE
         importedBadge.text = context.getString(R.string.imported)
         relatedBadge.visibility =
             if (viewModel.selectedTab == GalleryTab.SYSTEM && photo.relatedPhoto != null) VISIBLE else GONE

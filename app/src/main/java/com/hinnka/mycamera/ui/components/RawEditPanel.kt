@@ -160,8 +160,8 @@ fun RawEditPanel(
     ) {
         if (showAdaptiveExposureControl) {
             val modeOptions = listOf(
-                RawAdaptiveExposureMode.PHOTON_HDR.persistedValue to
-                    stringResource(R.string.settings_raw_adaptive_exposure_mode_photon_hdr),
+                RawAdaptiveExposureMode.AZX_HDR.persistedValue to
+                    stringResource(R.string.settings_raw_adaptive_exposure_mode_azx_hdr),
                 RawAdaptiveExposureMode.QUALCOMM_ADRC.persistedValue to
                     stringResource(R.string.settings_raw_adaptive_exposure_mode_qualcomm_adrc),
                 RawAdaptiveExposureMode.OFF.persistedValue to

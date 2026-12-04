@@ -44,14 +44,14 @@ import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
 import com.hinnka.mycamera.ui.components.LutEditButton
 import com.hinnka.mycamera.ui.components.LutSelector
 import com.hinnka.mycamera.ui.components.PaymentDialog
-import com.hinnka.mycamera.ui.theme.PhotonCameraTheme
+import com.hinnka.mycamera.ui.theme.AzxCamTheme
 import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.launch
 
 /**
- * Transparent Photon activity launched over the MGC viewfinder.
+ * Transparent Azx activity launched over the MGC viewfinder.
  *
- * The activity hosts Photon's existing LUT selector and recipe editor. Both selection
+ * The activity hosts Azx's existing LUT selector and recipe editor. Both selection
  * and recipe saves use the shared repository, whose notification path updates MGC.
  */
 class MgcFilterSelectionActivity : AppCompatActivity() {
@@ -68,7 +68,7 @@ class MgcFilterSelectionActivity : AppCompatActivity() {
         configureTransparentWindow()
 
         setContent {
-            PhotonCameraTheme {
+            AzxCamTheme {
                 val isPurchased by billingManager.isPurchased.collectAsState()
                 var showPaymentDialog by remember { mutableStateOf(false) }
 
@@ -120,11 +120,11 @@ class MgcFilterSelectionActivity : AppCompatActivity() {
         lifecycleScope.launch {
             runCatching {
                 contentRepository.userPreferencesRepository.update { this.lutId = lutId }
-                PhotonLookContract.notifyLookChanged(this@MgcFilterSelectionActivity)
+                AzxLookContract.notifyLookChanged(this@MgcFilterSelectionActivity)
             }.onSuccess {
                 setResult(
                     Activity.RESULT_OK,
-                    Intent().putExtra(PhotonLookContract.EXTRA_LUT_ID, lutId),
+                    Intent().putExtra(AzxLookContract.EXTRA_LUT_ID, lutId),
                 )
             }.onFailure { throwable ->
                 PLog.e(TAG, "Failed to persist MGC LUT selection: $lutId", throwable)

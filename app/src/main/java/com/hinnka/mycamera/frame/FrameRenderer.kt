@@ -1365,7 +1365,7 @@ class FrameRenderer(
      * 未找到对应资源时使用通用图标
      */
     private val logoMap = mapOf(
-        "photon" to listOf(R.drawable.ic_photon, R.drawable.ic_photon_light),
+        "azx" to listOf(R.drawable.ic_azx, R.drawable.ic_azx_light),
         "samsung" to listOf(R.drawable.ic_brand_samsung, R.drawable.ic_brand_samsung),
         "xiaomi" to listOf(R.drawable.ic_brand_xiaomi, R.drawable.ic_brand_xiaomi),
         "redmi" to listOf(R.drawable.ic_brand_xiaomi, R.drawable.ic_brand_xiaomi),

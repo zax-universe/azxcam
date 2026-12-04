@@ -50,7 +50,7 @@ import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.data.UserPreferencesRepository
 import com.hinnka.mycamera.ui.camera.CameraGLSurfaceView
-import com.hinnka.mycamera.ui.theme.PhotonCameraTheme
+import com.hinnka.mycamera.ui.theme.AzxCamTheme
 import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,7 +102,7 @@ class ScreenCapturePipActivity : AppCompatActivity() {
             ScreenCaptureRenderConfigStore.syncFromPreferences(this@ScreenCapturePipActivity)
 
             setContent {
-                PhotonCameraTheme {
+                AzxCamTheme {
                     ComposeSurface(
                         modifier = Modifier.fillMaxSize(),
                         color = Color.Black

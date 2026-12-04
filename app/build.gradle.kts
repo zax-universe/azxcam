@@ -11,11 +11,11 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.hinnka.mycamera"
+        applicationId = "id.azx.azxcam"
         minSdk = 30
         targetSdk = 36
         versionCode = 175
-        versionName = "1.29.2.3"
+        versionName = "1.0.0-alpha1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
@@ -72,7 +72,7 @@ android {
     productFlavors {
         create("dev") {
             dimension = "channel"
-            applicationId = "com.hinnka.mycamera.dev"
+            applicationId = "id.azx.azxcam.dev"
         }
         create("google") {
             dimension = "channel"

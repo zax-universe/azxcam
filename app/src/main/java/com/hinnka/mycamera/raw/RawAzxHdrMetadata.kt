@@ -1,12 +1,12 @@
 package com.hinnka.mycamera.raw
 
-/** Versioned HDRNet exposure recipe shared by gallery metadata and embedded Photon XMP. */
-internal object RawPhotonHdrMetadata {
-    private const val PROPERTY = "photonHdrNetRatio"
-    private const val CONTRACT_PROPERTY = "photonHdrNetRatioContract"
+/** Versioned HDRNet exposure recipe shared by gallery metadata and embedded Azx XMP. */
+internal object RawAzxHdrMetadata {
+    private const val PROPERTY = "azxHdrNetRatio"
+    private const val CONTRACT_PROPERTY = "azxHdrNetRatioContract"
     private const val CURRENT_CONTRACT = "mgc_fast_moments_v25_portrait_mask_v1"
-    private const val SHORT_GAIN_PROPERTY = "photonHdrNetSourceToShortGain"
-    private const val SHORT_GAIN_CONTRACT_PROPERTY = "photonHdrNetSourceToShortGainContract"
+    private const val SHORT_GAIN_PROPERTY = "azxHdrNetSourceToShortGain"
+    private const val SHORT_GAIN_CONTRACT_PROPERTY = "azxHdrNetSourceToShortGainContract"
     private const val CURRENT_SHORT_GAIN_CONTRACT = "mgc_fast_moments_v25_final_short_v1"
 
     fun read(properties: Map<String, String>): Float? = properties[PROPERTY]
@@ -40,13 +40,13 @@ internal object RawPhotonHdrMetadata {
         return result
     }
 
-    /** Only called for an imported DNG containing a valid embedded Photon PGTM. */
+    /** Only called for an imported DNG containing a valid embedded Azx PGTM. */
     fun restoreFromSummary(
         properties: Map<String, String>,
         summary: String?,
     ): Map<String, String> {
         if (summary == null || summary.length > 256 * 1024 ||
-            summary.lineSequence().firstOrNull()?.trim() != "PhotonCamera RAW AE SummaryText v1"
+            summary.lineSequence().firstOrNull()?.trim() != "AzxCam RAW AE SummaryText v1"
         ) return properties
         val fields = mutableMapOf<String, String>()
         for (line in summary.lineSequence()) {

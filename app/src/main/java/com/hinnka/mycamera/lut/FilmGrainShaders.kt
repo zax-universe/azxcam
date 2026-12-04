@@ -4,7 +4,7 @@ package com.hinnka.mycamera.lut
  * Display-referred film grain shared by still, preview and video pipelines.
  *
  * The continuous simplex field follows the structure recovered from Phocus' film-grain
- * shaders, while the density-domain response preserves PhotonMGC's highlight protection
+ * shaders, while the density-domain response preserves AzxMGC's highlight protection
  * and subtle dye-cloud variation.
  */
 internal object FilmGrainShaders {

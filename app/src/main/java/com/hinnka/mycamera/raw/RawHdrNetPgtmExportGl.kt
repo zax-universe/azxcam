@@ -24,7 +24,7 @@ internal class RawHdrNetPgtmExportGl {
         renderer: RawHdrNetGl,
         prepared: RawHdrNetGl.Prepared,
         rendererBaselineExposureEv: Float,
-        samplingArea: PhotonPgtmSamplingArea,
+        samplingArea: AzxPgtmSamplingArea,
     ): Result? {
         if (!initialize() || prepared.profileStatsTexture == 0 || maxTextureSize < CELL_COUNT) return null
         val plan = resolveLayout(prepared, rendererBaselineExposureEv, samplingArea) ?: return null
@@ -99,7 +99,7 @@ internal class RawHdrNetPgtmExportGl {
     private fun resolveLayout(
         prepared: RawHdrNetGl.Prepared,
         rendererBaselineExposureEv: Float,
-        samplingArea: PhotonPgtmSamplingArea,
+        samplingArea: AzxPgtmSamplingArea,
     ): HdrNetProfileGainTablePlan? {
         GLES31.glUseProgram(layoutProgram)
         bindTexture(layoutProgram, "uProfileStats", 0, prepared.profileStatsTexture)
@@ -109,7 +109,7 @@ internal class RawHdrNetPgtmExportGl {
         GLES31.glMemoryBarrier(GLES31.GL_BUFFER_UPDATE_BARRIER_BIT)
         if (!checkGl("reduce DNG gain layout")) return null
         val layout = readBuffer(layoutBuffer, 4) ?: return null
-        return DngPhotonProfileGainTableGenerator.hdrNetPlan(
+        return DngAzxProfileGainTableGenerator.hdrNetPlan(
             rendererBaselineExposureEv = rendererBaselineExposureEv,
             hdrRatio = layout[1],
             sourceToShortGain = layout[0],
@@ -198,11 +198,11 @@ internal class RawHdrNetPgtmExportGl {
     companion object {
         private const val TAG = "RawHdrNetPgtmExport"
         private const val LANES = GlesComputeWorkGroup.LINEAR_SIZE
-        private const val GRID_WIDTH = DngPhotonProfileGainTableGenerator.HDRNET_PGTM_GRID_WIDTH
-        private const val GRID_HEIGHT = DngPhotonProfileGainTableGenerator.HDRNET_PGTM_GRID_HEIGHT
+        private const val GRID_WIDTH = DngAzxProfileGainTableGenerator.HDRNET_PGTM_GRID_WIDTH
+        private const val GRID_HEIGHT = DngAzxProfileGainTableGenerator.HDRNET_PGTM_GRID_HEIGHT
         private const val CELL_COUNT = GRID_WIDTH * GRID_HEIGHT
-        private const val MODEL_WIDTH = DngPhotonProfileGainTableGenerator.HDRNET_INPUT_WIDTH
-        private const val MODEL_HEIGHT = DngPhotonProfileGainTableGenerator.HDRNET_INPUT_HEIGHT
+        private const val MODEL_WIDTH = DngAzxProfileGainTableGenerator.HDRNET_INPUT_WIDTH
+        private const val MODEL_HEIGHT = DngAzxProfileGainTableGenerator.HDRNET_INPUT_HEIGHT
 
         private fun bindTexture(program: Int, name: String, unit: Int, texture: Int) {
             GLES31.glActiveTexture(GLES31.GL_TEXTURE0 + unit)

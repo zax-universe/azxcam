@@ -2,7 +2,7 @@ package com.hinnka.mycamera.lut
 
 import android.graphics.RectF
 import android.opengl.GLES31
-import com.hinnka.mycamera.raw.DngPhotonProfileGainTableGenerator
+import com.hinnka.mycamera.raw.DngAzxProfileGainTableGenerator
 import com.hinnka.mycamera.raw.RawGlesProgram
 import com.hinnka.mycamera.utils.PLog
 
@@ -272,7 +272,7 @@ internal class RawAdrcPreviewStatsGl {
             }
         """.trimIndent()
 
-        private val COLLECT_SHADER = DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS.let { weights ->
+        private val COLLECT_SHADER = DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS.let { weights ->
             """
             #version 310 es
             precision highp float;

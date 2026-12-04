@@ -51,12 +51,12 @@ internal object DngQualcommAdrcPgtm {
     fun map(
         layout: Layout,
         rendererBaselineGain: Float,
-        samplingArea: PhotonPgtmSamplingArea,
+        samplingArea: AzxPgtmSamplingArea,
         gains: FloatArray,
     ): DngProfileGainTableMap? {
         val mapInputScale = layout.rangeScale / rendererBaselineGain
         if (!mapInputScale.isFinite() || mapInputScale <= 0f) return null
-        val weights = DngPhotonProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS
+        val weights = DngAzxProfileGainTableGenerator.PXL_PROFILE_GAIN_TABLE_INPUT_WEIGHTS
         val spacingH = samplingArea.extentH / GRID_WIDTH
         val spacingV = samplingArea.extentV / GRID_HEIGHT
         return DngProfileGainTableMap(
@@ -82,7 +82,7 @@ internal object DngQualcommAdrcPgtm {
         )
     }
 
-    fun facesInSamplingArea(faceRects: List<RectF>, samplingArea: PhotonPgtmSamplingArea): List<RectF> {
+    fun facesInSamplingArea(faceRects: List<RectF>, samplingArea: AzxPgtmSamplingArea): List<RectF> {
         val originH = samplingArea.originH.toFloat()
         val originV = samplingArea.originV.toFloat()
         val extentH = samplingArea.extentH.toFloat().coerceAtLeast(1e-6f)

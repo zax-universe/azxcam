@@ -20,7 +20,7 @@ internal class GlesMgcRawSabreProcessor(
     private val whiteLevel: Int,
     private val whiteBalanceGains: FloatArray,
     private val noiseProfileSelection: RawNoiseProfileSelection,
-    private val imagingTuning: PhotonImagingProfile,
+    private val imagingTuning: AzxImagingProfile,
     private val lensShading: FloatArray?,
     private val lensShadingWidth: Int,
     private val lensShadingHeight: Int,

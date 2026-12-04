@@ -183,7 +183,7 @@ private class BufferedStabilizationImage(
 )
 
 /**
- * Source reconstruction of MGC's htd frame feeder around Photon's native EIS implementation.
+ * Source reconstruction of MGC's htd frame feeder around Azx's native EIS implementation.
  *
  * Camera metadata, calibrated gyro samples and optional OIS samples are held until they cross the
  * next timestamped image boundary. Reconstructed profile 7 then supplies a seven-frame
@@ -710,7 +710,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         nativeStrength = strength
         nativeLookaheadFrames = normalizedLookahead
         if (sensorThread == null) {
-            val thread = HandlerThread("Photon-MGC-EIS-Gyro").apply { start() }
+            val thread = HandlerThread("Azx-MGC-EIS-Gyro").apply { start() }
             val registered = sensorManager.registerListener(
                 sensorListener,
                 sensor,

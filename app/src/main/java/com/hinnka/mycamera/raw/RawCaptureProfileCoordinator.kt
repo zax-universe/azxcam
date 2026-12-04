@@ -30,7 +30,7 @@ internal object RawCaptureProfileCoordinator {
             cropRegion = cropRegion,
             rotation = rotation,
             hdrNetMaxRatio = maxHdrRatio,
-            generatePhotonPgtm = mode.generatesProfileGainTableMap,
+            generateAzxPgtm = mode.generatesProfileGainTableMap,
             useQualcommAdrcPgtm = mode.usesQualcommAdrc,
             statsBounds = statsBounds,
             rawBlackPointCorrection = rawBlackPointCorrection,

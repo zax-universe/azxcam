@@ -3,9 +3,9 @@ package com.hinnka.mycamera.raw
 import kotlin.math.roundToInt
 
 import com.hinnka.mycamera.processor.DenoiseStrength
-import com.hinnka.mycamera.processor.PhotonCoreImagingTuning
-import com.hinnka.mycamera.processor.PhotonDenoisePoint
-import com.hinnka.mycamera.processor.PhotonStackDenoiseNoiseSource
+import com.hinnka.mycamera.processor.AzxCoreImagingTuning
+import com.hinnka.mycamera.processor.AzxDenoisePoint
+import com.hinnka.mycamera.processor.AzxStackDenoiseNoiseSource
 import com.hinnka.mycamera.processor.RawNoiseModel
 import com.hinnka.mycamera.utils.PLog
 
@@ -126,7 +126,7 @@ internal object MgcFullResolutionDenoise {
         val mergedCorrelation = if (useSpatialModel || useSabreModel) {
             metadata.mgcDenoiseCorrelation
         } else null
-        val coreTuning = metadata.resolvedPhotonImagingTuning
+        val coreTuning = metadata.resolvedAzxImagingTuning
         val denoiseTuning = coreTuning.denoise
         val stackTuning = denoiseTuning.rawMax
         val filterNoiseVarianceScale = if (useSpatialModel || useSabreModel) {
@@ -185,7 +185,7 @@ internal object MgcFullResolutionDenoise {
         val stackObservation = observedStackNoise.takeIf { useSpatialModel || useSabreModel }
         val effectiveSnr = stackObservation?.snr ?: tuningSnr
         val filterNoiseObservation = stackObservation.takeIf {
-            coreTuning.noiseModel.stackDenoiseNoiseSource == PhotonStackDenoiseNoiseSource.OBSERVED
+            coreTuning.noiseModel.stackDenoiseNoiseSource == AzxStackDenoiseNoiseSource.OBSERVED
         }
         val lumaConfig = if (lumaEnabled) {
             val lumaTuning = if (pass == Pass.USER_ADJUSTMENT) {
@@ -494,7 +494,7 @@ internal object MgcFullResolutionDenoise {
     /** Exact upper-bound clamp and linear SNR interpolation from libgcastartup.so+0x33ec5d4. */
     internal fun interpolateTuning(
         snr: Float,
-        points: List<PhotonDenoisePoint>,
+        points: List<AzxDenoisePoint>,
     ): Tuning {
         val finiteSnr = snr.takeIf { it.isFinite() && it >= 0f }
             ?: points.first().snr
@@ -531,7 +531,7 @@ internal object MgcFullResolutionDenoise {
         )
     }
 
-    private fun PhotonDenoisePoint.toTuning(): Tuning = Tuning(
+    private fun AzxDenoisePoint.toTuning(): Tuning = Tuning(
         strength.toFloatArray(),
         revertFactor.toFloatArray(),
         outlierDistance.toFloatArray(),
@@ -539,7 +539,7 @@ internal object MgcFullResolutionDenoise {
 
     private fun singleImageLumaTuning(tuningSnr: Float, scale: Float): Tuning {
         return applyCoreDenoiseScales(
-            tuning = interpolateTuning(tuningSnr, PhotonCoreImagingTuning.defaultProfile.denoise.rawMax.spatialLuma),
+            tuning = interpolateTuning(tuningSnr, AzxCoreImagingTuning.defaultProfile.denoise.rawMax.spatialLuma),
             globalStrengthScale = scale,
             strengthLevelScales = SingleImageDenoiseTuning.lumaStrengthScale.toFloatArray(),
             revertLevelScales = SingleImageDenoiseTuning.lumaReconstructionBlendScale.toFloatArray(),
@@ -549,7 +549,7 @@ internal object MgcFullResolutionDenoise {
 
     private fun singleImageChromaTuning(tuningSnr: Float, scale: Float): Tuning =
         applyCoreDenoiseScales(
-            tuning = interpolateTuning(tuningSnr, PhotonCoreImagingTuning.defaultProfile.denoise.rawMax.chroma),
+            tuning = interpolateTuning(tuningSnr, AzxCoreImagingTuning.defaultProfile.denoise.rawMax.chroma),
             globalStrengthScale = scale,
             strengthLevelScales = SingleImageDenoiseTuning.chromaStrengthScale.toFloatArray(),
             revertLevelScales = FloatArray(5) { 1f },

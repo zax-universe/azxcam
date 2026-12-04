@@ -38,7 +38,7 @@ private val LightColorScheme = lightColorScheme(
 )
 
 @Composable
-fun PhotonCameraTheme(
+fun AzxCamTheme(
     darkTheme: Boolean = true, // 相机应用默认深色主题
     dynamicColor: Boolean = false, // 禁用动态颜色以保持一致性
     content: @Composable () -> Unit
