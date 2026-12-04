@@ -691,6 +691,45 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var locationTrackingForeground = false
 
     private val gyroRecorder = GyroRecorder(application)
+
+    // Advanced Night Mode (Phase A) — Night Boost stacking pipeline
+    private val nightBoostPreferences = com.hinnka.mycamera.night.NightBoostPreferences(application)
+    private val nightBoostController = com.hinnka.mycamera.night.NightBoostController()
+    private val _nightBoostEnabled = MutableStateFlow(false)
+    val nightBoostEnabled = _nightBoostEnabled.asStateFlow()
+
+    /** Stacking progress for the capture indicator: null when idle. */
+    private val _nightStackingProgress = MutableStateFlow<com.hinnka.mycamera.night.NightStackingProgress?>(null)
+    val nightStackingProgress = _nightStackingProgress.asStateFlow()
+
+    fun setNightBoostEnabled(enabled: Boolean) {
+        if (_nightBoostEnabled.value == enabled) return
+        _nightBoostEnabled.value = enabled
+        nightBoostPreferences.setEnabled(enabled)
+    }
+
+    /**
+     * Integration point for the parent capture wiring: given the planned scene
+     * luminance, produce the adaptive exposure plan used for the burst capture.
+     */
+    fun planNightCapture(sceneLuminance: Float, maxSupportedShutterS: Float = 30f) =
+        com.hinnka.mycamera.night.NightPipeline.planCapture(sceneLuminance, maxSupportedShutterS)
+
+    /** True when Night Boost can run for the current capture mode (photo only; gate a dedicated NIGHT mode here). */
+    fun isNightBoostEligible(captureMode: com.hinnka.mycamera.video.CaptureMode): Boolean =
+        _nightBoostEnabled.value && com.hinnka.mycamera.night.isEligibleCaptureMode(captureMode)
+
+    /** Runs the stacking pipeline; caller supplies frames from the burst capture path. */
+    suspend fun runNightBoostStacking(
+        base: com.hinnka.mycamera.night.NightInputFrame,
+        frames: List<com.hinnka.mycamera.night.NightInputFrame>,
+    ): com.hinnka.mycamera.night.NightOutputFrame {
+        _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(com.hinnka.mycamera.night.NightStage.ALIGNING, 0, frames.size)
+        return nightBoostController.runStacking(base, frames) { stage, completed, total ->
+            _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(stage, completed, total)
+        }.also { _nightStackingProgress.value = null }
+    }
+
     private val _gyroLoggingEnabled = MutableStateFlow(readGyroLoggingPref(application))
     val gyroLoggingEnabled = _gyroLoggingEnabled.asStateFlow()
     val isGyroLoggingActive: Boolean
@@ -1643,6 +1682,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         private set
 
     init {
+        viewModelScope.launch {
+            nightBoostPreferences.enabledFlow.collect { _nightBoostEnabled.value = it }
+        }
         viewModelScope.launch {
             userPreferencesRepository.flow { it.saveLocation }.collect { applyLocationTracking(it) }
         }

@@ -1454,6 +1454,18 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
 
+                        SwitchSettingItem(
+                            title = stringResource(R.string.settings_night_boost),
+                            description = stringResource(R.string.settings_night_boost_description),
+                            checked = viewModel.nightBoostEnabled.collectAsState().value,
+                            onCheckedChange = viewModel::setNightBoostEnabled
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+
                         QualityLevelSetting(
                             title = stringResource(R.string.settings_multiple_exposure_count),
                             description = stringResource(R.string.settings_multiple_exposure_count_description),

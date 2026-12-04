@@ -303,6 +303,8 @@
     <string name="multiple_exposure_cancel">Cancel Session</string>
     <string name="settings_multiple_exposure_count">Multiple Exposure Count</string>
     <string name="settings_multiple_exposure_count_description">How many exposures to combine for one final image. Default is 2 for a classic double exposure workflow.</string>
+    <string name="settings_night_boost">Night Boost</string>
+    <string name="settings_night_boost_description">Adaptive multi-frame exposure stacking for very dark scenes: aligns and fuses up to 32 frames into one low-noise image. Applied to photo captures.</string>
     <string name="settings_raw_max_output_scale">Output scale</string>
     <string name="settings_raw_max_output_scale_description">1× keeps the original dimensions. Higher values increase image dimensions and file size and may take longer to process.</string>
     <string name="settings_raw_max_output_scale_value">%1$.2f×</string>

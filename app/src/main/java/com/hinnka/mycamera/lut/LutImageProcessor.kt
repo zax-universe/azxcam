@@ -14,6 +14,11 @@ import androidx.core.graphics.createBitmap
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.processor.GlesComputeWorkGroup
 import com.hinnka.mycamera.processor.DenoiseStrength
+import com.hinnka.mycamera.processor.detail.AdaptiveSharpening
+import com.hinnka.mycamera.processor.detail.DetailEnhanceParams
+import com.hinnka.mycamera.processor.detail.PerIsoDenoise
+import com.hinnka.mycamera.color.NaturalColorScience
+import com.hinnka.mycamera.color.NaturalColorParams
 import com.hinnka.mycamera.raw.RawEnginePreviewPlan
 import com.hinnka.mycamera.raw.RawEnginePreviewSettings
 import com.hinnka.mycamera.raw.RawForwardPreviewEngineGl
@@ -344,9 +349,24 @@ class LutImageProcessor(context: Context? = null) {
     /**
      * 应用 LUT 到 ARGB 数据
      *
+     * Urutan pass pre-upload (semua pada buffer RGBA half-float, SEBELUM
+     * uploadImageTextureFromArgb):
+     *   1. Color science      — NaturalColorScience.applyToRgba16Half
+     *                           (skin/sky protection + adaptive saturation).
+     *   2. Chroma/luma NR     — PerIsoDenoise.apply (denoise ringan per-ISO,
+     *                           chroma > luma, edge-preserving). Hanya aktif
+     *                           jika [enableDetailEnhance] & ISO > isoKnee.
+     *   3. Adaptive sharpen   — AdaptiveSharpening.apply (unsharp mask
+     *                           edge-aware; noise tidak diasah). Aktif jika
+     *                           [enableDetailEnhance].
+     *
      * @param argbData RGBA 16-bit 格式的像素数据 (ShortBuffer) [width, height, r1, g1, b1, a1, ...]
      * @param lutConfig LUT 配置
      * @param colorRecipeParams 色彩配方参数
+     * @param iso ISO/sensitivity metadata untuk estimasi noise level
+     *        (digunakan pass 2 & 3); 0 = tanpa info ISO.
+     * @param enableDetailEnhance aktifkan pass denoise + sharpening
+     *        (color science selalu berjalan, diatur oleh NaturalColorParams).
      */
     suspend fun applyLut(
         argbData: ShortBuffer,
@@ -356,6 +376,9 @@ class LutImageProcessor(context: Context? = null) {
         lutConfig: LutConfig?,
         colorRecipeParams: ColorRecipeParams?,
         lutMaskType: Int = 0,
+        iso: Int = 0,
+        enableDetailEnhance: Boolean = false,
+        detailEnhanceParams: DetailEnhanceParams = DetailEnhanceParams(),
     ): Bitmap = withContext(glDispatcher) {
         currentCoroutineContext().ensureActive()
         if (!isInitialized) {
@@ -377,6 +400,33 @@ class LutImageProcessor(context: Context? = null) {
 
         // 创建/更新帧缓冲
         setupFramebuffer(width, height)
+        currentCoroutineContext().ensureActive()
+
+        // ---- Detail enhancement pipeline (pre-upload, RGBA half-float) ----
+        // Urutan pass terdokumentasi di KDoc applyLut & header processor/detail/.
+        // Pass 1 color science selalu dievaluasi (params.enabled di dalam).
+        run {
+            val px = width * height
+            if (px > 0 && argbData.remaining() >= px * 4) {
+                val pos = argbData.position()
+                val arr = ShortArray(px * 4)
+                argbData.get(arr)
+
+                // Pass 1: color science (hook terdokumentasi agent color-science)
+                NaturalColorScience.applyToRgba16Half(arr, width, height, NaturalColorParams())
+
+                if (enableDetailEnhance) {
+                    // Pass 2: chroma/luma NR per-ISO (no-op jika ISO <= isoKnee)
+                    PerIsoDenoise.apply(arr, width, height, iso, detailEnhanceParams.denoise)
+                    // Pass 3: adaptive edge-aware sharpening
+                    AdaptiveSharpening.apply(arr, width, height, iso, detailEnhanceParams.sharpening)
+                }
+
+                argbData.position(pos)
+                argbData.put(arr)
+                argbData.position(pos)
+            }
+        }
         currentCoroutineContext().ensureActive()
 
         // 上传 RGBA 16-bit 数据作为图片纹理
