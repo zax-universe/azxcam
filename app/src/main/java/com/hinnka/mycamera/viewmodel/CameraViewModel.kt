@@ -168,6 +168,12 @@ private data class CaptureSettingsSnapshot(
     @Volatile var savedPhotoId: String? = null,
     /** Night Boost plan for the current capture; null for regular captures. */
     @Volatile var nightBoostPlan: com.hinnka.mycamera.night.NightCapturePlan? = null,
+    /**
+     * Fase 2b: gyro correction frozen at shutter time so the still photo /
+     * live photo is warped exactly like the stabilized viewfinder. Null when
+     * the app-level EIS is not running.
+     */
+    @Volatile var gyroWarpPose: com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose? = null,
 ) {
     val rawTuningSettings = preferences.rawTuningConfiguration.settingsForLens(cameraId)
     val rawTuningImaging by lazy { preferences.rawTuningConfiguration.imagingForLens(cameraId) }
@@ -2888,7 +2894,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 ?: HncsFilmCurveMode.Standard,
             rawExposureCompensation = userPrefs?.rawExposureCompensation ?: 0f,
             rawAutoExposure = effectiveRawAutoExposure,
-            customProperties = rawProcessingMetadataProperties(userPrefs),
+            customProperties = rawProcessingMetadataProperties(userPrefs) +
+                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()),
             rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
             rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
             rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,
@@ -3376,6 +3383,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             deviceRotation = OrientationObserver.captureRotationDegrees.toInt(),
             blackBorderCrop = currentRawBlackBorderCrop(),
             multipleExposure = multipleExposureState.enabled && !captureState.ultraHighResolutionEnabled,
+            gyroWarpPose = contentRepository.gyroEisWarpPoseSnapshot(),
         )
     }
 
@@ -3945,6 +3953,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
         viewModelScope.launch {
             userPreferencesRepository.update { gyroVideoEisEnabled = enabled }
+        }
+    }
+
+    /** True when the device advertises vendor OIS; Fase 2b preview EIS stays off. */
+    val vendorOpticalStabilizationAvailable: Boolean
+        get() = com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
+            .isVendorOpticalStabilizationAvailable(getApplication<Application>())
+
+    /**
+     * Fase 2b: stabilized viewfinder/photo preview. Auto-inactive when vendor
+     * OIS owns stabilization; the GL layer also blocks it there.
+     */
+    fun setStabilizedPreviewEnabled(enabled: Boolean) {
+        if (vendorOpticalStabilizationAvailable && enabled) return
+        viewModelScope.launch {
+            userPreferencesRepository.update { stabilizedPreviewEnabled = enabled }
         }
     }
 
@@ -6355,7 +6379,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 ?: HncsFilmCurveMode.Standard,
             rawExposureCompensation = userPrefs?.rawExposureCompensation ?: 0f,
             rawAutoExposure = effectiveRawAutoExposure,
-            customProperties = rawProcessingMetadataProperties(userPrefs),
+            customProperties = rawProcessingMetadataProperties(userPrefs) +
+                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()),
             rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
             rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
             rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,

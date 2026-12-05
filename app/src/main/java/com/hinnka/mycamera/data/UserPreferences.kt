@@ -153,6 +153,13 @@ class UserPreferences internal constructor(
 
     /** Real-time gyro EIS (Fase 2) active while recording video. */
     var gyroVideoEisEnabled by bool("gyro_video_eis_enabled", false)
+
+    /**
+     * Fase 2b: stabilized preview for the viewfinder / photo & live photo
+     * path. Default OFF (extra frame latency + battery on low-end SoCs);
+     * auto-inactive on devices with vendor OIS or vendor preview stabilization.
+     */
+    var stabilizedPreviewEnabled by bool("stabilized_preview_enabled", false)
     var rawCaptureFormat by enum("raw_capture_format", RawCaptureFormat.AUTO)
     var rawPreviewStream by enum("raw_preview_stream", RawPreviewStream.deviceDefault)
     var videoCodec by enum("video_codec", com.hinnka.mycamera.video.VideoCodec.H264)

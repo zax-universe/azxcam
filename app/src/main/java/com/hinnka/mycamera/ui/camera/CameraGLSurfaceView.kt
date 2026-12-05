@@ -516,7 +516,15 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         queueEvent {
             val existing = renderer.gyroEisWarpPass
             if (enabled) {
-                val pass = existing ?: GyroEisWarpPass.create(context)
+                // Fase 2b: share the single StabilizationEngine held by the
+                // ContentRepository so shutter-time pose snapshots read the
+                // same gyro state the preview warp applies.
+                val sharedEngine = try {
+                    com.hinnka.mycamera.data.ContentRepository.getInstance(context).gyroEisEngine
+                } catch (e: Exception) {
+                    null
+                }
+                val pass = existing ?: GyroEisWarpPass.create(context, sharedEngine)
                 renderer.gyroEisWarpPass = pass
                 pass?.start()
             } else {

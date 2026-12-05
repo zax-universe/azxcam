@@ -19,6 +19,7 @@ import java.nio.FloatBuffer
  */
 class GyroEisWarpPass(
     private val engine: StabilizationEngine,
+    private val ownsEngine: Boolean = true,
 ) {
     companion object {
         private const val TAG = "GyroEisWarpPass"
@@ -63,6 +64,21 @@ void main() {
 """
         private const val FLOATS_PER_VERTEX = 3 // x, y, strip index
         private const val COORDS_PER_VERTEX = 2
+
+        /**
+         * Creates a pass bound to [sharedEngine] (when supplied) or to a fresh
+         * engine, when the device has a gyroscope; returns null when real-time
+         * EIS cannot run so callers can fall back.
+         */
+        fun create(context: Context, sharedEngine: StabilizationEngine? = null): GyroEisWarpPass? {
+            val engine = sharedEngine ?: StabilizationEngine.create(context)
+            if (!engine.hasGyroSensor) {
+                if (sharedEngine == null) engine.release()
+                PLog.i("GyroEisWarpPass", "No gyroscope; real-time EIS disabled")
+                return null
+            }
+            return GyroEisWarpPass(engine, ownsEngine = sharedEngine == null)
+        }
     }
 
     private var programId = 0
@@ -90,24 +106,10 @@ void main() {
     }
 
     fun release() {
-        engine.release()
-        releaseGl()
-    }
-
-    companion object {
-        /**
-         * Creates a pass (with its engine) when the device has a gyroscope;
-         * returns null when real-time EIS cannot run so callers can fall back.
-         */
-        fun create(context: Context): GyroEisWarpPass? {
-            val engine = StabilizationEngine.create(context)
-            if (!engine.hasGyroSensor) {
-                engine.release()
-                PLog.i("GyroEisWarpPass", "No gyroscope; real-time EIS disabled")
-                return null
-            }
-            return GyroEisWarpPass(engine)
+        if (ownsEngine) {
+            engine.release()
         }
+        releaseGl()
     }
 
     /** Must be called on the GL thread after a context loss/recreation. */
@@ -184,12 +186,13 @@ void main() {
         width: Int,
         height: Int,
         frameTimestampNs: Long,
+        targetFramebuffer: Int = 0,
     ): Boolean {
         if (!engine.isRunning || !ensureProgram()) return false
         val strips = engine.computeStripTransforms(frameTimestampNs, STRIP_COUNT) ?: return false
         System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFramebuffer)
         GLES30.glViewport(0, 0, width, height)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)

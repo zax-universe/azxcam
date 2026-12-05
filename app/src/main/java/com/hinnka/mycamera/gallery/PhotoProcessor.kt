@@ -23,6 +23,7 @@ import com.hinnka.mycamera.hdr.RawGainmapMath
 import com.hinnka.mycamera.hdr.RawHdrSidecarPixels
 import com.hinnka.mycamera.hdr.RawHdrSidecarTexture
 import com.hinnka.mycamera.hdr.SourceKind
+import com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose
 import com.hinnka.mycamera.lut.ColorCorrectionPipelineResolver
 import com.hinnka.mycamera.lut.LutImageProcessor
 import com.hinnka.mycamera.lut.LutManager
@@ -492,6 +493,7 @@ class PhotoProcessor(
             colorCorrection.creativeLayer,
             luminanceGainDownsample = RawGainmapMath.DOWNSAMPLE,
             forDetailTiles = forDetailTiles,
+            gyroWarpPose = gyroWarpPose(metadata),
         )
         val luminanceGain = rendered.luminanceGainMap
         if (luminanceGain == null || rendered.bitmap.colorSpace?.isSrgb != true) {
@@ -583,6 +585,7 @@ class PhotoProcessor(
             colorCorrection.creativeLayer,
             luminanceGainDownsample = RawGainmapMath.DOWNSAMPLE,
             forDetailTiles = forDetailTiles,
+            gyroWarpPose = gyroWarpPose(metadata),
         )
         sdrBitmap = lutStackResult.bitmap
         var lutLuminanceGainBitmap = lutStackResult.luminanceGainMap
@@ -1105,7 +1108,8 @@ class PhotoProcessor(
             lutImageProcessor.applyLutStack(
                 b,
                 colorCorrection.baselineLayer,
-                colorCorrection.creativeLayer
+                colorCorrection.creativeLayer,
+                gyroWarpPose = gyroWarpPose(metadata)
             )
             if (detailEnhanceEnabledProvider()) {
                 b = applyDetailEnhance(b, metadata.iso ?: 0)
@@ -1174,6 +1178,7 @@ class PhotoProcessor(
                     colorCorrection.creativeLayer,
                     luminanceGainDownsample = lutLuminanceGainDownsample,
                     forDetailTiles = forDetailTiles,
+                    gyroWarpPose = gyroWarpPose(metadata),
                 )
                 replaceBitmap(lutStackResult.bitmap)
                 onLutLuminanceGainMap(lutStackResult.luminanceGainMap)
@@ -1183,6 +1188,7 @@ class PhotoProcessor(
                     colorCorrection.baselineLayer,
                     colorCorrection.creativeLayer,
                     forDetailTiles = forDetailTiles,
+                    gyroWarpPose = gyroWarpPose(metadata),
                 ))
             }
 
@@ -1201,6 +1207,13 @@ class PhotoProcessor(
             throw error
         }
     }
+
+    /**
+     * Fase 2b: gyro correction frozen at shutter time, persisted in metadata,
+     * so the still photo is warped exactly like the stabilized viewfinder.
+     */
+    private fun gyroWarpPose(metadata: MediaMetadata): GyroWarpPose? =
+        GyroWarpPose.fromCustomProperties(metadata.customProperties)
 
     internal suspend fun detailTileTextureLimit(): Int = lutImageProcessor.detailTileTextureLimit()
 

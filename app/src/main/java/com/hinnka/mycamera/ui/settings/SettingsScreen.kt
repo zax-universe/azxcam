@@ -1171,6 +1171,23 @@ fun SettingsScreen(
                             enabled = viewModel.realtimeStabilizationCoordinator
                                 .isCurrentCameraSupported,
                         )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+
+                        // Fase 2b: gyro EIS viewfinder stabilizer. Auto-inactive
+                        // on devices whose vendor OIS already stabilizes frames.
+                        SwitchSettingItem(
+                            title = stringResource(R.string.settings_stabilized_preview_title),
+                            description = stringResource(
+                                R.string.settings_stabilized_preview_description
+                            ),
+                            checked = userPreferences.stabilizedPreviewEnabled,
+                            onCheckedChange = viewModel::setStabilizedPreviewEnabled,
+                            enabled = !viewModel.vendorOpticalStabilizationAvailable,
+                        )
                     }
                 }
 

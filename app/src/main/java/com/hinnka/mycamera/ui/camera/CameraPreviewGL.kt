@@ -38,6 +38,8 @@ import com.hinnka.mycamera.ui.components.FocusIndicator
 import com.hinnka.mycamera.utils.OrientationObserver
 import com.hinnka.mycamera.video.CaptureMode
 import com.hinnka.mycamera.video.VideoLogProfile
+import com.hinnka.mycamera.video.VideoStabilizationMode
+import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 
 /**
  * 相机预览组件 - OpenGL ES 版本（Camera2 适配）
@@ -114,10 +116,33 @@ fun CameraPreviewGL(
         ContentRepository.getInstance(appContext)
             .userPreferencesRepository.flow { it.videoStabilizationMode }
     }.collectAsState(initial = VideoStabilizationMode.OIS)
-    val gyroEisEnabled = gyroEisPreference &&
-        captureMode == CaptureMode.VIDEO &&
-        gyroEisVideoMode != VideoStabilizationMode.EIS &&
-        gyroEisVideoMode != VideoStabilizationMode.ENHANCED
+    // Fase 2b: stabilized preview for the viewfinder / photo & live photo path.
+    val stabilizedPreviewPreference by remember(appContext) {
+        ContentRepository.getInstance(appContext)
+            .userPreferencesRepository.flow { it.stabilizedPreviewEnabled }
+    }.collectAsState(initial = false)
+    val hasGyroSensor by remember(appContext) {
+        mutableStateOf(
+            (appContext.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager)
+                ?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) != null
+        )
+    }
+    // Vendor stabilization always wins: when the device exposes OIS hardware
+    // the app-level gyro EIS must stay off to avoid double stabilization.
+    val vendorOisAvailable by remember(appContext) {
+        mutableStateOf(StabilizationEngine.isVendorOpticalStabilizationAvailable(appContext))
+    }
+    val gyroEisEnabled = hasGyroSensor &&
+        !vendorOisAvailable && (
+        (captureMode == CaptureMode.VIDEO &&
+            gyroEisPreference &&
+            gyroEisVideoMode != VideoStabilizationMode.EIS &&
+            gyroEisVideoMode != VideoStabilizationMode.ENHANCED) ||
+            (captureMode != CaptureMode.VIDEO &&
+                stabilizedPreviewPreference &&
+                // Vendor photo preview stabilization (MGC path) owns the frame.
+                !photoPreviewStabilizationEnabled)
+        )
 
     // AWB/CCM changes update only the engine pass, not the entire Compose/LUT layer.
     LaunchedEffect(glSurfaceViewRef, enginePreviewSettings, resumeGeneration) {

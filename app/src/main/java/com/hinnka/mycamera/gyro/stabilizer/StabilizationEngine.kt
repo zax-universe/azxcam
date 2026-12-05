@@ -40,6 +40,9 @@ class StabilizationEngine private constructor(
     companion object {
         private const val TAG = "StabilizationEngine"
 
+        /** Max gyro samples retained (4096 ≈ 10–20 s at 200–400 Hz). */
+        private const val MAX_SAMPLES = 4096
+
         /** Extra zoom reserved so the warp never samples outside the frame. */
         const val CROP_SCALE = 1.1f
 
@@ -86,6 +89,38 @@ class StabilizationEngine private constructor(
                 false
             }
         }
+
+        /** CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON (value 1). */
+        private const val OPTICAL_STABILIZATION_ON = 1
+
+        /**
+         * True when any camera of the given facing advertises optical image
+         * stabilization (Fase 2b). When OIS hardware is present the app-level
+         * gyro EIS preview must stay off so the vendor OIS owns stabilization.
+         */
+        fun isVendorOpticalStabilizationAvailable(
+            context: Context,
+            lensFacing: Int = android.hardware.camera2.CameraMetadata.LENS_FACING_BACK,
+        ): Boolean = vendorOisAvailabilityCache.getOrPut(lensFacing) {
+            val manager =
+                context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                ?: return@getOrPut false
+            try {
+                manager.cameraIdList.any { id ->
+                    val characteristics = manager.getCameraCharacteristics(id)
+                    characteristics.get(CameraCharacteristics.LENS_FACING) == lensFacing &&
+                        (characteristics.get(
+                            CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION
+                        ) ?: intArrayOf()).contains(OPTICAL_STABILIZATION_ON)
+                }
+            } catch (e: Exception) {
+                PLog.w(TAG, "Failed to query optical stabilization availability", e)
+                false
+            }
+        }
+
+        /** Static per-device metadata; queries the camera service only once per lens facing. */
+        private val vendorOisAvailabilityCache = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
 
         /** CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON (value 1). */
         private const val VENDOR_VIDEO_STABILIZATION_ON = 1
@@ -241,6 +276,13 @@ class StabilizationEngine private constructor(
     }
 
     /**
+     * Static correction at "now" (Fase 2b): used at shutter time to freeze the
+     * pose the viewfinder currently shows so the still photo can be warped
+     * with the identical transform.
+     */
+    fun currentCorrection(): FrameTransform? = computeFrameTransform(0L)
+
+    /**
      * Computes the correction for the frame whose (mid-exposure) timestamp is
      * [frameTimestampNs]. Returns null when the engine has not collected any
      * gyro data yet.
@@ -343,9 +385,5 @@ class StabilizationEngine private constructor(
     fun release() {
         stop()
         sensorThread.quitSafely()
-    }
-
-    private companion object {
-        const val MAX_SAMPLES = 4096 // ~10-20 s at 200-400 Hz
     }
 }

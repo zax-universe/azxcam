@@ -147,6 +147,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private var stackTextureId: Int = 0
     private var stackFboWidth: Int = 0
     private var stackFboHeight: Int = 0
+    // Gyro EIS preview warp (Fase 2/2b): output FBO so the warped frame is the
+    // single source for screen display, FinalDisplay capture and Live Photo.
+    private var gyroWarpFboId: Int = 0
+    private var gyroWarpTextureId: Int = 0
+    private var gyroWarpFboWidth: Int = 0
+    private var gyroWarpFboHeight: Int = 0
 
     // Copy Shader (FBO -> Screen)
     private var copyProgramId: Int = 0
@@ -706,6 +712,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         stackTextureId = 0
         stackFboWidth = 0
         stackFboHeight = 0
+        gyroWarpFboId = 0
+        gyroWarpTextureId = 0
+        gyroWarpFboWidth = 0
+        gyroWarpFboHeight = 0
         livePhotoSlots.clear()
         retiredLivePhotoSlots.clear()
         livePhotoSlotWidth = 0
@@ -796,6 +806,16 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             GLES30.glDeleteTextures(1, intArrayOf(stackTextureId), 0)
             stackTextureId = 0
         }
+        if (gyroWarpFboId != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(gyroWarpFboId), 0)
+            gyroWarpFboId = 0
+        }
+        if (gyroWarpTextureId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(gyroWarpTextureId), 0)
+            gyroWarpTextureId = 0
+        }
+        gyroWarpFboWidth = 0
+        gyroWarpFboHeight = 0
         fboWidth = 0
         fboHeight = 0
         stackFboWidth = 0
@@ -856,6 +876,72 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         stackFboWidth = width
         stackFboHeight = height
+    }
+
+    /**
+     * Renders the gyro EIS warp of [sourceTextureId] into the dedicated warp
+     * FBO and returns its texture (0 on failure so callers keep the source).
+     * Must be called on the GL thread.
+     */
+    private fun renderGyroEisWarp(
+        warpPass: GyroEisWarpPass,
+        sourceTextureId: Int,
+        width: Int,
+        height: Int,
+        frameTimestampNs: Long,
+    ): Int {
+        if (gyroWarpFboId == 0 || gyroWarpFboWidth != width || gyroWarpFboHeight != height) {
+            // Allocate/reallocate the warp target (same pattern as initFbo).
+            if (gyroWarpFboId != 0) {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(gyroWarpFboId), 0)
+                gyroWarpFboId = 0
+            }
+            if (gyroWarpTextureId != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(gyroWarpTextureId), 0)
+                gyroWarpTextureId = 0
+            }
+            val ids = IntArray(1)
+            GLES30.glGenFramebuffers(1, ids, 0)
+            gyroWarpFboId = ids[0]
+            GLES30.glGenTextures(1, ids, 0)
+            gyroWarpTextureId = ids[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gyroWarpTextureId)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, width, height,
+                0, GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, null
+            )
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, gyroWarpFboId)
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, gyroWarpTextureId, 0
+            )
+            val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+            if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                PLog.e(TAG, "Gyro warp FBO init failed: $status")
+                gyroWarpFboId = 0
+                gyroWarpTextureId = 0
+            }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            if (gyroWarpFboId == 0) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                return 0
+            }
+            gyroWarpFboWidth = width
+            gyroWarpFboHeight = height
+        }
+        val warped = warpPass.draw(
+            sourceTextureId = sourceTextureId,
+            width = width,
+            height = height,
+            frameTimestampNs = frameTimestampNs,
+            targetFramebuffer = gyroWarpFboId,
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        return if (warped) gyroWarpTextureId else 0
     }
 
     private fun isMainFboReady(width: Int, height: Int): Boolean {
@@ -1507,8 +1593,25 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 }
             }
 
-            val outputTexId = currentTexId
+            // Gyro EIS (Fase 2/2b): apply the stabilization warp once, before
+            // the shared output. Screen display, FinalDisplay capture (photo
+            // preview/thumbnails/snapshot) and the Live Photo recorder all
+            // consume this same warped texture, so preview == captured result.
+            val warpPass = gyroEisWarpPass
+            if (warpPass?.isEnabled == true) {
+                val warpedTexture = renderGyroEisWarp(
+                    warpPass = warpPass,
+                    sourceTextureId = currentTexId,
+                    width = currentWidth,
+                    height = currentHeight,
+                    frameTimestampNs = currentFrameTimestampNs,
+                )
+                if (warpedTexture != 0) {
+                    currentTexId = warpedTexture
+                }
+            }
 
+            val outputTexId = currentTexId
             // Live Photo 录制：严格按新相机帧提交，并通过独立纹理槽位 + EGLSync 隔离跨线程读写
             drainRetiredLivePhotoSlots()
             if (liveRecorder !== lastLivePhotoRecorderRef) {
@@ -1588,17 +1691,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             if (postProcessEffectEnabled && !postProcessMaterialized) {
                 drawPostProcessEffects(0, viewportWidth, viewportHeight, currentTexId)
             } else {
-                val warpPass = gyroEisWarpPass
-                val warped = warpPass?.isEnabled == true &&
-                    warpPass.draw(
-                        sourceTextureId = currentTexId,
-                        width = viewportWidth,
-                        height = viewportHeight,
-                        frameTimestampNs = currentFrameTimestampNs,
-                    )
-                if (!warped) {
-                    drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
-                }
+                drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
             }
             val finalDisplayTextureId = currentTexId
             val finalDisplayWidth = viewportWidth
@@ -3944,6 +4037,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         if (stackTextureId != 0) {
             GLES30.glDeleteTextures(1, intArrayOf(stackTextureId), 0)
             stackTextureId = 0
+        }
+        if (gyroWarpFboId != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(gyroWarpFboId), 0)
+            gyroWarpFboId = 0
+        }
+        if (gyroWarpTextureId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(gyroWarpTextureId), 0)
+            gyroWarpTextureId = 0
         }
         retireLivePhotoSlots(forceEnqueueAll = true)
         drainRetiredLivePhotoSlots(forceDeleteInUse = true)

@@ -31,7 +31,7 @@ import com.hinnka.mycamera.video.VideoStabilizationMode
  * can live in a dedicated composable without coupling to the camera screen.
  */
 @Composable
-fun GyroEisIndicator(modifier: Modifier = Modifier) {
+fun GyroEisIndicator(modifier: Modifier = Modifier, captureMode: CaptureMode = CaptureMode.VIDEO) {
     val context = LocalContext.current
     val repository = remember {
         try {
@@ -45,6 +45,9 @@ fun GyroEisIndicator(modifier: Modifier = Modifier) {
     val prefEnabled by remember(repository) {
         repository.flow { it.gyroVideoEisEnabled }
     }.collectAsState(initial = false)
+    val stabilizedPreviewEnabled by remember(repository) {
+        repository.flow { it.stabilizedPreviewEnabled }
+    }.collectAsState(initial = false)
     val stabilizationMode by remember(repository) {
         repository.flow { it.videoStabilizationMode }
     }.collectAsState(initial = VideoStabilizationMode.OIS)
@@ -53,10 +56,18 @@ fun GyroEisIndicator(modifier: Modifier = Modifier) {
         (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
             ?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
     }
-    val active = prefEnabled &&
-        hasGyro &&
+    val vendorOis = remember {
+        StabilizationEngine.isVendorOpticalStabilizationAvailable(context)
+    }
+    val videoEisActive = prefEnabled &&
+        captureMode == CaptureMode.VIDEO &&
         stabilizationMode != VideoStabilizationMode.EIS &&
         stabilizationMode != VideoStabilizationMode.ENHANCED
+    // Fase 2b: photo/live-photo stabilized preview chip.
+    val previewEisActive = stabilizedPreviewEnabled &&
+        captureMode != CaptureMode.VIDEO &&
+        !vendorOis
+    val active = hasGyro && !vendorOis && (videoEisActive || previewEisActive)
 
     if (!active) return
     Text(

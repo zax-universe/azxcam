@@ -87,17 +87,18 @@ fun CameraTopBar(
         return
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 32.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        PhysicalButton(
-            modifier = Modifier.size(36.dp),
-            onClick = onFlashToggle
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 32.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            PhysicalButton(
+                modifier = Modifier.size(36.dp),
+                onClick = onFlashToggle
+            ) {
             Icon(
                 imageVector = when (flashMode) {
                     0 -> AppIcons.FlashOff
@@ -175,6 +176,15 @@ fun CameraTopBar(
                 tint = Color.White
             )
         }
+        }
+        // Fase 2b: stabilized preview chip; the composable self-hides when
+        // inactive (vendor OIS present, gyro missing, or preference off).
+        GyroEisIndicator(
+            captureMode = captureMode,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 6.dp, start = 12.dp)
+        )
     }
 }
 

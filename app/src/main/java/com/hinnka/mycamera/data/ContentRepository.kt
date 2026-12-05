@@ -57,6 +57,32 @@ class ContentRepository private constructor(context: Context) {
 
     val imageProcessor = startupInit("LutImageProcessor()") { LutImageProcessor(appContext) }
 
+    /**
+     * Shared gyro stabilization engine (Fase 2/2b). The preview warp pass and
+     * the still-photo pose snapshot both use this single instance so the pose
+     * frozen at shutter time is exactly what the viewfinder was applying.
+     */
+    val gyroEisEngine by lazy { com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine.create(appContext) }
+
+    /**
+     * Freezes the gyro correction currently shown by the stabilized preview
+     * (Fase 2b). Null when the app-level EIS is not running (vendor OIS owns
+     * stabilization, or the user disabled the feature).
+     */
+    fun gyroEisWarpPoseSnapshot(): com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose? {
+        val engine = gyroEisEngine
+        if (!engine.isRunning) return null
+        return engine.currentCorrection()?.let {
+            com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose(
+                dx = it.dx,
+                dy = it.dy,
+                rotation = it.rotation,
+                scale = it.scale,
+            )
+        }
+    }
+
+
     // 使用 StateFlow 存储可用内容列表，支持响应式更新
     private val _availableLuts = MutableStateFlow<List<LutInfo>>(emptyList())
     val availableLuts: StateFlow<List<LutInfo>> = _availableLuts.asStateFlow()
