@@ -81,8 +81,13 @@ class StabilizationEngine private constructor(
         /** Max gyro samples retained (4096 ≈ 10–20 s at 200–400 Hz). */
         private const val MAX_SAMPLES = 4096
 
-        /** Extra zoom reserved so the warp never samples outside the frame. */
-        const val CROP_SCALE = 1.1f
+        /** Extra zoom reserved so the warp never samples outside the frame.
+         *  SmoothCam study: the correction limit is derived from the crop margin
+         *  (lim = (atan(halfFov) - atan(halfFov*crop)) * 0.8). With the old 1.10
+         *  crop the margin (~9%) was smaller than typical handheld shake after
+         *  gain, so corrections clamped at the edge and the video still shook.
+         *  1.30 keeps the GPU warp inside the frame at full gain. */
+        const val CROP_SCALE = 1.3f
 
         /** Default sensor readout time used for rolling-shutter interpolation. */
         const val DEFAULT_READOUT_TIME_NS: Long = 10_000_000L // 10 ms
@@ -126,18 +131,35 @@ class StabilizationEngine private constructor(
         private const val HORIZON_ROLL_BLEND = 0.5f
 
         /**
-         * Only 85% of the computed correction is applied (field feedback: full
-         * correction + phase lag makes the video swing like a pendulum — the
-         * remaining 15% intentionally stays as original camera motion so the
-         * result reads natural instead of "fighting").
+         * Full correction (SmoothCam SoftEis applies 100% of the measured
+         * delta; its "smoothness" comes from the adaptive low-pass reference
+         * and crop-derived limits, not from attenuating the correction). The
+         * previous 0.85 gain left 15% of the handshake in every frame — the
+         * main "seperti tidak ada stabilizer" complaint.
          */
-        private const val CORRECTION_GAIN = 0.85f
+        private const val CORRECTION_GAIN = 1.0f
 
         /**
-         * Soft deadband (~0.2 degrees): gyro noise at rest must not trigger any
-         * correction, otherwise the lagging filter turns it into a slow swing.
+         * Soft deadband (0.05 degrees): SmoothCam has no deadband at all and
+         * relies on the low-pass reference to reject noise; 0.2° was eating
+         * real low-amplitude handheld corrections. 0.05° still suppresses
+         * resting gyro noise without cutting real shake.
          */
-        private const val DEADBAND_RAD = 0.0035f
+        private const val DEADBAND_RAD = 0.00087f
+
+        /**
+         * Dual-mode (vendor EIS + gyro): when the OEM/vendor EIS key is
+         * actually accepted by the HAL, the vendor pipeline owns translation
+         * stabilization — the GPU gyro warp must NOT correct dx/dy again
+         * (double stabilization = over-smoothed, laggy "jelly"). Only the
+         * rotation/horizon channel stays, at reduced gain, with a minimal
+         * crop margin for the rotation.
+         */
+        private const val VENDOR_MODE_ROTATION_GAIN = 0.5f
+        private const val VENDOR_MODE_CROP = 1.05f
+
+        /** Magnitude logging window (verification, logcat tag "GyroEis"). */
+        private const val MAGNITUDE_LOG_INTERVAL_NS = 1_000_000_000L
 
         fun create(context: Context): StabilizationEngine {
             val sensorManager =
@@ -328,12 +350,50 @@ class StabilizationEngine private constructor(
     var cropScale: Float = CROP_SCALE
         private set
 
+    // ---- correction-magnitude telemetry (logcat tag "GyroEis", 1 s window) ----
+    private var magWindowStartNs = 0L
+    private var magWindowFrames = 0
+    private var magSumShift = 0f
+    private var magSumRotDeg = 0f
+    private var magClampedFrames = 0
+
     /** Applies a user-facing stabilization tier (see [GyroEisLevel]). */
     fun setLevel(level: GyroEisLevel) {
         strength = level.strength.coerceIn(0f, 1f)
-        cropScale = level.cropScale.coerceIn(1.02f, 1.25f)
+        cropScale = level.cropScale.coerceIn(1.02f, 1.6f)
         tauBase = level.tauBase.coerceIn(0.06f, 2f)
     }
+
+    /**
+     * Dual-mode integration (SmoothCam-style): call with true once the
+     * OEM/vendor EIS key (e.g. com.mediatek.eisfeature.*) is applied AND
+     * echoed back in CaptureResults — i.e. the HAL actually honors it.
+     * While active the GPU gyro warp suppresses the translation channels
+     * (dx/dy = 0: the vendor owns translation) and keeps only a reduced
+     * rotation/horizon correction with a minimal 1.05x crop.
+     */
+    @Volatile
+    var vendorEisActive: Boolean = false
+        private set
+
+    fun setVendorEisActive(active: Boolean) {
+        if (vendorEisActive != active) {
+            vendorEisActive = active
+            PLog.i(
+                "GyroEis",
+                "dual-mode: vendor EIS " + if (active) "accepted -> gyro warp ROTATION-ONLY " +
+                    "(dx/dy suppressed, rotation gain $VENDOR_MODE_ROTATION_GAIN, crop $VENDOR_MODE_CROP)"
+                else "inactive -> full GPU warp",
+            )
+        }
+    }
+
+    /**
+     * Crop scale currently used by the warp: the tier crop normally, or the
+     * minimal vendor-mode crop when the OEM EIS owns translation.
+     */
+    val effectiveCropScale: Float
+        get() = if (vendorEisActive) VENDOR_MODE_CROP else cropScale
 
     /**
      * Enables/disables Horizon Lock (SmoothCam technique #3). When anything but
@@ -493,7 +553,13 @@ class StabilizationEngine private constructor(
      * shrinks tau exponentially so the camera follows without lag.
      */
     private fun adaptiveTau(): Float {
-        return (tauBase * exp(-speedEma * ADAPTIVE_TAU_SPEED_GAIN))
+        // SmoothCam: in 360° horizon mode the reference locks harder
+        // (tau >= 0.5 s) and reacts slower to speed (0.65) so the leveling
+        // channel never fights an intentional fast pan.
+        val horizon360 = horizonLockMode == HorizonLockMode.DEGREE_360
+        val base = if (horizon360) maxOf(tauBase, 0.5f) else tauBase
+        val speedGain = if (horizon360) 0.65f else ADAPTIVE_TAU_SPEED_GAIN
+        return (base * exp(-speedEma * speedGain))
             .coerceAtLeast(ADAPTIVE_TAU_MIN_S)
     }
 
@@ -726,6 +792,33 @@ class StabilizationEngine private constructor(
      * [frameTimestampNs]. Returns null when the engine has not collected any
      * orientation data yet.
      */
+    private fun recordMagnitude(frameTimestampNs: Long, dx: Float, dy: Float, rot: Float, clamped: Boolean) {
+        val now = System.nanoTime()
+        if (magWindowStartNs == 0L) magWindowStartNs = now
+        magWindowFrames++
+        magSumShift += hypot(dx, dy)
+        magSumRotDeg += Math.toDegrees(kotlin.math.abs(rot).toDouble()).toFloat()
+        if (clamped) magClampedFrames++
+        val elapsed = now - magWindowStartNs
+        if (elapsed >= MAGNITUDE_LOG_INTERVAL_NS) {
+            val n = magWindowFrames.coerceAtLeast(1)
+            PLog.i(
+                "GyroEis",
+                "correction magnitude: frames=$n avgShift=" +
+                    "%.2f%%".format(magSumShift / n * 100f) +
+                    " avgRot=" + "%.2f°".format(magSumRotDeg / n) +
+                    " clamped=$magClampedFrames crop=" + "%.2fx".format(effectiveCropScale) +
+                    " vendorEis=$vendorEisActive strength=" + "%.2f".format(strength) +
+                    " ts=$frameTimestampNs",
+            )
+            magWindowStartNs = now
+            magWindowFrames = 0
+            magSumShift = 0f
+            magSumRotDeg = 0f
+            magClampedFrames = 0
+        }
+    }
+
     fun computeFrameTransform(frameTimestampNs: Long): FrameTransform? {
         if (!running) return null
         val t = synchronized(lock) {
@@ -740,16 +833,25 @@ class StabilizationEngine private constructor(
         val rotation = rotationCorrection(corr) * strength
         dx *= strength
         dy *= strength
+        // Dual-mode: vendor EIS owns translation — keep rotation/horizon only.
+        if (vendorEisActive) {
+            dx = 0f
+            dy = 0f
+        }
         // Clamp to the crop margin so the warp never reveals black borders.
-        val margin = 1f / cropScale - 1f
+        val effectiveCrop = effectiveCropScale
+        val margin = 1f / effectiveCrop - 1f
+        val clamped = vendorEisActive.not() &&
+            (kotlin.math.abs(dx) > margin || kotlin.math.abs(dy) > margin)
         dx = dx.coerceIn(-margin, margin)
         dy = dy.coerceIn(-margin, margin)
+        recordMagnitude(frameTimestampNs, dx, dy, rotation, clamped)
         return FrameTransform(
             frameTimestampNs = frameTimestampNs,
             dx = dx,
             dy = dy,
-            rotation = rotation,
-            scale = cropScale,
+            rotation = rotation * (if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f),
+            scale = effectiveCrop,
         )
     }
 
@@ -771,7 +873,10 @@ class StabilizationEngine private constructor(
         }
         val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
         val out = FloatArray(stripCount * 3)
-        val margin = 1f / cropScale - 1f
+        val effectiveCrop = effectiveCropScale
+        val margin = 1f / effectiveCrop - 1f
+        val vendorRotGain = if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f
+        var anyClamped = false
         for (i in 0 until stripCount) {
             val rowFraction = (i + 0.5f) / stripCount
             // Row 0 is read first: it happens closest to the frame timestamp,
@@ -779,12 +884,22 @@ class StabilizationEngine private constructor(
             val rowNs = queryNs + ((rowFraction - 0.5f) * readoutTimeNs).toLong()
             val corr = correctionAt(rowNs)
             var (dx, dy) = orientationToShift(corr)
-            dx = (dx * strength).coerceIn(-margin, margin)
-            dy = (dy * strength).coerceIn(-margin, margin)
+            dx *= strength
+            dy *= strength
+            if (vendorEisActive) {
+                // Dual-mode: vendor EIS owns translation; rotation only.
+                dx = 0f
+                dy = 0f
+            } else if (kotlin.math.abs(dx) > margin || kotlin.math.abs(dy) > margin) {
+                anyClamped = true
+            }
+            dx = dx.coerceIn(-margin, margin)
+            dy = dy.coerceIn(-margin, margin)
             out[i * 3] = dx
             out[i * 3 + 1] = dy
-            out[i * 3 + 2] = rotationCorrection(corr) * strength
+            out[i * 3 + 2] = rotationCorrection(corr) * strength * vendorRotGain
         }
+        recordMagnitude(frameTimestampNs, out[0], out[1], out[2], anyClamped)
         return out
     }
 
@@ -824,6 +939,11 @@ class StabilizationEngine private constructor(
             horizonGate = 0f
             lastSampleNs = 0L
             lastAccelNs = 0L
+            magWindowStartNs = 0L
+            magWindowFrames = 0
+            magSumShift = 0f
+            magSumRotDeg = 0f
+            magClampedFrames = 0
         }
         val registered = try {
             sensorManager.registerListener(listener, primary, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) ||

@@ -146,6 +146,9 @@ class VideoRecorder(
     private var requestedEnhancedStabilization = false
     /** Null when gyro EIS must not touch the recorded file (off/gated). */
     private var requestedGyroEisLevel: GyroEisLevel? = null
+
+    /** True when vendor EIS keys are applied and the gyro warp must stay rotation-only. */
+    private var requestedVendorEisDualMode: Boolean = false
     private var requestedHorizonLockMode = HorizonLockMode.OFF
     private var requestedEnhancedStabilizationStrength = DEFAULT_VIDEO_STABILIZATION_STRENGTH
     private var requestedEnhancedStabilizationLookahead = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
@@ -407,10 +410,26 @@ class VideoRecorder(
      */
     private fun resolveGyroEisLevel(): GyroEisLevel? {
         requestedHorizonLockMode = HorizonLockMode.OFF
+        requestedVendorEisDualMode = false
         if (requestedEnhancedStabilization) return null
         return try {
             val prefs = ContentRepository.getInstance(context).userPreferencesRepository.current
             if (!prefs.gyroVideoEisEnabled) return null
+            // Dual-mode integration: when the OEM/vendor EIS toggle is on, its
+            // keys are applied by Camera2Controller and (once the HAL echoes
+            // them back, see maybeUpdateVendorEisAccepted) the vendor owns
+            // translation stabilization. The gyro engine still runs, but the
+            // shared engine's vendorEisActive flag reduces it to a
+            // rotation/horizon-only warp (no double stabilization). If the
+            // HAL never accepts the vendor key, Camera2Controller flips the
+            // flag off and the GPU warp takes over fully.
+            if (prefs.vendorEisEnabled) {
+                requestedVendorEisDualMode = true
+                PLog.i(TAG, "Gyro EIS dual-mode: vendor EIS keys applied; gyro warp runs ROTATION-ONLY")
+                val level = prefs.gyroEisLevel
+                requestedHorizonLockMode = prefs.horizonLockMode
+                return level
+            }
             if (prefs.videoStabilizationMode == VideoStabilizationMode.EIS ||
                 prefs.videoStabilizationMode == VideoStabilizationMode.ENHANCED
             ) {
@@ -454,6 +473,12 @@ class VideoRecorder(
                 val sharedEngine = ContentRepository.getInstance(context).gyroEisEngine
                 sharedEngine.setLevel(level)
                 sharedEngine.setHorizonLockMode(requestedHorizonLockMode)
+                sharedEngine.setVendorEisActive(requestedVendorEisDualMode)
+                PLog.i(
+                    TAG,
+                    "gyro EIS warp prepared: level=$level crop=${sharedEngine.effectiveCropScale} " +
+                        "vendorDual=$requestedVendorEisDualMode",
+                )
                 GyroEisWarpPass.create(context, sharedEngine)
             } catch (e: Exception) {
                 PLog.w(TAG, "Failed to prepare gyro EIS warp for recording", e)

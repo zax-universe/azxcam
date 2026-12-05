@@ -8214,8 +8214,10 @@ class Camera2Controller(private val context: Context) {
             _state.value.videoConfig.effectiveInputMode.allowsOppoSuperStabilization()
 
     /**
-     * Experimental OEM vendor EIS: only when the toggle is ON AND the app gyro
-     * EIS is OFF — exactly one stabilizer must run to avoid double-stabilization.
+     * OEM vendor EIS: applied whenever the toggle is ON. With the app gyro
+     * EIS also on, the engine's dual-mode flag (see
+     * [StabilizationEngine.setVendorEisActive]) reduces the GPU warp to
+     * rotation/horizon-only so exactly one translation stabilizer runs.
      */
     private fun isVendorEisEnabled(): Boolean {
         val prefs = try {
@@ -8223,7 +8225,7 @@ class Camera2Controller(private val context: Context) {
         } catch (e: Exception) {
             return false
         }
-        return prefs.vendorEisEnabled && !prefs.gyroVideoEisEnabled
+        return prefs.vendorEisEnabled
     }
 
     /** Generic vendor EIS key discovery (SmoothCam-style), cached per camera id. */
@@ -8291,6 +8293,14 @@ class Camera2Controller(private val context: Context) {
     private fun maybeUpdateVendorEisAccepted(value: Boolean) {
         if (_state.value.vendorEisKeyAccepted != value) {
             _state.update { it.copy(vendorEisKeyAccepted = value) }
+        }
+        // Dual-mode: drive the shared gyro engine from the HAL's actual echo —
+        // vendor accepted -> gyro warp rotation-only; not accepted -> full GPU warp.
+        try {
+            com.hinnka.mycamera.data.ContentRepository.getInstance(context)
+                .gyroEisEngine?.setVendorEisActive(value)
+        } catch (e: Exception) {
+            PLog.w(TAG, "Failed to update gyro engine vendor dual-mode", e)
         }
     }
 

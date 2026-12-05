@@ -67,11 +67,19 @@ fun GyroEisIndicator(modifier: Modifier = Modifier, captureMode: CaptureMode = C
     val previewEisActive = stabilizedPreviewEnabled &&
         captureMode != CaptureMode.VIDEO &&
         !vendorOis
+    val gyroEisLevelPref by remember(repository) {
+        repository.flow { it.gyroEisLevel }
+    }.collectAsState(initial = GyroEisLevel.DEFAULT)
     val active = hasGyro && !vendorOis && (videoEisActive || previewEisActive)
 
     if (!active) return
+    // Effective zoom indicator: EIS reserves a proportional crop so the warp
+    // never samples outside the frame (Standar 1.3x, Tinggi 1.5x). The full
+    // effective zoom (crop × user zoom, clamped to maxZoom) is computed by the
+    // camera screen once a user zoom is applied; this chip shows the EIS share.
     Text(
-        text = stringResource(R.string.eis_indicator),
+        text = stringResource(R.string.eis_indicator) +
+            " " + "%.1fx".format(gyroEisLevelPref.cropScale),
         fontSize = 10.sp,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier

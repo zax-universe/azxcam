@@ -390,7 +390,7 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
         GLES30.glUniform1i(textureLocation, 0)
         GLES30.glUniformMatrix4fv(mvpMatrixLocation, 1, false, identityMatrix, 0)
-        GLES30.glUniform1f(cropScaleLocation, engine.cropScale)
+        GLES30.glUniform1f(cropScaleLocation, engine.effectiveCropScale)
         GLES30.glUniform3fv(stripParamsLocation, activeStripCount, stripParams, 0)
 
         val aPos = GLES30.glGetAttribLocation(programId, "aPos")

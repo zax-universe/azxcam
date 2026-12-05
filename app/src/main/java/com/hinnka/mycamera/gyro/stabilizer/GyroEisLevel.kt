@@ -9,7 +9,9 @@ import kotlin.math.PI
  * Each tier configures the knobs of [StabilizationEngine]:
  *  - [strength]: how much of the measured handshake correction is applied.
  *  - [cropScale]: zoom reserved so the warp never samples outside the frame
- *    (1.10 -> 10% margin, 1.16 -> ~16% margin).
+ *    (1.30 -> 30% margin, 1.50 -> 50% margin). SmoothCam derives its
+ *    correction limit from this margin; 1.10/1.16 left corrections clamping
+ *    at the frame edge, which read as "no stabilizer".
  *  - [tauBase]: base time constant of the adaptive smoothing reference
  *    (SmoothCam-style). The engine keeps an EMA of the angular speed and
  *    derives tau = max(0.06s, tauBase * exp(-speedEma * 1.3)), so a still hand
@@ -21,17 +23,17 @@ enum class GyroEisLevel(
     val cropScale: Float,
     val tauBase: Float,
 ) {
-    /** Moderate smoothing (tauBase ~0.35 s), 10% crop margin. */
+    /** Moderate smoothing (tauBase ~0.35 s), 30% crop margin (EIS 1.3x). */
     STANDARD(
-        strength = 0.8f,
-        cropScale = 1.10f,
+        strength = 1.0f,
+        cropScale = 1.30f,
         tauBase = 0.35f,
     ),
 
-    /** Aggressive smoothing (tauBase ~0.55 s) with a larger ~16% crop margin. */
+    /** Aggressive smoothing (tauBase ~0.55 s) with a 50% crop margin (EIS 1.5x). */
     HIGH(
         strength = 1.0f,
-        cropScale = 1.16f,
+        cropScale = 1.50f,
         tauBase = 0.55f,
     );
 
