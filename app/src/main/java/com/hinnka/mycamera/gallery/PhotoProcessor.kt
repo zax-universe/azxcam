@@ -13,6 +13,7 @@ import com.hinnka.mycamera.data.UserPreferencesRepository
 import com.hinnka.mycamera.frame.FrameManager
 import com.hinnka.mycamera.frame.FrameRenderer
 import com.hinnka.mycamera.frame.FrameTemplate
+import com.hinnka.mycamera.utils.DeviceTier
 import com.hinnka.mycamera.hdr.GainmapResult
 import com.hinnka.mycamera.hdr.GainmapSourceSet
 import com.hinnka.mycamera.hdr.HdrBuffer
@@ -1156,6 +1157,24 @@ class PhotoProcessor(
 
         try {
             val colorCorrection = resolveColorCorrection(metadata)
+            // Tier ENTRY + big bitmap (>25% heap): proses LUT pada resolusi internal lebih rendah,
+            // lalu kembalikan ke resolusi output asli. Intermediates di-recycle di finally.
+            fun reducedInternal(block: (Bitmap) -> Bitmap): Bitmap {
+                if (forDetailTiles || !DeviceTier.shouldReduceProcessingResolution(input.allocationByteCount.toLong())) {
+                    return block(result)
+                }
+                val small = Bitmap.createScaledBitmap(
+                    result,
+                    (result.width * 0.5f).toInt().coerceAtLeast(1),
+                    (result.height * 0.5f).toInt().coerceAtLeast(1),
+                    true,
+                )
+                val out = try { block(small) } finally { if (small !== result) small.recycle() }
+                if (out.width == result.width && out.height == result.height) return out
+                val restored = Bitmap.createScaledBitmap(out, result.width, result.height, true)
+                if (restored !== out) out.recycle()
+                return restored
+            }
             if (useComputationalAperture) {
                 metadata.computationalAperture?.let { aperture ->
                     val unblurred = result
@@ -1172,24 +1191,28 @@ class PhotoProcessor(
             }
 
             if (onLutLuminanceGainMap != null) {
-                val lutStackResult = lutImageProcessor.applyLutStackWithLuminanceGain(
-                    result,
-                    colorCorrection.baselineLayer,
-                    colorCorrection.creativeLayer,
-                    luminanceGainDownsample = lutLuminanceGainDownsample,
-                    forDetailTiles = forDetailTiles,
-                    gyroWarpPose = gyroWarpPose(metadata),
-                )
+                val lutStackResult = reducedInternal { internal ->
+                    lutImageProcessor.applyLutStackWithLuminanceGain(
+                        internal,
+                        colorCorrection.baselineLayer,
+                        colorCorrection.creativeLayer,
+                        luminanceGainDownsample = lutLuminanceGainDownsample,
+                        forDetailTiles = forDetailTiles,
+                        gyroWarpPose = gyroWarpPose(metadata),
+                    )
+                }
                 replaceBitmap(lutStackResult.bitmap)
                 onLutLuminanceGainMap(lutStackResult.luminanceGainMap)
             } else {
-                replaceBitmap(lutImageProcessor.applyLutStack(
-                    result,
-                    colorCorrection.baselineLayer,
-                    colorCorrection.creativeLayer,
-                    forDetailTiles = forDetailTiles,
-                    gyroWarpPose = gyroWarpPose(metadata),
-                ))
+                replaceBitmap(reducedInternal { internal ->
+                    lutImageProcessor.applyLutStack(
+                        internal,
+                        colorCorrection.baselineLayer,
+                        colorCorrection.creativeLayer,
+                        forDetailTiles = forDetailTiles,
+                        gyroWarpPose = gyroWarpPose(metadata),
+                    )
+                })
             }
 
             if (detailEnhanceEnabledProvider() && !forDetailTiles) {

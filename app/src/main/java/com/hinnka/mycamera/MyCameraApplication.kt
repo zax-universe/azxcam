@@ -29,6 +29,9 @@ class MyCameraApplication : Application() {
         super.onCreate()
         StartupTrace.mark("Application.onCreate start")
         instance = this
+        StartupTrace.measure("DeviceTier.audit") {
+            DeviceTier.audit(this)
+        }
         StartupTrace.measure("BuglyHelper.init") {
             BuglyHelper.init(this)
         }

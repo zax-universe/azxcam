@@ -6,6 +6,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import com.hinnka.mycamera.utils.DeviceTier
+import com.hinnka.mycamera.utils.DeviceTier.UiEffects
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
@@ -82,10 +84,20 @@ data class LiquidGlassStyle(
 )
 
 internal val CameraPanelGlassStyle = LiquidGlassStyle(
-    blurRadius = 40.dp,
+    // BALANCED/ENTRY tiers halve or drop the 40dp blur to keep the RenderThread cheap.
+    blurRadius = when (DeviceTier.recommendedUiEffects()) {
+        UiEffects.FULL -> 40.dp
+        UiEffects.BALANCED -> 20.dp
+        UiEffects.LIGHT -> 0.dp
+    },
     refractionAmount = 0.dp,
     saturation = 1f,
-    tint = AppPanelMaterial.Tint.copy(alpha = 0.55f),
+    // ENTRY tier: opaque scrim instead of a glass blur (fallbackColor drives the look).
+    tint = if (DeviceTier.recommendedUiEffects() == UiEffects.LIGHT) {
+        AppPanelMaterial.Tint.copy(alpha = 0.85f)
+    } else {
+        AppPanelMaterial.Tint.copy(alpha = 0.55f)
+    },
     highlightAlpha = 0f,
     fallbackColor = AppPanelMaterial.Tint.copy(alpha = 0.70f),
 )

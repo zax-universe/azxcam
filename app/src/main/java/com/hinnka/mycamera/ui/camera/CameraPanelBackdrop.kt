@@ -21,6 +21,8 @@ import androidx.lifecycle.compose.currentStateAsState
 import com.hinnka.mycamera.ui.components.LiquidGlassBackdrop
 import com.hinnka.mycamera.ui.components.LiquidGlassImageFrame
 import com.hinnka.mycamera.ui.components.rememberLiquidGlassImageBackdrop
+import com.hinnka.mycamera.utils.DeviceTier
+import com.hinnka.mycamera.utils.DeviceTier.UiEffects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -47,7 +49,9 @@ internal fun rememberCameraPanelBackdrop(
     val rootView = LocalView.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val captureEnabled = enabled && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        // Tier ENTRY: skip the per-frame surface sampling entirely; panels fall back to a scrim.
+        DeviceTier.recommendedUiEffects() != UiEffects.LIGHT
     val captureMutex = remember { Mutex() }
 
     LaunchedEffect(backdrop, captureEnabled, surfaceView, rootView) {
