@@ -473,7 +473,7 @@ private fun ZoomButtonRow(
             page.forEachIndexed { i, entry ->
                 ZoomRoundButton(
                     entry = entry,
-                    zoomRatio = zoomRatio,
+                    zoomRatio = internalZoomRatio,
                     currentCameraId = currentCameraId,
                     onClick = {
                         when (entry) {
