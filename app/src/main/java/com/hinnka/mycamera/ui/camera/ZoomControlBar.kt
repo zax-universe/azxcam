@@ -111,7 +111,7 @@ enum class ZoomDisplayMode {
 }
 
 internal val ZoomPillHeight = 36.dp
-internal val ZoomDialHeight = 300.dp
+internal val ZoomDialHeight = 420.dp
 /** Dome diangkat ke atas: dasarnya berada di ATAS baris tombol zoom, sehingga tidak menimpa shutter maupun mode selector. */
 private val ZoomDialLift = ZoomPillHeight + 8.dp
 
@@ -646,7 +646,9 @@ private fun ZoomDialOverlay(
                 val h = size.height
                 val safeMin = minZoom.coerceAtLeast(0.1f)
                 val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
-                val radius = min(min(w / 2f - 12.dp.toPx(), h), (ZoomDialHeight / 2f).toPx())
+                // Dome besar & dominan: radius mengikuti ketinggian canvas (dan lebar/2),
+                // sehingga dome mengisi hampir seluruh overlay 420dp.
+                val radius = min(w / 2f - 6.dp.toPx(), h)
                 if (radius <= 0f) return@Canvas
                 val center = Offset(w / 2f, h)
 
@@ -672,10 +674,14 @@ private fun ZoomDialOverlay(
 
                 // Skala bergerak ala iOS: zoom saat ini SELALU di 270° (puncak dome).
                 // Saat nilai zoom berubah (drag), ANGKA & TICK bergeser sepanjang busur.
-                val degPerLog2 = 60f // 1 stop (2x) = 60° busur
+                val degPerLog2 = 48f // 1 stop (2x) = 48° busur (lebih longgar, label tak bertumpuk)
                 // Tick penggaris: garis kecil rapat (minor) setiap 2.5°, garis besar
                 // (major, dengan label tegak) di stop utama 1x 2x 3x 4x 5x dst.
                 val majorSteps = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 15f, 20f, 30f, 50f)
+                // Jarak angular minimum antar label & dari puncak dome (angka utama)
+                val minLabelSeparation = 18f
+                val apexClearance = 20f
+                var lastLabelAngle = Float.NaN
                 var angle = 180f
                 var guard = 0
                 while (angle <= 360f && guard < 400) {
@@ -699,24 +705,32 @@ private fun ZoomDialOverlay(
                             strokeWidth = (if (isMajor) 2f else 1f).dp.toPx()
                         )
                         if (isMajor) {
-                            val label = formatZoomRatioLabel(tickZoom)
-                            val layout = textMeasurer.measure(
-                                text = label,
-                                style = TextStyle(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    shadow = ViewfinderTextShadow
+                            val angularDistFromApex = abs(angle - 270f)
+                            val angularDistFromLast =
+                                if (lastLabelAngle.isNaN()) Float.MAX_VALUE else abs(angle - lastLabelAngle)
+                            val canDrawLabel = angularDistFromApex >= apexClearance &&
+                                angularDistFromLast >= minLabelSeparation
+                            if (canDrawLabel) {
+                                lastLabelAngle = angle
+                                val label = formatZoomRatioLabel(tickZoom)
+                                val layout = textMeasurer.measure(
+                                    text = label,
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        shadow = ViewfinderTextShadow
+                                    )
                                 )
-                            )
-                            val labelR = innerR - 7.dp.toPx()
-                            drawText(
-                                textLayoutResult = layout,
-                                topLeft = Offset(
-                                    center.x + labelR * cos(rad).toFloat() - layout.size.width / 2f,
-                                    center.y + labelR * sin(rad).toFloat() - layout.size.height / 2f
+                                val labelR = innerR - 7.dp.toPx()
+                                drawText(
+                                    textLayoutResult = layout,
+                                    topLeft = Offset(
+                                        center.x + labelR * cos(rad).toFloat() - layout.size.width / 2f,
+                                        center.y + labelR * sin(rad).toFloat() - layout.size.height / 2f
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                     angle += 2.5f
@@ -739,7 +753,7 @@ private fun ZoomDialOverlay(
             Text(
                 text = formatZoomRatioLabel(zoomRatio),
                 style = TextStyle(
-                    fontSize = 40.sp,
+                    fontSize = 46.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     shadow = ViewfinderTextShadow,
