@@ -121,7 +121,7 @@ enum class ZoomDisplayMode {
 internal val ZoomPillHeight = 36.dp
 internal val ZoomDialHeight = 520.dp
 /** Dome diangkat ke atas: dasarnya berada di ATAS baris tombol zoom, sehingga tidak menimpa shutter maupun mode selector. */
-private val ZoomDialLift = ZoomPillHeight + 8.dp
+private val ZoomDialLift = ZoomPillHeight + 8.dp + 76.dp
 
 // Tombol zoom gaya iPhone: 3 tombol bulat per halaman
 private const val ZoomButtonPageSize = 3
@@ -578,7 +578,7 @@ private fun ZoomRoundButton(
  *    ±10°..52° 之外淡出，随弧旋转（canvas.rotate）。
  *  - 指针：弧顶 accent 小三角（3.2dp × 15dp，距弧顶 3dp）。
  *  - 活动数值：16.5sp bold accent 在弧顶内侧 r-40dp + 'MM' 子标签 10sp α200 在 r-54dp。
- *  - 手势：水平拖动 zoom *= 2^(-dx/145dp)；靠近 preset（log 距离 <0.035，>0.08 重置）触觉
+ *  - 手势：水平拖动 zoom *= 2^(dx/110dp)（向右增大 zoom，刻度随手指右移）；靠近 preset（log 距离 <0.035，>0.08 重置）触觉
  *    棘轮；点击弧上方（y < arcCy - radius）收起；1800ms 无操作自动收起。
  */
 @Composable
@@ -644,7 +644,7 @@ private fun ZoomDialOverlay(
                     var closing = false
                     var inDetent = false
                     val closeThreshold = 48.dp.toPx()
-                    val pxPerDoubling = 145.dp.toPx()
+                    val pxPerDoubling = 110.dp.toPx()
                     detectDragGestures(
                         onDragStart = {
                             downY = it.y
@@ -661,8 +661,8 @@ private fun ZoomDialOverlay(
                                 dismissState()
                             } else if (!closing) {
                                 change.consume()
-                                // 对数变焦：zoom *= 2^(-dx/145dp)（145dp 每倍增）
-                                val newZoom = (zoomState * 2f.pow(-dragAmount.x / pxPerDoubling))
+                                // 对数变焦：zoom *= 2^(dx/145dp→110dp)（geser kanan = zoom naik）
+                                val newZoom = (zoomState * 2f.pow(dragAmount.x / pxPerDoubling))
                                     .coerceIn(minZoom.coerceAtLeast(0.1f), maxZoom)
                                 // 触觉棘轮：靠近 preset（log 距离 <0.035）时一次触觉，>0.08 重置
                                 val logDist = presets.minOfOrNull { p ->
