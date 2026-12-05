@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -123,6 +124,8 @@ private const val ZoomButtonPageSize = 3
 private val ZoomButtonSize = 44.dp
 private val ZoomButtonSpacing = 6.dp
 private val ZoomPageGap = 20.dp
+/** Lebar window satu halaman tombol (hanya halaman aktif yang terlihat). */
+internal val ZoomPageWidth = ZoomButtonSize * ZoomButtonPageSize + ZoomButtonSpacing * (ZoomButtonPageSize - 1)
 
 @Composable
 fun ZoomControlBar(
@@ -275,22 +278,9 @@ fun ZoomControlBar(
                 zoomRatio = internalZoomRatio,
                 minZoom = minZoom,
                 maxZoom = maxZoom,
-                pages = zoomButtonPages,
-                currentPage = currentPage,
-                onPageChange = { currentPage = it },
-                currentCameraId = currentCameraIdState,
                 onZoomChange = {
                     internalZoomRatio = it
                     onZoomChange(it)
-                },
-                onZoomStopClick = { stop ->
-                    val targetStop = if (customZoomStop != null && stop == customZoomStop) originalStopRatio else stop
-                    finishContinuous(hideDial = true)
-                    onZoomStopClick(targetStop)
-                },
-                onLensSwitch = {
-                    finishContinuous(hideDial = true)
-                    onLensSwitch(it)
                 },
                 onDragStart = {
                     isDragging = true
@@ -300,7 +290,6 @@ fun ZoomControlBar(
                 onDismiss = { finishContinuous(hideDial = true) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = -(ZoomDialHeight - ZoomPillHeight))
             )
         }
 
@@ -444,6 +433,11 @@ private fun ZoomButtonRow(
     }
     val offsetPx = remember { Animatable(0f) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    // Base shift: window hanya selebar 1 halaman, jadi row penuh harus digeser
+    // agar halaman aktif berada tepat di tengah window (setengah total gap antar halaman)
+    val pageCount = pages.size
+    val interPageGapPx = with(density) { ZoomPageGap.toPx() }
+    val baseShiftPx = ((pageCount - 1).coerceAtLeast(0)) * interPageGapPx / 2f
 
     // Snap halaman dengan animasi halus setiap kali currentPage berubah
     LaunchedEffect(currentPage, pages) {
@@ -451,10 +445,18 @@ private fun ZoomButtonRow(
         offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    // Window selebar SATU halaman: hanya pages[currentPage] yang terlihat.
+    // Row penuh (semua halaman) digeser dengan translationX lalu di-clip,
+    // sehingga tombol halaman lain tidak "bocor" ke deretan yang tampil.
+    Box(
+        modifier = modifier
+            .width(ZoomPageWidth)
+            .clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
         Row(
             modifier = Modifier
-                .graphicsLayer { translationX = offsetPx.value + dragOffsetPx }
+                .graphicsLayer { translationX = baseShiftPx + offsetPx.value + dragOffsetPx }
                 .pointerInput(pages, dialGestureEnabled, pageStepPx) {
                     var startX = 0f
                     var startY = 0f
@@ -637,13 +639,7 @@ private fun ZoomDialOverlay(
     zoomRatio: Float,
     minZoom: Float,
     maxZoom: Float,
-    pages: List<List<ZoomPageItem>>,
-    currentPage: Int,
-    onPageChange: (Int) -> Unit,
-    currentCameraId: String,
     onZoomChange: (Float) -> Unit,
-    onZoomStopClick: (Float) -> Unit,
-    onLensSwitch: (String) -> Unit,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
     onDismiss: () -> Unit,
@@ -658,7 +654,11 @@ private fun ZoomDialOverlay(
         visible = visible,
         enter = fadeIn(),
         exit = fadeOut(),
+        // requiredHeight: overlay harus 300dp penuh meski parent bar hanya 32dp
+        // (height() biasa akan ter-coerce ke tinggi parent → dome jadi kecil & rusak)
         modifier = modifier
+            .fillMaxWidth()
+            .requiredHeight(ZoomDialHeight)
     ) {
         Box(
             modifier = Modifier
@@ -691,7 +691,7 @@ private fun ZoomDialOverlay(
                                 val total = dragAmount.x + dragAmount.y * 0.5f
                                 val sensitivity = 0.0018f
                                 val newZoom = (zoomState * exp(-total.toDouble() * sensitivity).toFloat())
-                                    .coerceIn(minZoom, maxZoom)
+                                    .coerceIn(minZoom.coerceAtLeast(0.1f), maxZoom)
                                 onZoomChange(newZoom)
                             }
                         },
@@ -700,15 +700,18 @@ private fun ZoomDialOverlay(
                     )
                 }
         ) {
-            // 半球 + 刻度
+            // 半球 + 刻度：canvas menempel di dasar overlay, dome setengah lingkaran besar
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(ZoomDialHeight - ZoomPillHeight)
+                    .align(Alignment.BottomCenter)
             ) {
                 val w = size.width
                 val h = size.height
-                val radius = min(w / 2f - 12.dp.toPx(), h)
+                val safeMin = minZoom.coerceAtLeast(0.1f)
+                val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
+                val radius = min(min(w / 2f - 12.dp.toPx(), h), (ZoomDialHeight / 2f).toPx())
                 if (radius <= 0f) return@Canvas
                 val center = Offset(w / 2f, h)
 
@@ -733,18 +736,20 @@ private fun ZoomDialOverlay(
                 )
 
                 fun angleFor(zoom: Float): Float {
-                    val clamped = zoom.coerceIn(minZoom, maxZoom)
-                    val t = ln(clamped.toDouble() / minZoom.toDouble()) /
-                        ln(maxZoom.toDouble() / minZoom.toDouble())
+                    val clamped = zoom.coerceIn(safeMin, safeMax)
+                    val t = ln(clamped.toDouble() / safeMin.toDouble()) /
+                        ln(safeMax.toDouble() / safeMin.toDouble())
+                    if (!t.isFinite()) return 180f
                     return (180f + 180f * t.toFloat()).coerceIn(180f, 360f)
                 }
 
                 // 主/次刻度（对数映射到 180°..360° 半圆弧）
                 val majorSteps = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 15f, 20f, 30f, 50f)
-                val minorStep = if (maxZoom <= 4f) 0.1f else 0.5f
-                var tick = minZoom
+                val minorStep = if (safeMax <= 4f) 0.1f else 0.5f
+                var tick = safeMin
                 var guard = 0
-                while (tick <= maxZoom + 0.001f && guard < 200) {
+                while (tick <= safeMax + 0.001f && guard < 200) {
+                    if (!tick.isFinite()) break
                     val isMajor = majorSteps.any { abs(it - tick) < 0.01f }
                     val angle = angleFor(tick)
                     val rad = Math.toRadians(angle.toDouble())
@@ -798,7 +803,7 @@ private fun ZoomDialOverlay(
                 )
             }
 
-            // 中央大数值
+            // 中央大数值（di tengah dome）
             Text(
                 text = formatZoomRatioLabel(zoomRatio),
                 style = TextStyle(
@@ -810,25 +815,7 @@ private fun ZoomDialOverlay(
                 ),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(bottom = 20.dp)
-            )
-
-            // 底部按钮行（与主行一致，可点击直接跳档；此处不再触发 dome）
-            ZoomButtonRow(
-                zoomRatio = zoomRatio,
-                pages = pages,
-                currentPage = currentPage,
-                onPageChange = onPageChange,
-                currentCameraId = currentCameraId,
-                dialGestureEnabled = false,
-                onZoomStopClick = onZoomStopClick,
-                onLensSwitch = onLensSwitch,
-                onDialOpen = {},
-                onDialDrag = {},
-                onDialDragStart = {},
-                onDialDragEnd = {},
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 40.dp)
             )
         }
     }
