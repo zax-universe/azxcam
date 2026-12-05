@@ -353,11 +353,12 @@ private fun ZoomWheel(
 
     // Cache layout teks: tidak ada measure/alokasi ulang untuk teks yang sudah pernah.
     val textCache = remember { HashMap<String, TextLayoutResult>() }
+    // Pre-compute px shadow di scope composable (bukan di dalam fun biasa).
+    val shadowOffsetY = with(LocalDensity.current) { 1.dp.toPx() }
+    val shadowBlurPx = with(LocalDensity.current) { 2.5.dp.toPx() }
     fun layout(text: String, size: TextUnit, shadowed: Boolean, bold: Boolean): TextLayoutResult {
         val key = "$text|$size|$shadowed|$bold"
-        val density = LocalDensity.current
         return textCache.getOrPut(key) {
-            with(density) {
             textMeasurer.measure(
                 text = text,
                 style = TextStyle(
@@ -365,12 +366,11 @@ private fun ZoomWheel(
                     fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                     shadow = if (shadowed) Shadow(
                         color = Color.Black.copy(alpha = 0.66f),
-                        offset = Offset(0f, 1.dp.toPx()),
-                        blurRadius = 2.5.dp.toPx()
+                        offset = Offset(0f, shadowOffsetY),
+                        blurRadius = shadowBlurPx
                     ) else null
                 )
             )
-            }
         }
     }
 
