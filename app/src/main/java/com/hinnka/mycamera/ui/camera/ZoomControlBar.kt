@@ -2,12 +2,13 @@ package com.hinnka.mycamera.ui.camera
 
 import com.hinnka.mycamera.ui.prefs.preferenceValue
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -49,16 +50,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hinnka.mycamera.ui.icons.AppIcons
@@ -69,6 +69,7 @@ import com.hinnka.mycamera.camera.LensType
 import com.hinnka.mycamera.camera.MeteringMode
 import com.hinnka.mycamera.viewmodel.CameraViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -78,7 +79,26 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * 显示模式：变焦倍率 or 35mm等效焦距
+ * Zoom control bar, restyled after the iOS camera zoom UI.
+ *
+ * Layout & behaviour:
+ *  - [ZoomButtonRow]: THREE circular buttons per page (iPhone style). Page 1 shows the
+ *    3 key stops (lens/intrinsic stops preferred, e.g. 1x 2x 5x; fallback: first 3 stops).
+ *    Horizontal swipe left/right pages through the remaining effective stops
+ *    (including EXTENDED_ZOOM_STOPS 4/5/7.5/10/15/30) with a snapped, animated page
+ *    transition. If the user zooms back below 1.3x while on a later page, the row
+ *    auto-returns to page 1. The active stop is marked with a WHITE RING (outline)
+ *    around its circular button; other buttons are dark semi-transparent circles.
+ *    While actively zooming, the active button's label shows the live zoom ratio
+ *    (e.g. 1.5) instead of the stop value. The old dot indicators are removed.
+ *  - [ZoomDialOverlay] (half-sphere dial): kept as-is mechanically, but it now ONLY
+ *    appears when the user swipes UP from the button row. It can be dismissed by
+ *    swiping down, tapping the dial (non-button area), or the pre-existing 2.5s idle
+ *    timer. Horizontal swipes on the button row never open the dome.
+ *  - Current zoom label: the dial's central value plus the live label on the active
+ *    button (unchanged behaviour, new placement).
+ *  - Display-mode toggle and [MeteringModeButton] at the bar ends are unchanged, as is
+ *    the public [ZoomControlBar] signature (CameraScreen.kt call site untouched).
  */
 enum class ZoomDisplayMode {
     ZOOM_RATIO,      // 显示 0.6x, 1x, 2x 等
@@ -95,10 +115,14 @@ enum class ZoomDisplayMode {
     }
 }
 
-private val PillBackground = Color.Black.copy(alpha = 0.55f)
 internal val ZoomPillHeight = 36.dp
-private val PillItemWidth = 42.dp
 internal val ZoomDialHeight = 300.dp
+
+// Tombol zoom gaya iPhone: 3 tombol bulat per halaman
+private const val ZoomButtonPageSize = 3
+private val ZoomButtonSize = 44.dp
+private val ZoomButtonSpacing = 6.dp
+private val ZoomPageGap = 20.dp
 
 @Composable
 fun ZoomControlBar(
@@ -168,6 +192,19 @@ fun ZoomControlBar(
         )
     }
 
+    // iPhone 风格分页：第 1 页 = 3 个关键档位，其余档位（含扩展档）填后续页
+    val zoomButtonPages = remember(stopItems, macroCameras) {
+        buildZoomButtonPages(stopItems, macroCameras)
+    }
+    var currentPage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(zoomButtonPages) {
+        if (currentPage >= zoomButtonPages.size) currentPage = 0
+    }
+    // 在非第 1 页时，若变焦被拉回 1.3x 以下则自动回到第 1 页
+    LaunchedEffect(zoomRatio) {
+        if (currentPage != 0 && zoomRatio < 1.3f) currentPage = 0
+    }
+
     fun beginContinuous() {
         isContinuousZooming = true
         customZoomStop = null
@@ -231,15 +268,16 @@ fun ZoomControlBar(
             .height(CameraControlsLayoutDefaults.ZoomBarHeight),
         contentAlignment = Alignment.BottomCenter
     ) {
-        // 半球拨盘浮层（向上伸出变焦条区域）
+        // 半球拨盘浮层（向上伸出变焦条区域，仅在按钮行向上滑动时出现）
         if (isCameraReady) {
             ZoomDialOverlay(
                 visible = dialVisible,
                 zoomRatio = internalZoomRatio,
                 minZoom = minZoom,
                 maxZoom = maxZoom,
-                stopItems = stopItems,
-                macroCameras = macroCameras,
+                pages = zoomButtonPages,
+                currentPage = currentPage,
+                onPageChange = { currentPage = it },
                 currentCameraId = currentCameraIdState,
                 onZoomChange = {
                     internalZoomRatio = it
@@ -259,6 +297,7 @@ fun ZoomControlBar(
                     beginContinuous()
                 },
                 onDragEnd = { finishContinuous(hideDial = true) },
+                onDismiss = { finishContinuous(hideDial = true) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .offset(y = -(ZoomDialHeight - ZoomPillHeight))
@@ -310,16 +349,13 @@ fun ZoomControlBar(
                         .padding(end = 4.dp)
                 )
 
-                ZoomPill(
+                ZoomButtonRow(
                     zoomRatio = internalZoomRatio,
-                    stopItems = stopItems,
-                    macroCameras = macroCameras,
+                    pages = zoomButtonPages,
+                    currentPage = currentPage,
+                    onPageChange = { currentPage = it },
                     currentCameraId = currentCameraIdState,
-                    onZoomChange = {
-                        beginContinuous()
-                        internalZoomRatio = it
-                        onZoomChange(it)
-                    },
+                    dialGestureEnabled = true,
                     onZoomStopClick = { stop ->
                         val targetStop = if (customZoomStop != null && stop == customZoomStop) originalStopRatio else stop
                         customZoomStop = null
@@ -327,16 +363,20 @@ fun ZoomControlBar(
                         onZoomStopClick(targetStop)
                     },
                     onLensSwitch = onLensSwitch,
-                    onDragStart = {
-                        isDragging = true
-                    },
-                    onDragEnd = {
-                        finishContinuous(hideDial = false)
-                    },
                     onDialOpen = {
                         beginContinuous()
                         dialVisible = true
                         lastInteractionTime = System.currentTimeMillis()
+                    },
+                    onDialDrag = { newZoom ->
+                        internalZoomRatio = newZoom
+                        onZoomChange(newZoom)
+                    },
+                    onDialDragStart = {
+                        isDragging = true
+                    },
+                    onDialDragEnd = {
+                        finishContinuous(hideDial = false)
                     },
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -345,215 +385,251 @@ fun ZoomControlBar(
     }
 }
 
+/** Halaman tombol zoom: satu stop zoom atau kamera makro. */
+private sealed interface ZoomPageItem {
+    data class Stop(val item: ZoomStopItem) : ZoomPageItem
+    data class Macro(val camera: CameraInfo) : ZoomPageItem
+}
+
 /**
- * iOS 风格变焦胶囊：档位标签 + 每个档位下方的小圆点指示器。
- * 支持点击选择档位、沿胶囊水平拖动连续变焦、向上拖动打开半球拨盘。
+ * Membagi seluruh stop efektif (+ makro) menjadi halaman berisi 3 tombol bulat.
+ * Halaman pertama = 3 stop paling penting (lens/intrinsic stops seperti 1x 2x 5x);
+ * fallback: 3 stop pertama. Sisanya (termasuk extended 4/5/7.5/10/15/30) masuk
+ * halaman-halaman berikutnya, diakses dengan usap horizontal.
+ */
+internal fun buildZoomButtonPages(
+    stopItems: List<ZoomStopItem>,
+    macroCameras: List<CameraInfo>
+): List<List<ZoomPageItem>> {
+    val all: List<ZoomPageItem> =
+        stopItems.map { ZoomPageItem.Stop(it) } + macroCameras.map { ZoomPageItem.Macro(it) }
+    if (all.size <= 3) return listOf(all)
+    val keyStops = all.filterIsInstance<ZoomPageItem.Stop>()
+        .filter { it.item.isLensStop }
+        .take(3)
+    val firstPage = buildList {
+        addAll(keyStops)
+        if (size < 3) addAll(all.filterNot { it in keyStops }.take(3 - size))
+    }
+    val remaining = all.filterNot { it in firstPage }
+    return listOf(firstPage) + remaining.chunked(3)
+}
+
+/**
+ * Deretan tombol zoom gaya iPhone: 3 tombol bulat per halaman.
+ * Usap horizontal → pindah halaman (snap + animasi halus); usap ke atas → buka dome
+ * (hanya bila [dialGestureEnabled]); tombol aktif ditandai ring putih; tanpa dot.
  */
 @Composable
-private fun ZoomPill(
+private fun ZoomButtonRow(
     zoomRatio: Float,
-    stopItems: List<ZoomStopItem>,
-    macroCameras: List<CameraInfo>,
+    pages: List<List<ZoomPageItem>>,
+    currentPage: Int,
+    onPageChange: (Int) -> Unit,
     currentCameraId: String,
-    onZoomChange: (Float) -> Unit,
+    dialGestureEnabled: Boolean,
     onZoomStopClick: (Float) -> Unit,
     onLensSwitch: (String) -> Unit,
-    onDragStart: () -> Unit,
-    onDragEnd: () -> Unit,
     onDialOpen: () -> Unit,
+    onDialDrag: (Float) -> Unit,
+    onDialDragStart: () -> Unit,
+    onDialDragEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeColor = AccentColor
-    val itemCount = stopItems.size + macroCameras.size
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val zoomState by rememberUpdatedState(zoomRatio)
+    val pageStepPx = with(density) {
+        (ZoomButtonPageSize * ZoomButtonSize + (ZoomButtonPageSize - 1) * ZoomButtonSpacing + ZoomPageGap).toPx()
+    }
+    val offsetPx = remember { Animatable(0f) }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
 
-    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+    // Snap halaman dengan animasi halus setiap kali currentPage berubah
+    LaunchedEffect(currentPage, pages) {
+        dragOffsetPx = 0f
+        offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
+    }
 
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(PillBackground)
-            .onSizeChanged { pillSize = it }
-            .height(ZoomPillHeight)
-            .pointerInput(stopItems, macroCameras, currentCameraId) {
-                var dragStart: Offset? = null
-                var horizontalMode = false
-                var dialMode = false
-                var startZoom = 1f
-                val slop = 10.dp.toPx()
-                val dialThreshold = 28.dp.toPx()
-                detectDragGestures(
-                    onDragStart = {
-                        dragStart = it
-                        horizontalMode = false
-                        dialMode = false
-                        startZoom = zoomState
-                        onDragStart()
-                    },
-                    onDrag = { change, dragAmount ->
-                        val start = dragStart ?: return@detectDragGestures
-                        if (!horizontalMode && !dialMode) {
-                            val dy = change.position.y - start.y
-                            val dx = abs(change.position.x - start.x)
-                            if (dy < 0 && abs(dy) > dialThreshold && abs(dy) > dx) {
-                                dialMode = true
-                                startZoom = zoomState
-                                onDialOpen()
-                            } else if (dx > slop) {
-                                horizontalMode = true
-                            }
-                        }
-                        if (horizontalMode) {
-                            change.consume()
-                            val sensitivity = 0.002f
-                            val newZoom = (zoomState * exp(-dragAmount.x * sensitivity)).toFloat()
-                                .coerceIn(0.5f, 100f)
-                            onZoomChange(newZoom)
-                        } else if (dialMode) {
-                            change.consume()
-                            val dy = change.position.y - start.y
-                            val sensitivity = 0.004f
-                            val newZoom = (startZoom * exp(-dy.toDouble() * sensitivity).toFloat())
-                                .coerceIn(0.5f, 100f)
-                            onZoomChange(newZoom)
-                        }
-                    },
-                    onDragEnd = {
-                        val start = dragStart
-                        if (start != null && !horizontalMode && !dialMode && pillSize != IntSize.Zero && itemCount > 0) {
-                            // 视为点击：根据 x 坐标定位被点中的档位
-                            val itemWidth = pillSize.width.toFloat() / itemCount
-                            val index = ((start.x / itemWidth).toInt()).coerceIn(0, itemCount - 1)
-                            if (index < stopItems.size) {
-                                val item = stopItems[index]
-                                val cameraId = item.targetCameraId(currentCameraId)
-                                if (cameraId != null && cameraId != currentCameraId) {
-                                    onLensSwitch(cameraId)
-                                } else {
-                                    onZoomStopClick(item.zoomRatio)
-                                }
-                            } else {
-                                macroCameras.getOrNull(index - stopItems.size)?.let { onLensSwitch(it.cameraId) }
-                            }
-                        }
-                        dragStart = null
-                        onDragEnd()
-                    },
-                    onDragCancel = {
-                        dragStart = null
-                        onDragEnd()
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier
+                .graphicsLayer { translationX = offsetPx.value + dragOffsetPx }
+                .pointerInput(pages, dialGestureEnabled, pageStepPx) {
+                    var startX = 0f
+                    var startY = 0f
+                    var mode = 0 // 0 = belum tentu, 1 = horizontal (pindah halaman), 2 = dome
+                    var dialStartZoom = 1f
+                    val slop = 10.dp.toPx()
+                    val dialThreshold = 28.dp.toPx()
+                    detectDragGestures(
+                        onDragStart = {
+                            startX = it.x
+                            startY = it.y
+                            mode = 0
+                        },
+                        onDrag = { change, amount ->
+                            when (mode) {
+                                0 -> {
+                                    val dx = change.position.x - startX
+                                    val dy = change.position.y - startY
+                                    if (dy < 0 && abs(dy) > dialThreshold && abs(dy) > abs(dx)) {
+                                        if (dialGestureEnabled) {
+                                            mode = 2
+                                            dialStartZoom = zoomState
+                                            onDialOpen()
+                                            onDialDragStart()
+                                        }
+                                    } else if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                                        mode = 1
+                                    }
+                                }
+                                1 -> {
+                                    // Usap horizontal: geser deretan tombol antar halaman
+                                    change.consume()
+                                    dragOffsetPx += amount.x
+                                }
+                                2 -> {
+                                    // Dome terbuka: lanjutkan zoom vertikal seperti pill lama
+                                    change.consume()
+                                    val dy = change.position.y - startY
+                                    val sensitivity = 0.004f
+                                    val newZoom = (dialStartZoom * exp(-dy.toDouble() * sensitivity).toFloat())
+                                        .coerceIn(0.5f, 100f)
+                                    onDialDrag(newZoom)
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            if (mode == 2) onDialDragEnd()
+                            if (mode == 1) {
+                                val visual = offsetPx.value + dragOffsetPx
+                                val target = ((-visual / pageStepPx).roundToInt())
+                                    .coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                scope.launch {
+                                    // mulai animasi snap dari posisi visual saat ini
+                                    offsetPx.snapTo(visual)
+                                    dragOffsetPx = 0f
+                                    if (target != currentPage) onPageChange(target)
+                                    else offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
+                                }
+                            }
+                            mode = 0
+                        },
+                        onDragCancel = {
+                            if (mode == 2) onDialDragEnd()
+                            if (mode == 1) {
+                                scope.launch {
+                                    offsetPx.snapTo(offsetPx.value + dragOffsetPx)
+                                    dragOffsetPx = 0f
+                                    offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
+                                }
+                            }
+                            mode = 0
+                        }
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            stopItems.forEachIndexed { index, item ->
-                ZoomPillItem(
-                    label = formatZoomRatioLabel(item.zoomRatio),
-                    isSelected = (item.containsCamera(currentCameraId) || item.cameraIds.isEmpty()) &&
-                        abs(item.zoomRatio - zoomRatio) <= 0.03f,
-                    activeColor = activeColor,
-                    isLensStop = item.isLensStop,
-                    onClick = {
-                        val cameraId = item.targetCameraId(currentCameraId)
-                        if (cameraId != null && cameraId != currentCameraId) {
-                            onLensSwitch(cameraId)
-                        } else {
-                            onZoomStopClick(item.zoomRatio)
+            pages.forEachIndexed { pageIndex, page ->
+                page.forEachIndexed { i, entry ->
+                    ZoomRoundButton(
+                        entry = entry,
+                        zoomRatio = zoomRatio,
+                        currentCameraId = currentCameraId,
+                        onClick = {
+                            when (entry) {
+                                is ZoomPageItem.Stop -> {
+                                    val cameraId = entry.item.targetCameraId(currentCameraId)
+                                    if (cameraId != null && cameraId != currentCameraId) {
+                                        onLensSwitch(cameraId)
+                                    } else {
+                                        onZoomStopClick(entry.item.zoomRatio)
+                                    }
+                                }
+                                is ZoomPageItem.Macro -> onLensSwitch(entry.camera.cameraId)
+                            }
                         }
-                    }
-                )
-                if (index != stopItems.lastIndex || macroCameras.isNotEmpty()) {
-                    Spacer(Modifier.width(2.dp))
-                }
-            }
-
-            macroCameras.forEach { macroCam ->
-                val isSelected = macroCam.cameraId == currentCameraId
-                Column(
-                    modifier = Modifier
-                        .width(PillItemWidth)
-                        .pointerInput(macroCam.cameraId) {
-                            detectTapGestures { onLensSwitch(macroCam.cameraId) }
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = AppIcons.FilterVintage,
-                        contentDescription = "Macro",
-                        tint = if (isSelected) activeColor else Color.White,
-                        modifier = Modifier.size(16.dp)
                     )
-                    ZoomPillDot(isSelected = isSelected, activeColor = activeColor)
+                    if (i != page.lastIndex) Spacer(Modifier.width(ZoomButtonSpacing))
                 }
+                if (pageIndex != pages.lastIndex) Spacer(Modifier.width(ZoomPageGap))
             }
         }
     }
 }
 
+/** Tombol bulat satu stop: ring putih saat aktif, bulatan gelap semi-transparan saat tidak. */
 @Composable
-private fun ZoomPillItem(
-    label: String,
-    isSelected: Boolean,
-    activeColor: Color,
-    isLensStop: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun ZoomRoundButton(
+    entry: ZoomPageItem,
+    zoomRatio: Float,
+    currentCameraId: String,
+    onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .width(PillItemWidth)
-            .pointerInput(label, onClick) {
-                detectTapGestures { onClick() }
-            },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(
-                fontSize = if (isSelected) 15.sp else 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.75f),
-                textDecoration = if (isLensStop) TextDecoration.Underline else TextDecoration.None,
-                shadow = ViewfinderTextShadow,
-                textAlign = TextAlign.Center
-            ),
-            maxLines = 1
-        )
-        // 档位下方的小圆点指示器：标记激活档位 / 最近档位
-        ZoomPillDot(isSelected = isSelected, activeColor = activeColor)
+    val selected = when (entry) {
+        is ZoomPageItem.Stop ->
+            (entry.item.containsCamera(currentCameraId) || entry.item.cameraIds.isEmpty()) &&
+                abs(entry.item.zoomRatio - zoomRatio) <= 0.03f
+        is ZoomPageItem.Macro -> entry.camera.cameraId == currentCameraId
     }
-}
+    // Saat aktif dan sedang di antara stop, tampilkan nilai zoom saat ini (mis. 1.5)
+    val label = when (entry) {
+        is ZoomPageItem.Stop ->
+            if (selected) formatZoomRatioLabel(zoomRatio) else formatZoomRatioLabel(entry.item.zoomRatio)
+        is ZoomPageItem.Macro -> null
+    }
 
-@Composable
-private fun ZoomPillDot(isSelected: Boolean, activeColor: Color) {
-    val dotSize by animateDpAsState(
-        targetValue = if (isSelected) 5.dp else 3.dp,
-        animationSpec = tween(120),
-        label = "zoomPillDot"
-    )
     Box(
-        modifier = Modifier
-            .padding(top = 1.dp)
-            .size(6.dp),
+        modifier = Modifier.size(ZoomButtonSize),
         contentAlignment = Alignment.Center
     ) {
+        if (selected) {
+            // Ring putih (outline) di sekeliling tombol bulat aktif
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(1.5.dp, Color.White, CircleShape)
+            )
+        }
         Box(
             modifier = Modifier
-                .size(dotSize)
+                .size(ZoomButtonSize - 8.dp)
                 .clip(CircleShape)
-                .background(if (isSelected) activeColor else Color.White.copy(alpha = 0.45f))
-        )
+                .background(Color.Black.copy(alpha = if (selected) 0.65f else 0.55f))
+                .pointerInput(entry, onClick) {
+                    detectTapGestures { onClick() }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (entry is ZoomPageItem.Macro) {
+                Icon(
+                    imageVector = AppIcons.FilterVintage,
+                    contentDescription = "Macro",
+                    tint = if (selected) AccentColor else Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Text(
+                    text = label.orEmpty(),
+                    style = TextStyle(
+                        fontSize = if (selected) 14.sp else 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.75f),
+                        shadow = ViewfinderTextShadow,
+                        textAlign = TextAlign.Center
+                    ),
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
 /**
- * 半球拨盘浮层：向上拖动变焦胶囊后出现，展示连续变焦大数值与刻度，
+ * 半球拨盘浮层：仅在按钮行向上滑动后出现，展示连续变焦大数值与刻度，
  * 沿弧线拖动进行精细变焦，松手后结算档位。
+ * 关闭方式：向下拖动 / 点击浮层空白处（按钮行除外）/ 2.5 秒无操作自动关闭。
  */
 @Composable
 private fun ZoomDialOverlay(
@@ -561,19 +637,22 @@ private fun ZoomDialOverlay(
     zoomRatio: Float,
     minZoom: Float,
     maxZoom: Float,
-    stopItems: List<ZoomStopItem>,
-    macroCameras: List<CameraInfo>,
+    pages: List<List<ZoomPageItem>>,
+    currentPage: Int,
+    onPageChange: (Int) -> Unit,
     currentCameraId: String,
     onZoomChange: (Float) -> Unit,
     onZoomStopClick: (Float) -> Unit,
     onLensSwitch: (String) -> Unit,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeColor = AccentColor
     val textMeasurer = rememberTextMeasurer()
     val zoomState by rememberUpdatedState(zoomRatio)
+    val dismissState by rememberUpdatedState(onDismiss)
 
     AnimatedVisibility(
         visible = visible,
@@ -585,17 +664,36 @@ private fun ZoomDialOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(ZoomDialHeight)
+                .pointerInput(Unit) {
+                    // 点击浮层（非按钮区域）关闭拨盘
+                    detectTapGestures { dismissState() }
+                }
                 .pointerInput(minZoom, maxZoom) {
+                    var downY = 0f
+                    var closing = false
+                    val closeThreshold = 48.dp.toPx()
                     detectDragGestures(
-                        onDragStart = { onDragStart() },
+                        onDragStart = {
+                            downY = it.y
+                            closing = false
+                            onDragStart()
+                        },
                         onDrag = { change, dragAmount ->
-                            change.consume()
-                            // 沿弧线（水平为主、垂直辅助）进行对数精细变焦
-                            val total = dragAmount.x + dragAmount.y * 0.5f
-                            val sensitivity = 0.0018f
-                            val newZoom = (zoomState * exp(-total.toDouble() * sensitivity).toFloat())
-                                .coerceIn(minZoom, maxZoom)
-                            onZoomChange(newZoom)
+                            val dy = change.position.y - downY
+                            if (!closing && dy > closeThreshold && abs(dy) > abs(dragAmount.x)) {
+                                // 向下拖动 → 关闭拨盘
+                                closing = true
+                                change.consume()
+                                dismissState()
+                            } else if (!closing) {
+                                change.consume()
+                                // 沿弧线（水平为主、垂直辅助）进行对数精细变焦
+                                val total = dragAmount.x + dragAmount.y * 0.5f
+                                val sensitivity = 0.0018f
+                                val newZoom = (zoomState * exp(-total.toDouble() * sensitivity).toFloat())
+                                    .coerceIn(minZoom, maxZoom)
+                                onZoomChange(newZoom)
+                            }
                         },
                         onDragEnd = { onDragEnd() },
                         onDragCancel = { onDragEnd() }
@@ -715,18 +813,20 @@ private fun ZoomDialOverlay(
                     .padding(bottom = 20.dp)
             )
 
-            // 底部档位胶囊（与 iOS 拨盘一致，可点击直接跳档）
-            ZoomPill(
+            // 底部按钮行（与主行一致，可点击直接跳档；此处不再触发 dome）
+            ZoomButtonRow(
                 zoomRatio = zoomRatio,
-                stopItems = stopItems,
-                macroCameras = macroCameras,
+                pages = pages,
+                currentPage = currentPage,
+                onPageChange = onPageChange,
                 currentCameraId = currentCameraId,
-                onZoomChange = onZoomChange,
+                dialGestureEnabled = false,
                 onZoomStopClick = onZoomStopClick,
                 onLensSwitch = onLensSwitch,
-                onDragStart = onDragStart,
-                onDragEnd = onDragEnd,
                 onDialOpen = {},
+                onDialDrag = {},
+                onDialDragStart = {},
+                onDialDragEnd = {},
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
             )
