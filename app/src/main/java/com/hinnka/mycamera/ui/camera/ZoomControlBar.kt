@@ -45,9 +45,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -69,7 +72,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.min
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -253,7 +259,7 @@ fun ZoomControlBar(
     // 自动关闭拨盘的定时器（pill 本身是常驻 UI）
     LaunchedEffect(dialVisible, isDragging, lastInteractionTime, viewModel.isZooming) {
         if (dialVisible && !isDragging && !viewModel.isZooming) {
-            delay(2500)
+            delay(1800)
             if (dialVisible && !isDragging && !viewModel.isZooming) {
                 finishContinuous(hideDial = true)
             }
@@ -273,6 +279,7 @@ fun ZoomControlBar(
                 zoomRatio = internalZoomRatio,
                 minZoom = minZoom,
                 maxZoom = maxZoom,
+                presetStops = effectiveStops,
                 onZoomChange = {
                     internalZoomRatio = it
                     onZoomChange(it)
@@ -558,9 +565,19 @@ private fun ZoomRoundButton(
 }
 
 /**
- * 半球拨盘浮层：仅在按钮行向上滑动后出现，展示连续变焦大数值与刻度，
- * 沿弧线拖动进行精细变焦，松手后结算档位。
- * 关闭方式：向下拖动 / 点击浮层空白处（按钮行除外）/ 2.5 秒无操作自动关闭。
+ * 半球拨盘浮层（SmoothCam ZoomWheelView 风格重制）：
+ *  - 几何：arcCx = width/2；arcRadius = max(width*0.64, 235dp)（弧超过屏幕边缘被裁剪）；
+ *    arcCy = 8dp + radius；compact pill 圆心 = max(24dp, height-24dp)。
+ *  - 映射：angle = log2(zoom/current) * 34°，当前 zoom 始终在弧顶（0°），tick 范围 ±58°。
+ *  - tick：每 0.1 log2 步进一个 minor；距 preset 的 log 距离 < 0.045 为 major；
+ *    ±42°..58° 之外线性淡出。major 1.6dp/α235，minor 1dp/α82，圆帽；
+ *    tick 半径：outer = r-6dp，major inner = r-21dp，minor inner = r-15dp。
+ *  - preset 标签：13.5sp bold 在 r-38dp，焦距子标签 '26MM'（26mm×zoom）9.5sp 在 r-52dp，
+ *    ±10°..52° 之外淡出，随弧旋转（canvas.rotate）。
+ *  - 指针：弧顶 accent 小三角（3.2dp × 15dp，距弧顶 3dp）。
+ *  - 活动数值：16.5sp bold accent 在弧顶内侧 r-40dp + 'MM' 子标签 10sp α200 在 r-54dp。
+ *  - 手势：水平拖动 zoom *= 2^(-dx/145dp)；靠近 preset（log 距离 <0.035，>0.08 重置）触觉
+ *    棘轮；点击弧上方（y < arcCy - radius）收起；1800ms 无操作自动收起。
  */
 @Composable
 private fun ZoomDialOverlay(
@@ -568,16 +585,29 @@ private fun ZoomDialOverlay(
     zoomRatio: Float,
     minZoom: Float,
     maxZoom: Float,
+    presetStops: List<Float>,
     onZoomChange: (Float) -> Unit,
     onDragStart: () -> Unit,
     onDragEnd: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeColor = AccentColor
+    val accentColor = AccentColor
     val textMeasurer = rememberTextMeasurer()
+    val haptics = LocalHapticFeedback.current
     val zoomState by rememberUpdatedState(zoomRatio)
     val dismissState by rememberUpdatedState(onDismiss)
+    val dragStartState by rememberUpdatedState(onDragStart)
+    val dragEndState by rememberUpdatedState(onDragEnd)
+    // Preset tick/label: stop device + preset tetap SmoothCam (0.5/1/2/3/5), dibatasi rentang lensa
+    val presets = remember(presetStops, minZoom, maxZoom) {
+        val safeMin = minZoom.coerceAtLeast(0.1f)
+        val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
+        (listOf(0.5f, 1f, 2f, 3f, 5f) + presetStops)
+            .distinct()
+            .filter { it >= safeMin * 0.98f && it <= safeMax * 1.02f }
+            .sorted()
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -600,42 +630,58 @@ private fun ZoomDialOverlay(
                 .fillMaxWidth()
                 .height(ZoomDialHeight)
                 .pointerInput(Unit) {
-                    // 点击浮层（非按钮区域）关闭拨盘
-                    detectTapGestures { dismissState() }
+                    // 点击弧上方（y < arcCy - radius）→ 收起拨盘
+                    detectTapGestures { offset ->
+                        val r = max(size.width * 0.64f, 235.dp.toPx())
+                        val arcCy = 8.dp.toPx() + r
+                        if (offset.y < arcCy - r) dismissState()
+                    }
                 }
-                .pointerInput(minZoom, maxZoom) {
+                .pointerInput(minZoom, maxZoom, presets) {
                     var downY = 0f
                     var closing = false
+                    var inDetent = false
                     val closeThreshold = 48.dp.toPx()
+                    val pxPerDoubling = 145.dp.toPx()
                     detectDragGestures(
                         onDragStart = {
                             downY = it.y
                             closing = false
-                            onDragStart()
+                            inDetent = false
+                            dragStartState()
                         },
                         onDrag = { change, dragAmount ->
                             val dy = change.position.y - downY
                             if (!closing && dy > closeThreshold && abs(dy) > abs(dragAmount.x)) {
-                                // 向下拖动 → 关闭拨盘
+                                // 向下拖动 → 收起拨盘
                                 closing = true
                                 change.consume()
                                 dismissState()
                             } else if (!closing) {
                                 change.consume()
-                                // 沿弧线（水平为主、垂直辅助）进行对数精细变焦
-                                val total = dragAmount.x + dragAmount.y * 0.5f
-                                val sensitivity = 0.0018f
-                                val newZoom = (zoomState * exp(-total.toDouble() * sensitivity).toFloat())
+                                // 对数变焦：zoom *= 2^(-dx/145dp)（145dp 每倍增）
+                                val newZoom = (zoomState * 2f.pow(-dragAmount.x / pxPerDoubling))
                                     .coerceIn(minZoom.coerceAtLeast(0.1f), maxZoom)
+                                // 触觉棘轮：靠近 preset（log 距离 <0.035）时一次触觉，>0.08 重置
+                                val logDist = presets.minOfOrNull { p ->
+                                    abs(ln(newZoom / p) / ln(2f))
+                                } ?: Float.MAX_VALUE
+                                if (logDist < 0.035f && !inDetent) {
+                                    inDetent = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } else if (logDist > 0.08f) {
+                                    inDetent = false
+                                }
                                 onZoomChange(newZoom)
                             }
                         },
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
+                        onDragEnd = { dragEndState() },
+                        onDragCancel = { dragEndState() }
                     )
                 }
         ) {
-            // 半球 + 刻度：canvas menempel di dasar overlay, dome setengah lingkaran besar
+            // Busur SmoothCam edge-to-edge: arcCx = w/2, arcRadius = max(0.64×w, 235dp),
+            // arcCy = 8dp + radius (pusat bisa di bawah canvas → bagian bawah ter-clip alami).
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -643,154 +689,183 @@ private fun ZoomDialOverlay(
                     .align(Alignment.BottomCenter)
             ) {
                 val w = size.width
-                val h = size.height
                 val safeMin = minZoom.coerceAtLeast(0.1f)
                 val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
-                // Dome besar & dominan: radius mengikuti ketinggian canvas (dan lebar/2),
-                // sehingga dome mengisi hampir seluruh overlay 420dp.
-                // Dome edge-to-edge: radius = lebar/2 sehingga busur menyentuh KEDUA
-                // tepi layar (dikurangi setengah stroke agar tidak ter-clip 1px).
-                val radius = min(w / 2f, h) - 1.5f
+                val radius = max(w * 0.64f, 235.dp.toPx())
                 if (radius <= 0f) return@Canvas
-                val center = Offset(w / 2f, h)
+                val cx = w / 2f
+                val cy = 8.dp.toPx() + radius
+                val ln2 = ln(2f)
+                val px6 = 6.dp.toPx()
+                val px15 = 15.dp.toPx()
+                val px21 = 21.dp.toPx()
 
-                // 半球底色
+                fun tickPoint(r: Float, angDeg: Float): Offset {
+                    val rad = Math.toRadians(angDeg.toDouble())
+                    return Offset(cx + r * sin(rad).toFloat(), cy - r * cos(rad).toFloat())
+                }
+                // angle = log2(zoom/current) × 34° → zoom aktif SELALU di puncak (0°)
+                fun angleOf(z: Float): Float = (ln(zoomRatio / z) / ln2) * 34f
+                fun fadeAlpha(angDeg: Float): Float =
+                    1f - ((abs(angDeg) - 42f) / 16f).coerceIn(0f, 1f)
+
+                // 半球底色 + 外沿
                 drawArc(
                     color = Color.Black.copy(alpha = 0.55f),
-                    startAngle = 180f,
-                    sweepAngle = 180f,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
                     useCenter = true,
-                    topLeft = Offset(center.x - radius, center.y - radius),
+                    topLeft = Offset(cx - radius, cy - radius),
                     size = Size(radius * 2f, radius * 2f)
                 )
-                // 外沿
                 drawArc(
                     color = Color.White.copy(alpha = 0.18f),
-                    startAngle = 180f,
-                    sweepAngle = 180f,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
                     useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
+                    topLeft = Offset(cx - radius, cy - radius),
                     size = Size(radius * 2f, radius * 2f),
                     style = Stroke(width = 1.5.dp.toPx())
                 )
 
-                // Skala bergerak ala iOS: zoom saat ini SELALU di 270° (puncak dome).
-                // Saat nilai zoom berubah (drag), TICK bergeser mulus sepanjang busur
-                // (skala logaritmik → jarak antar tick konsisten, tanpa jitter).
-                val degPerLog2 = 48f // 1 stop (2x) = 48° busur
-                val majorStops = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 8f, 10f, 15f, 30f)
-                val angleOfZoom: (Float) -> Float = { z ->
-                    270f + degPerLog2 * (Math.log((z / zoomRatio).toDouble()) / Math.log(2.0)).toFloat()
-                }
-                val minLabelSeparation = 16f
-                val apexClearance = 22f
-                var lastLabelAngle = Float.NaN
-
-                // Tick MINOR: tiap 1.2° konstan → rapat & merata sepanjang busur
-                var a = 180f
-                var guard = 0
-                while (a <= 360f && guard < 400) {
-                    val nearMajor = majorStops.any { s ->
-                        val sa = angleOfZoom(s)
-                        sa in 178f..362f && abs(sa - a) < 0.9f
-                    }
-                    if (!nearMajor) {
-                        val rad = Math.toRadians(a.toDouble())
-                        val cosA = cos(rad).toFloat()
-                        val sinA = sin(rad).toFloat()
-                        val outerR = radius - 2.dp.toPx()
-                        val innerR = radius - 9.dp.toPx()
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.35f),
-                            start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
-                            end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
-                            strokeWidth = 1.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    a += 1.2f
-                    guard++
-                }
-
-                // Tick MAYOR + label: di stop eksak (0.5 1 2 3 4 5 6 8 10 15 30),
-                // digambar SETELAH minor agar tidak tertutup.
-                for (stop in majorStops) {
-                    if (stop < safeMin * 0.98f || stop > safeMax * 1.02f) continue
-                    val angle = angleOfZoom(stop)
-                    if (angle < 178f || angle > 362f) continue
-                    val rad = Math.toRadians(angle.toDouble())
-                    val cosA = cos(rad).toFloat()
-                    val sinA = sin(rad).toFloat()
-                    val outerR = radius - 2.dp.toPx()
-                    val innerR = radius - 16.dp.toPx()
+                // TICK MINOR: tiap 0.1 step log2 (≈3.4°) dalam rentang ±58°
+                val tickStepDeg = 3.4f
+                val maxSteps = (58f / tickStepDeg).toInt()
+                for (step in -maxSteps..maxSteps) {
+                    val ang = step * tickStepDeg
+                    val z = zoomRatio * 2f.pow(-ang / 34f)
+                    if (z < safeMin * 0.98f || z > safeMax * 1.02f) continue
+                    val isMajor = presets.any { abs(ln(z / it) / ln2) < 0.045f }
+                    if (isMajor) continue
+                    val alpha = 82f / 255f * fadeAlpha(ang)
+                    if (alpha <= 0.01f) continue
                     drawLine(
-                        color = Color.White.copy(alpha = 0.8f),
-                        start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
-                        end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
-                        strokeWidth = 2.5f.dp.toPx(),
+                        color = Color.White.copy(alpha = alpha),
+                        start = tickPoint(radius - px15, ang),
+                        end = tickPoint(radius - px6, ang),
+                        strokeWidth = 1.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    val angularDistFromApex = abs(angle - 270f)
-                    val angularDistFromLast =
-                        if (lastLabelAngle.isNaN()) Float.MAX_VALUE else abs(angle - lastLabelAngle)
-                    // Jangan label di dekat apex (angka utama) atau di tepi layar
-                    val atEdge = angle < 186f || angle > 354f
-                    if (angularDistFromApex >= apexClearance &&
-                        angularDistFromLast >= minLabelSeparation && !atEdge
-                    ) {
-                        lastLabelAngle = angle
-                        val label = formatZoomRatioLabel(stop)
-                        val layout = textMeasurer.measure(
-                            text = label,
-                            style = TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                shadow = ViewfinderTextShadow
+                }
+                // TICK MAYOR: dekat preset (log-dist < 0.045), digambar setelah minor
+                for (step in -maxSteps..maxSteps) {
+                    val ang = step * tickStepDeg
+                    val z = zoomRatio * 2f.pow(-ang / 34f)
+                    if (z < safeMin * 0.98f || z > safeMax * 1.02f) continue
+                    if (!presets.any { abs(ln(z / it) / ln2) < 0.045f }) continue
+                    val alpha = 235f / 255f * fadeAlpha(ang)
+                    if (alpha <= 0.01f) continue
+                    drawLine(
+                        color = Color.White.copy(alpha = alpha),
+                        start = tickPoint(radius - px21, ang),
+                        end = tickPoint(radius - px6, ang),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // LABEL PRESET: 13.5sp bold di radius-38dp + focal '26MM' 9.5sp di radius-52dp,
+                // hanya untuk preset, diputar mengikuti busur, fade di luar ±10..52°
+                for (preset in presets) {
+                    val ang = angleOf(preset)
+                    if (abs(ang) > 58f) continue
+                    val a = abs(ang)
+                    val alpha = when {
+                        a < 10f -> a / 10f
+                        a > 52f -> ((58f - a) / 6f).coerceIn(0f, 1f)
+                        else -> 1f
+                    }
+                    if (alpha < 0.05f) continue
+                    val labelLayout = textMeasurer.measure(
+                        text = formatZoomShort(preset),
+                        style = TextStyle(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = alpha),
+                            shadow = ViewfinderTextShadow
+                        )
+                    )
+                    val focalLayout = textMeasurer.measure(
+                        text = "${(26f * preset).roundToInt()}MM",
+                        style = TextStyle(
+                            fontSize = 9.5.sp,
+                            color = Color.White.copy(alpha = alpha * 0.7f),
+                            shadow = ViewfinderTextShadow
+                        )
+                    )
+                    rotate(degrees = ang, pivot = Offset(cx, cy)) {
+                        drawText(
+                            textLayoutResult = labelLayout,
+                            topLeft = Offset(
+                                cx - labelLayout.size.width / 2f,
+                                cy - (radius - 38.dp.toPx()) - labelLayout.size.height / 2f
                             )
                         )
-                        val labelR = innerR - 8.dp.toPx()
                         drawText(
-                            textLayoutResult = layout,
+                            textLayoutResult = focalLayout,
                             topLeft = Offset(
-                                center.x + labelR * cosA - layout.size.width / 2f,
-                                center.y + labelR * sinA - layout.size.height / 2f
+                                cx - focalLayout.size.width / 2f,
+                                cy - (radius - 52.dp.toPx()) - focalLayout.size.height / 2f
                             )
                         )
                     }
                 }
 
-                // Penanda posisi saat ini: busur aksen pendek tetap di puncak dome
-                drawArc(
-                    color = activeColor,
-                    startAngle = 258f,
-                    sweepAngle = 24f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2f, radius * 2f),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                // POINTER: segitiga accent kecil di apex (3.2dp × 15dp, 3dp dari atas busur)
+                val tipY = cy - radius - 3.dp.toPx()
+                val baseY = tipY - 15.dp.toPx()
+                val halfW = 3.2.dp.toPx() / 2f
+                drawPath(
+                    path = Path().apply {
+                        moveTo(cx, tipY)
+                        lineTo(cx - halfW, baseY)
+                        lineTo(cx + halfW, baseY)
+                        close()
+                    },
+                    color = accentColor
+                )
+
+                // ANGKA AKTIF: 16.5sp bold accent di radius-40dp dari puncak
+                // + sub-label 'MM' 10sp alpha 200 di radius-54dp
+                val activeLayout = textMeasurer.measure(
+                    text = formatZoomShort(zoomRatio),
+                    style = TextStyle(
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor,
+                        shadow = ViewfinderTextShadow
+                    )
+                )
+                val mmLayout = textMeasurer.measure(
+                    text = "MM",
+                    style = TextStyle(
+                        fontSize = 10.sp,
+                        color = Color.White.copy(alpha = 200f / 255f),
+                        shadow = ViewfinderTextShadow
+                    )
+                )
+                drawText(
+                    textLayoutResult = activeLayout,
+                    topLeft = Offset(
+                        cx - activeLayout.size.width / 2f,
+                        cy - (radius - 40.dp.toPx()) - activeLayout.size.height / 2f
+                    )
+                )
+                drawText(
+                    textLayoutResult = mmLayout,
+                    topLeft = Offset(
+                        cx - mmLayout.size.width / 2f,
+                        cy - (radius - 54.dp.toPx()) - mmLayout.size.height / 2f
+                    )
                 )
             }
-
-            // 中央大数值（di tengah dome）— digambar TERAKHIR sehingga tidak pernah
-            // tertutup tick; besar, bold, kontras tinggi.
-            Text(
-                text = formatZoomRatioLabel(zoomRatio),
-                style = TextStyle(
-                    fontSize = 52.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    shadow = ViewfinderTextShadow,
-                    textAlign = TextAlign.Center
-                ),
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = 40.dp)
-            )
         }
     }
 }
+
+/** formatZoomShort ala SmoothCam: 1 desimal jika <0.98, else dibulatkan. */
+internal fun formatZoomShort(z: Float): String =
+    if (z < 0.98f) String.format(java.util.Locale.US, "%.1f", z) else z.roundToInt().toString()
 
 /** Extended zoom stops revealed when dragging the pill further left (4x..30x, capped by lens max). */
 private val EXTENDED_ZOOM_STOPS = listOf(4f, 5f, 7.5f, 10f, 15f, 30f)
