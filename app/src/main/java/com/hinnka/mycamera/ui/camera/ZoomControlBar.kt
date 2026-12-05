@@ -7,10 +7,12 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.collectAsState
@@ -46,9 +49,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hinnka.mycamera.ui.icons.AppIcons
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
@@ -77,7 +80,7 @@ import kotlin.math.sin
  * (parameter & perilaku dari decompile, implementasi Kotlin/Compose original).
  *
  * Perilaku (identik SmoothCam):
- *  - Pill ringan (1x 2x 5x, halaman pertama) selalu tampil. Tap tanpa geser = preset.
+ *  - Pill ringan (semua preset, maks. 6) selalu tampil. Tap tanpa geser = preset.
  *    Drag horizontal >8dp pada pill MEMBUKA dome dan langsung scrub:
  *    zoom *= 2^(-dx/145dp) — ARAH sesuai SmoothCam (geser kanan = zoom turun).
  *  - Dome: arcRadius = max(width*0.64, 235dp); arcCy = 8dp + radius (dari atas
@@ -90,7 +93,13 @@ import kotlin.math.sin
  *    0.055 log-natural & >= 28ms; detent saat preset tap & snap tap di arc.
  *  - Tap di arc = snap ke sudut tsb (snap preset bila |delta sudut| < 10°);
  *    tap di atas apex dome = tutup.
- *  - Auto-collapse 1800ms sejak buka; re-arm 1500ms saat DOWN/UP saat terbuka.
+ *  - Auto-collapse 1800ms sejak buka; timer DIBATALKAN saat DOWN di dome (tidak boleh
+ *    menutup selagi jari menahan) dan di-arm ulang 1500ms saat UP.
+ *  - Range ala setRangeAndPresets: min = max(0.4, minZoom), max = max(min + 0.5, maxZoom).
+ *  - Teks dome digambar dengan BASELINE di radius yang ditentukan (drawText y = baseline).
+ *  - onExpandedChange = padanan Listener.onExpandStateChanged.
+ *  - Handler pointer membaca presets/range/callback TERBARU (rememberUpdatedState),
+ *    bukan snapshot komposisi pertama.
  *  - Dome terbuka MENGONSUMSI SEMUA pointer sejak DOWN di dalam bounds overlay —
  *    tidak bocor ke swipe filter/gesture preview (CameraScreen mengabaikan event
  *    yang sudah di-consume; area bar dikecualikan lewat zoomBarBounds).
@@ -113,8 +122,12 @@ enum class ZoomDisplayMode {
 }
 
 internal val ZoomPillHeight = 36.dp
-/** Tinggi overlay wheel (pola ZoomWheelView: satu canvas berisi dome + pill). */
-private val ZoomWheelOverlayHeight = 520.dp
+/** Tinggi area dome DI ATAS bar zoom (apex dome 8dp dari tepi atas area ini). */
+private val ZoomWheelDomeHeight = 136.dp
+/** Tinggi overlay = area dome + bar zoom (bar = "deck" yang tertutup fill dome). */
+private val ZoomWheelOverlayHeight: Dp get() = ZoomWheelDomeHeight + CameraControlsLayoutDefaults.ZoomBarHeight
+/** Saat dome tertutup hanya area pill (+padding hit 10dp) yang menangkap sentuhan. */
+private val ZoomWheelCollapsedHitHeight = 48.dp
 
 @Composable
 fun ZoomControlBar(
@@ -126,7 +139,8 @@ fun ZoomControlBar(
     onZoomStopClick: (Float) -> Unit,
     onLensSwitch: (String) -> Unit,
     onMeteringModeChange: (MeteringMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onExpandedChange: (Boolean) -> Unit = {}
 ) {
     val displayMode by viewModel.zoomDisplayMode.collectAsState()
 
@@ -151,21 +165,34 @@ fun ZoomControlBar(
 
     // Preset dome ala SmoothCam: setelan tetap {0.5,1,2,3,5} + stop device, dibatasi rentang lensa.
     val domePresets = remember(zoomStops, minZoom, maxZoom) {
-        val safeMin = minZoom.coerceAtLeast(0.1f)
-        val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
-        (listOf(0.5f, 1f, 2f, 3f, 5f) + zoomStops)
+        val safeMin = wheelSafeMin(minZoom)
+        val safeMax = wheelSafeMax(safeMin, maxZoom)
+        val all = (listOf(0.5f, 1f, 2f, 3f, 5f) + zoomStops)
             .distinct()
             .filter { it >= safeMin * 0.98f && it <= safeMax * 1.02f }
             .sorted()
+        // Preset yang terlalu rapat (mis. 4,9 dan 5) membuat label dome saling tumpuk.
+        // Yang dipertahankan stop asli perangkat (selaras dengan handlePresetTapped).
+        val merged = ArrayList<Float>(all.size)
+        for (z in all) {
+            val last = merged.lastOrNull()
+            if (last != null && z / last < WheelPresetMinRatio) {
+                if (z in zoomStops && last !in zoomStops) merged[merged.lastIndex] = z
+            } else {
+                merged.add(z)
+            }
+        }
+        merged
     }
 
-    // Pill halaman pertama WAJIB 1x 2x 5x (fallback: stop pertama yang tersedia).
-    val pillStops = remember(zoomStops, maxZoom) {
-        val preferred = listOf(1f, 2f, 5f).mapNotNull { target ->
-            zoomStops.firstOrNull { abs(it - target) / target < 0.05f && it <= maxZoom * 1.001f }
-        }.distinct()
-        if (preferred.size >= 3) preferred
-        else (preferred + zoomStops.filterNot { it in preferred }).take(3)
+    // Pill = SEMUA preset (drawCompactPill SmoothCam beranjak dari array presets yang sama
+    // dengan dome). Lebih dari 6 tidak muat di samping tombol bar -> ambil yang terkecil + yang
+    // terdekat ke 1x 2x 3x 5x.
+    val pillStops = remember(domePresets) {
+        if (domePresets.size <= 6) domePresets
+        else (listOf(domePresets.first()) + listOf(1f, 2f, 3f, 5f).map { t ->
+            domePresets.minByOrNull { abs(ln(it / t)) } ?: t
+        }).distinct().sorted()
     }
 
     val stopItems = remember(zoomStops, availableCameras, currentCamera) {
@@ -236,6 +263,7 @@ fun ZoomControlBar(
                 pillStops = pillStops,
                 onScrubZoom = onZoomChange,
                 onPresetTapped = ::handlePresetTapped,
+                onExpandedChange = onExpandedChange,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -249,6 +277,8 @@ fun ZoomControlBar(
 private const val WheelAnglePerDoublingDeg = 34f
 private const val WheelTickSpanDeg = 58f
 private const val WheelBaseFocalMm = 26f
+/** Jarak minimum antar preset dome (rasio); lebih rapat dari ini labelnya saling tumpuk. */
+private const val WheelPresetMinRatio = 1.15f
 private val Ln2 = ln(2.0)
 
 /** OvershootInterpolator(tension = 0.6) ala SmoothCam. */
@@ -259,6 +289,10 @@ private val WheelOvershootEasing = Easing { t ->
 private val WheelCollapseEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 
 private fun wheelClamp(v: Float, lo: Float, hi: Float) = max(lo, min(hi, v))
+
+/** setRangeAndPresets ala SmoothCam: min >= 0.4, max >= min + 0.5. */
+private fun wheelSafeMin(minZoom: Float) = max(0.4f, minZoom)
+private fun wheelSafeMax(safeMin: Float, maxZoom: Float) = max(safeMin + 0.5f, maxZoom)
 
 /** formatZoomShort ala SmoothCam: 1 desimal (koma) jika <0.98, else bulat; opsional "×". */
 private fun wheelFormatZoom(z: Float, withX: Boolean): String {
@@ -300,6 +334,7 @@ private fun ZoomWheel(
     pillStops: List<Float>,
     onScrubZoom: (Float) -> Unit,
     onPresetTapped: (Float) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accentColor = AccentColor
@@ -307,8 +342,19 @@ private fun ZoomWheel(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val safeMin = minZoom.coerceAtLeast(0.1f)
-    val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
+    val safeMin = wheelSafeMin(minZoom)
+    val safeMax = wheelSafeMax(safeMin, maxZoom)
+
+    // Nilai TERBARU untuk handler pointer: pointerInput(Unit) tidak ikut recompose, jadi tanpa ini
+    // ia memegang presets/pillStops/callback dari komposisi pertama (stale setelah lens switch).
+    // Padanan field mutable ZoomWheelView yang di-update lewat setRangeAndPresets().
+    val latestPresets by rememberUpdatedState(presets)
+    val latestPillStops by rememberUpdatedState(pillStops)
+    val latestSafeMin by rememberUpdatedState(safeMin)
+    val latestSafeMax by rememberUpdatedState(safeMax)
+    val latestOnScrubZoom by rememberUpdatedState(onScrubZoom)
+    val latestOnPresetTapped by rememberUpdatedState(onPresetTapped)
+    val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
 
     // currentZoom internal: di-update langsung saat scrub agar drag 1:1 tanpa
     // menunggu round-trip recomposition; di-sync dari luar hanya saat TIDAK
@@ -317,11 +363,17 @@ private fun ZoomWheel(
     var expanded by remember { mutableStateOf(false) }
     val expandProgress = remember { Animatable(0f) }
     var scrubbing by remember { mutableStateOf(false) }
+    // Waktu scrub terakhir selesai; zoomRatio dari VM biasanya tertinggal beberapa frame di
+    // belakang nilai scrub, jadi sinkron dari luar ditahan sebentar agar dome tidak melompat.
+    var lastScrubEndMs by remember { mutableLongStateOf(0L) }
     // Deadline auto-collapse (uptimeMillis); 0 = tidak dijadwalkan.
     var collapseAt by remember { mutableLongStateOf(0L) }
     val pointerPath = remember { Path() }
 
-    LaunchedEffect(zoomRatio) {
+    LaunchedEffect(zoomRatio, safeMin, safeMax) {
+        if (scrubbing) return@LaunchedEffect
+        val wait = lastScrubEndMs + 250L - SystemClock.uptimeMillis()
+        if (wait > 0) delay(wait)
         if (!scrubbing) currentZoom = wheelClamp(zoomRatio, safeMin, safeMax)
     }
 
@@ -331,6 +383,7 @@ private fun ZoomWheel(
             return
         }
         expanded = target
+        latestOnExpandedChange(target)
         collapseAt = if (target) SystemClock.uptimeMillis() + 1800L else 0L
         scope.launch {
             expandProgress.animateTo(
@@ -351,8 +404,12 @@ private fun ZoomWheel(
         if (expanded && !scrubbing) setExpanded(false)
     }
 
+    val density = LocalDensity.current
+    // Java: paint.setTextSize(dp * n) => ukuran dalam dp, tidak dipengaruhi font scale sistem.
+    fun wheelSp(dpValue: Float): TextUnit = with(density) { dpValue.dp.toSp() }
     // Cache layout teks: tidak ada measure/alokasi ulang untuk teks yang sudah pernah.
-    val textCache = remember { HashMap<String, TextLayoutResult>() }
+    // Key ikut density/fontScale agar cache tidak basi saat konfigurasi berubah.
+    val textCache = remember(density.density, density.fontScale) { HashMap<String, TextLayoutResult>() }
     // Pre-compute px shadow di scope composable (bukan di dalam fun biasa).
     val shadowOffsetY = with(LocalDensity.current) { 1.dp.toPx() }
     val shadowBlurPx = with(LocalDensity.current) { 2.5.dp.toPx() }
@@ -374,10 +431,197 @@ private fun ZoomWheel(
         }
     }
 
-    Canvas(
+    // Overlay SETINGGI dome+bar, menempel di bawah dan MELUBER ke atas. Tanpa
+    // wrapContentHeight(unbounded = true), height() di-coerce ke constraint parent (tinggi bar)
+    // sehingga dome tergambar dari tepi atas bar ke bawah (menimpa shutter).
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
             .height(ZoomWheelOverlayHeight)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            if (w <= 0f || size.height <= 0f) return@Canvas
+            val dpPx = 1.dp.toPx()
+            val e = expandProgress.value
+            val ea = wheelClamp(e, 0f, 1f) // alpha tidak boleh > 1 saat overshoot
+            val cx = w / 2f
+            val r = max(w * 0.64f, 235f * dpPx)
+            val cy = 8f * dpPx + r
+            val deckTopY = size.height - CameraControlsLayoutDefaults.ZoomBarHeight.toPx()
+            val pillCenterY = size.height - ZoomPillHeight.toPx() / 2f
+            val zoom = currentZoom
+
+            // ---- Dome (drawRadialArc) ----
+            if (e > 0.01f) {
+                val fill = Color(0xFF141416)
+                withTransform({ translate(0f, (1f - e) * 48f * dpPx) }) {
+                    clipRect(0f, 0f, w, deckTopY) {
+                        drawCircle(
+                            color = fill,
+                            radius = r,
+                            center = Offset(cx, cy),
+                            alpha = 204f / 255f * ea
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = r - 0.6f * dpPx,
+                            center = Offset(cx, cy),
+                            alpha = 58f / 255f * ea,
+                            style = Stroke(width = 1.2f * dpPx)
+                        )
+                    }
+                    if (deckTopY < size.height) {
+                        drawRect(
+                            color = fill,
+                            topLeft = Offset(0f, deckTopY),
+                            size = Size(w, size.height - deckTopY),
+                            alpha = 204f / 255f * ea
+                        )
+                    }
+
+                    // Ticks: minor tiap 0.1 log2, major bila |ln(z/preset)| < 0.045.
+                    val logMin = ln(safeMin) / Ln2
+                    val logMax = ln(safeMax) / Ln2
+                    var d = ceil(logMin / 0.1) * 0.1
+                    while (d <= logMax + 1e-4) {
+                        val z = exp(d * Ln2).toFloat()
+                        val ang = (ln(max(0.1f, z) / max(0.1f, zoom)) / Ln2 * WheelAnglePerDoublingDeg).toFloat()
+                        if (abs(ang) <= WheelTickSpanDeg) {
+                            val fade = 1f - wheelClamp((abs(ang) - 42f) / 16f, 0f, 1f)
+                            val isMajor = presets.any { abs(ln(max(0.1f, z) / max(0.1f, it))) < 0.045f }
+                            val alpha = (if (isMajor) 235f else 82f) / 255f * ea * fade
+                            if (alpha > 0.004f) {
+                                val rad = Math.toRadians((ang - 90).toDouble())
+                                val cosV = cos(rad).toFloat()
+                                val sinV = sin(rad).toFloat()
+                                val outer = r - 6f * dpPx
+                                val inner = if (isMajor) r - 21f * dpPx else r - 15f * dpPx
+                                drawLine(
+                                    color = Color.White,
+                                    start = Offset(cx + outer * cosV, cy + outer * sinV),
+                                    end = Offset(cx + inner * cosV, cy + inner * sinV),
+                                    strokeWidth = (if (isMajor) 1.6f else 1f) * dpPx,
+                                    cap = StrokeCap.Round,
+                                    alpha = alpha
+                                )
+                            }
+                        }
+                        d += 0.1
+                    }
+
+                    // Label preset: 13.5sp bold @ r-38dp + focal 9.5sp @ r-52dp, ikut rotasi arc.
+                    for (p in presets) {
+                        val ang = (ln(max(0.1f, p) / max(0.1f, zoom)) / Ln2 * WheelAnglePerDoublingDeg).toFloat()
+                        if (abs(ang) <= 52f) {
+                            val fade = wheelClamp((abs(ang) - 10f) / 8f, 0f, 1f) * ea *
+                                (1f - wheelClamp((abs(ang) - 38f) / 14f, 0f, 1f))
+                            if (fade >= 0.04f) {
+                                val label = layout(wheelFormatZoom(p, false), wheelSp(13.5f), shadowed = false, bold = true)
+                                val focalText = "${max(10, (WheelBaseFocalMm * p).roundToInt())}MM"
+                                val sub = layout(focalText, wheelSp(9.5f), shadowed = false, bold = false)
+                                withTransform({ rotate(degrees = ang, pivot = Offset(cx, cy)) }) {
+                                    drawText(
+                                        textLayoutResult = label,
+                                        color = Color.White,
+                                        alpha = 230f / 255f * fade,
+                                        topLeft = Offset(
+                                            cx - label.size.width / 2f,
+                                            cy - (r - 38f * dpPx) - label.firstBaseline
+                                        )
+                                    )
+                                    drawText(
+                                        textLayoutResult = sub,
+                                        color = Color.White,
+                                        alpha = 122f / 255f * fade,
+                                        topLeft = Offset(
+                                            cx - sub.size.width / 2f,
+                                            cy - (r - 52f * dpPx) - sub.firstBaseline
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Pointer: segitiga accent di apex (persis geometri SmoothCam).
+                    pointerPath.reset()
+                    pointerPath.moveTo(cx, cy - r + 15f * dpPx)
+                    pointerPath.lineTo(cx - 3.2f * dpPx, cy - r + 3f * dpPx)
+                    pointerPath.lineTo(cx + 3.2f * dpPx, cy - r + 3f * dpPx)
+                    pointerPath.close()
+                    drawPath(pointerPath, accentColor, alpha = ea)
+
+                    // Nilai aktif: 16.5sp bold accent @ apex+40dp + focal 10sp @ apex+54dp.
+                    val active = layout(wheelFormatZoom(zoom, true), wheelSp(16.5f), shadowed = false, bold = true)
+                    drawText(
+                        textLayoutResult = active,
+                        color = accentColor,
+                        alpha = ea,
+                        topLeft = Offset(
+                            cx - active.size.width / 2f,
+                            cy - r + 40f * dpPx - active.firstBaseline
+                        )
+                    )
+                    val mmText = "${max(10, (WheelBaseFocalMm * zoom).roundToInt())}MM"
+                    val mm = layout(mmText, wheelSp(10f), shadowed = false, bold = false)
+                    drawText(
+                        textLayoutResult = mm,
+                        color = accentColor,
+                        alpha = 200f / 255f * ea,
+                        topLeft = Offset(
+                            cx - mm.size.width / 2f,
+                            cy - r + 54f * dpPx - mm.firstBaseline
+                        )
+                    )
+                }
+            }
+
+            // ---- Pill ringan (drawCompactPill) ----
+            val fade = 1f - min(1f, e * 1.8f)
+            if (fade > 0.02f && pillStops.isNotEmpty()) {
+                val spacing = 40f * dpPx
+                val circleR = 17f * dpPx
+                val span = (pillStops.size - 1) * spacing
+                val firstX = cx - span * 0.5f
+                val closest = nearestPresetIndex(zoom, pillStops)
+                for (i in pillStops.indices) {
+                    val x = firstX + i * spacing
+                    if (i == closest) {
+                        drawCircle(
+                            color = Color(0xFF222224),
+                            radius = circleR,
+                            center = Offset(x, pillCenterY),
+                            alpha = 217f / 255f * fade
+                        )
+                        val t = layout(wheelFormatZoom(zoom, true), wheelSp(13f), shadowed = true, bold = true)
+                        drawText(
+                            textLayoutResult = t,
+                            color = accentColor,
+                            alpha = fade,
+                            topLeft = Offset(x - t.size.width / 2f, pillCenterY - t.size.height / 2f)
+                        )
+                    } else {
+                        val t = layout(wheelFormatZoom(pillStops[i], false), wheelSp(13f), shadowed = true, bold = true)
+                        drawText(
+                            textLayoutResult = t,
+                            color = Color.White,
+                            alpha = 245f / 255f * fade,
+                            topLeft = Offset(x - t.size.width / 2f, pillCenterY - t.size.height / 2f)
+                        )
+                    }
+                }
+            }
+        }
+        // Permukaan gesture terpisah dari kanvas: saat tertutup hanya setinggi area pill, jadi
+        // area dome di atas bar tidak memblokir gesture preview. Hanya tinggi yang berubah
+        // (tumbuh ke atas), x tetap, sehingga scrub yang sedang berjalan tidak melompat.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(if (expanded) ZoomWheelOverlayHeight else ZoomWheelCollapsedHitHeight)
             .pointerInput(Unit) {
                 val dpPx = 1.dp.toPx()
                 val slopPx = 8f * dpPx
@@ -392,7 +636,7 @@ private fun ZoomWheel(
                 fun pillCenterY(): Float = size.height.toFloat() - ZoomPillHeight.toPx() / 2f
 
                 fun isInsidePill(x: Float, y: Float, w: Float): Boolean {
-                    val count = pillStops.size
+                    val count = latestPillStops.size
                     if (count == 0) return false
                     val spacing = 40f * dpPx
                     val circleR = 17f * dpPx
@@ -400,7 +644,7 @@ private fun ZoomWheel(
                     val total = 2f * circleR + span + 12f * dpPx
                     val left = w / 2f - total * 0.5f
                     val right = left + total
-                    val half = ZoomPillHeight.toPx() / 2f
+                    val half = 19f * dpPx // pillRect 38dp ala ZoomWheelView
                     val cy = pillCenterY()
                     return x >= left - pillPadX && x <= right + pillPadX &&
                         y >= cy - half - pillPadY && y <= cy + half + pillPadY
@@ -422,6 +666,7 @@ private fun ZoomWheel(
                     var lastScrubHapticMs = 0L
                     var lastScrubLog = 0f
 
+                    try {
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.firstOrNull { it.pressed }
@@ -432,9 +677,9 @@ private fun ZoomWheel(
                                 val pos = up?.position ?: downPos
                                 if (!movedEnough && downPos != null && pos != null) {
                                     if (!expanded) {
-                                        if (pressedPresetIdx in pillStops.indices) {
+                                        if (pressedPresetIdx in latestPillStops.indices) {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onPresetTapped(pillStops[pressedPresetIdx])
+                                            latestOnPresetTapped(latestPillStops[pressedPresetIdx])
                                         }
                                     } else {
                                         val w = size.width.toFloat()
@@ -444,26 +689,23 @@ private fun ZoomWheel(
                                         ).toFloat()
                                         var target = wheelClamp(
                                             currentZoom * 2f.pow(degrees / WheelAnglePerDoublingDeg),
-                                            safeMin, safeMax
+                                            latestSafeMin, latestSafeMax
                                         )
-                                        val nearest = nearestPresetIndex(target, presets)
+                                        val nearest = nearestPresetIndex(target, latestPresets)
                                         if (nearest >= 0) {
                                             val presetAngle = (
-                                                ln(max(0.1f, presets[nearest]) / max(0.1f, currentZoom)) /
+                                                ln(max(0.1f, latestPresets[nearest]) / max(0.1f, currentZoom)) /
                                                     Ln2 * WheelAnglePerDoublingDeg
                                                 ).toFloat()
                                             if (abs(presetAngle - degrees) < arcTapSnapDeg) {
-                                                target = presets[nearest]
+                                                target = latestPresets[nearest]
                                             }
                                         }
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onPresetTapped(target)
+                                        latestOnPresetTapped(target)
                                     }
                                 }
-                                scrubbing = false
-                                if (expanded) {
-                                    collapseAt = SystemClock.uptimeMillis() + 1500L
-                                }
+                                // scrubbing & re-arm auto-collapse (1500ms) dibereskan di finally.
                             }
                             break
                         }
@@ -493,7 +735,7 @@ private fun ZoomWheel(
                                         lastX = pos.x
                                         movedEnough = false
                                         pressedPresetIdx = -1
-                                        collapseAt = SystemClock.uptimeMillis() + 1500L
+                                        collapseAt = 0L // removeCallbacks(autoCollapseTask)
                                     } else {
                                         // Di luar band saat dome terbuka: konsumsi diam-diam
                                         // agar tidak bocor ke gesture lain.
@@ -506,11 +748,11 @@ private fun ZoomWheel(
                                     lastX = pos.x
                                     movedEnough = false
                                     val spacing = 40f * dpPx
-                                    val span = (pillStops.size - 1) * spacing
+                                    val span = (latestPillStops.size - 1) * spacing
                                     val firstX = w / 2f - span * 0.5f
                                     var best = pillSnapPx
                                     pressedPresetIdx = -1
-                                    for (i in pillStops.indices) {
+                                    for (i in latestPillStops.indices) {
                                         val d = abs(pos.x - (firstX + i * spacing))
                                         if (d < best) {
                                             best = d
@@ -542,13 +784,13 @@ private fun ZoomWheel(
                                     // ARAH sesuai SmoothCam: zoom *= 2^(-dx/145dp).
                                     val z = wheelClamp(
                                         currentZoom * 2f.pow(-dx / dragPerDoublingPx),
-                                        safeMin, safeMax
+                                        latestSafeMin, latestSafeMax
                                     )
                                     currentZoom = z
                                     // Haptic detent/scrub ala SmoothCam (log natural).
-                                    val nearest = nearestPresetIndex(z, presets)
+                                    val nearest = nearestPresetIndex(z, latestPresets)
                                     val logDist = if (nearest >= 0) {
-                                        abs(ln(z / presets[nearest]))
+                                        abs(ln(z / latestPresets[nearest]))
                                     } else Float.MAX_VALUE
                                     val now = SystemClock.uptimeMillis()
                                     if (logDist < 0.035f && nearest != lastHapticPreset) {
@@ -567,184 +809,21 @@ private fun ZoomWheel(
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
                                     }
-                                    onScrubZoom(z)
+                                    latestOnScrubZoom(z)
                                 }
                             }
                         }
                     }
-                }
-            }
-    ) {
-        val w = size.width
-        if (w <= 0f || size.height <= 0f) return@Canvas
-        val dpPx = 1.dp.toPx()
-        val e = expandProgress.value
-        val cx = w / 2f
-        val r = max(w * 0.64f, 235f * dpPx)
-        val cy = 8f * dpPx + r
-        val deckTopY = size.height - CameraControlsLayoutDefaults.ZoomBarHeight.toPx()
-        val pillCenterY = size.height - ZoomPillHeight.toPx() / 2f
-        val zoom = currentZoom
-
-        // ---- Dome (drawRadialArc) ----
-        if (e > 0.01f) {
-            val fill = Color(0xFF141416)
-            withTransform({ translate(0f, (1f - e) * 48f * dpPx) }) {
-                clipRect(0f, 0f, w, deckTopY) {
-                    drawCircle(
-                        color = fill,
-                        radius = r,
-                        center = Offset(cx, cy),
-                        alpha = 204f / 255f * e
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = r - 0.6f * dpPx,
-                        center = Offset(cx, cy),
-                        alpha = 58f / 255f * e,
-                        style = Stroke(width = 1.2f * dpPx)
-                    )
-                }
-                if (deckTopY < size.height) {
-                    drawRect(
-                        color = fill,
-                        topLeft = Offset(0f, deckTopY),
-                        size = Size(w, size.height - deckTopY),
-                        alpha = 204f / 255f * e
-                    )
-                }
-
-                // Ticks: minor tiap 0.1 log2, major bila |ln(z/preset)| < 0.045.
-                val logMin = ln(safeMin) / Ln2
-                val logMax = ln(safeMax) / Ln2
-                var d = ceil(logMin / 0.1) * 0.1
-                while (d <= logMax + 1e-4) {
-                    val z = exp(d * Ln2).toFloat()
-                    val ang = (ln(max(0.1f, z) / max(0.1f, zoom)) / Ln2 * WheelAnglePerDoublingDeg).toFloat()
-                    if (abs(ang) <= WheelTickSpanDeg) {
-                        val fade = 1f - wheelClamp((abs(ang) - 42f) / 16f, 0f, 1f)
-                        val isMajor = presets.any { abs(ln(max(0.1f, z) / max(0.1f, it))) < 0.045f }
-                        val alpha = (if (isMajor) 235f else 82f) / 255f * e * fade
-                        if (alpha > 0.004f) {
-                            val rad = Math.toRadians((ang - 90).toDouble())
-                            val cosV = cos(rad).toFloat()
-                            val sinV = sin(rad).toFloat()
-                            val outer = r - 6f * dpPx
-                            val inner = if (isMajor) r - 21f * dpPx else r - 15f * dpPx
-                            drawLine(
-                                color = Color.White,
-                                start = Offset(cx + outer * cosV, cy + outer * sinV),
-                                end = Offset(cx + inner * cosV, cy + inner * sinV),
-                                strokeWidth = (if (isMajor) 1.6f else 1f) * dpPx,
-                                cap = StrokeCap.Round,
-                                alpha = alpha
-                            )
-                        }
-                    }
-                    d += 0.1
-                }
-
-                // Label preset: 13.5sp bold @ r-38dp + focal 9.5sp @ r-52dp, ikut rotasi arc.
-                for (p in presets) {
-                    val ang = (ln(max(0.1f, p) / max(0.1f, zoom)) / Ln2 * WheelAnglePerDoublingDeg).toFloat()
-                    if (abs(ang) <= 52f) {
-                        val fade = wheelClamp((abs(ang) - 10f) / 8f, 0f, 1f) * e *
-                            (1f - wheelClamp((abs(ang) - 38f) / 14f, 0f, 1f))
-                        if (fade >= 0.04f) {
-                            val label = layout(wheelFormatZoom(p, false), 13.5.sp, shadowed = false, bold = true)
-                            val focalText = "${max(10, (WheelBaseFocalMm * p).roundToInt())}MM"
-                            val sub = layout(focalText, 9.5.sp, shadowed = false, bold = false)
-                            withTransform({ rotate(degrees = ang, pivot = Offset(cx, cy)) }) {
-                                drawText(
-                                    textLayoutResult = label,
-                                    color = Color.White,
-                                    alpha = 230f / 255f * fade,
-                                    topLeft = Offset(
-                                        cx - label.size.width / 2f,
-                                        cy - (r - 38f * dpPx) - label.size.height / 2f
-                                    )
-                                )
-                                drawText(
-                                    textLayoutResult = sub,
-                                    color = Color.White,
-                                    alpha = 122f / 255f * fade,
-                                    topLeft = Offset(
-                                        cx - sub.size.width / 2f,
-                                        cy - (r - 52f * dpPx) - sub.size.height / 2f
-                                    )
-                                )
-                            }
+                    } finally {
+                        // Jalan juga saat gesture dibatalkan / coroutine dihentikan.
+                        if (owned) {
+                            if (scrubbing) lastScrubEndMs = SystemClock.uptimeMillis()
+                            scrubbing = false
+                            if (expanded) collapseAt = SystemClock.uptimeMillis() + 1500L
                         }
                     }
                 }
-
-                // Pointer: segitiga accent di apex (persis geometri SmoothCam).
-                pointerPath.reset()
-                pointerPath.moveTo(cx, cy - r + 15f * dpPx)
-                pointerPath.lineTo(cx - 3.2f * dpPx, cy - r + 3f * dpPx)
-                pointerPath.lineTo(cx + 3.2f * dpPx, cy - r + 3f * dpPx)
-                pointerPath.close()
-                drawPath(pointerPath, accentColor, alpha = e)
-
-                // Nilai aktif: 16.5sp bold accent @ apex+40dp + focal 10sp @ apex+54dp.
-                val active = layout(wheelFormatZoom(zoom, true), 16.5.sp, shadowed = false, bold = true)
-                drawText(
-                    textLayoutResult = active,
-                    color = accentColor,
-                    alpha = e,
-                    topLeft = Offset(
-                        cx - active.size.width / 2f,
-                        cy - r + 40f * dpPx - active.size.height / 2f
-                    )
-                )
-                val mmText = "${max(10, (WheelBaseFocalMm * zoom).roundToInt())}MM"
-                val mm = layout(mmText, 10.sp, shadowed = false, bold = false)
-                drawText(
-                    textLayoutResult = mm,
-                    color = accentColor,
-                    alpha = 200f / 255f * e,
-                    topLeft = Offset(
-                        cx - mm.size.width / 2f,
-                        cy - r + 54f * dpPx - mm.size.height / 2f
-                    )
-                )
             }
-        }
-
-        // ---- Pill ringan (drawCompactPill) ----
-        val fade = 1f - min(1f, e * 1.8f)
-        if (fade > 0.02f && pillStops.isNotEmpty()) {
-            val spacing = 40f * dpPx
-            val circleR = 17f * dpPx
-            val span = (pillStops.size - 1) * spacing
-            val firstX = cx - span * 0.5f
-            val closest = nearestPresetIndex(zoom, pillStops)
-            for (i in pillStops.indices) {
-                val x = firstX + i * spacing
-                if (i == closest) {
-                    drawCircle(
-                        color = Color(0xFF222224),
-                        radius = circleR,
-                        center = Offset(x, pillCenterY),
-                        alpha = 217f / 255f * fade
-                    )
-                    val t = layout(wheelFormatZoom(zoom, true), 13.sp, shadowed = true, bold = true)
-                    drawText(
-                        textLayoutResult = t,
-                        color = accentColor,
-                        alpha = fade,
-                        topLeft = Offset(x - t.size.width / 2f, pillCenterY - t.size.height / 2f)
-                    )
-                } else {
-                    val t = layout(wheelFormatZoom(pillStops[i], false), 13.sp, shadowed = true, bold = true)
-                    drawText(
-                        textLayoutResult = t,
-                        color = Color.White,
-                        alpha = fade,
-                        topLeft = Offset(x - t.size.width / 2f, pillCenterY - t.size.height / 2f)
-                    )
-                }
-            }
-        }
+        )
     }
 }
