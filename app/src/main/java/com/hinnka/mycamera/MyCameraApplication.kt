@@ -12,6 +12,7 @@ import com.hinnka.mycamera.raw.RawColorCalibrationPolicy
 import com.hinnka.mycamera.screencapture.PhantomPipPreviewCoordinator
 import com.hinnka.mycamera.update.AppUpdateManager
 import com.hinnka.mycamera.utils.BuglyHelper
+import com.hinnka.mycamera.utils.DeviceTier
 import com.hinnka.mycamera.utils.DeviceUtil
 import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.utils.StartupTrace

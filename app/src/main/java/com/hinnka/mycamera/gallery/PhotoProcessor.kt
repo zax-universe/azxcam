@@ -1159,7 +1159,7 @@ class PhotoProcessor(
             val colorCorrection = resolveColorCorrection(metadata)
             // Tier ENTRY + big bitmap (>25% heap): proses LUT pada resolusi internal lebih rendah,
             // lalu kembalikan ke resolusi output asli. Intermediates di-recycle di finally.
-            fun reducedInternal(block: (Bitmap) -> Bitmap): Bitmap {
+            inline fun <T> reducedInternal(block: (Bitmap) -> T): T {
                 if (forDetailTiles || !DeviceTier.shouldReduceProcessingResolution(input.allocationByteCount.toLong())) {
                     return block(result)
                 }

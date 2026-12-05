@@ -626,6 +626,25 @@ class StabilizationEngine private constructor(
      * reference tracks the slow camera intent (panning) via the speed-aware
      * time constant; the residual above it is what gets cancelled.
      */
+    private fun quaternionDeltaEuler(out: Orientation) {
+        // Gap qSmoothed^-1 ⊗ qMeasured as small-angle euler in device axes:
+        // pitch = rotation about X, yaw = about Y, roll = about Z (matches
+        // the gyro mapping wx→pitch, wy→yaw, wz→roll used in integrate()).
+        val w = qSmoothed[0]; val x = qSmoothed[1]; val y = qSmoothed[2]; val z = qSmoothed[3]
+        val iw = w; val ix = -x; val iy = -y; val iz = -z
+        val mx = qMeasured[0]; val my = qMeasured[1]; val mz = qMeasured[2]; val mzz = qMeasured[3]
+        val dw = iw * mx - ix * my - iy * mz - iz * mzz
+        val dx = iw * my + ix * mx + iy * mzz - iz * mz
+        val dy = iw * mz - ix * mzz + iy * mx + iz * my
+        val dz = iw * mzz + ix * mz - iy * my + iz * mx
+        val gapNorm = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        val angle = 2f * atan2(gapNorm, dw)
+        val s = if (gapNorm > 1e-9f) angle / gapNorm else 0f
+        out.pitch = dx * s
+        out.yaw = dy * s
+        out.roll = dz * s
+    }
+
     private fun correctionAt(tNs: Long): Orientation {
         val c = Orientation(0f, 0f, 0f)
         synchronized(lock) {
