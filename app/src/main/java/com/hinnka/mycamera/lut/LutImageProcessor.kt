@@ -1537,7 +1537,11 @@ class LutImageProcessor(context: Context? = null) {
         GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixelBuffer)
         pixelBuffer.position(0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        val output = createBitmap(width, height, colorSpace = bitmap.colorSpace)
+        val output = createBitmap(
+            width,
+            height,
+            colorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB),
+        )
         output.copyPixelsFromBuffer(pixelBuffer)
         return output
     }
