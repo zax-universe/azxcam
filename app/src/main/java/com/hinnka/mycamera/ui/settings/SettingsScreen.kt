@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -80,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -184,6 +186,7 @@ import com.hinnka.mycamera.ui.components.rawDcpLensOptions
 import com.hinnka.mycamera.ui.components.rememberBackgroundPainter
 import com.hinnka.mycamera.update.AppUpdateManager
 import com.hinnka.mycamera.utils.DeviceUtil
+import com.hinnka.mycamera.utils.CrashLogger
 import com.hinnka.mycamera.viewmodel.CameraViewModel
 import com.hinnka.mycamera.video.VideoInputMode
 import com.hinnka.mycamera.video.VideoRecordingPath
@@ -3345,6 +3348,8 @@ fun SettingsScreen(
                 }
             }
 
+                CrashReportSection()
+
                 Spacer(modifier = Modifier.height(32.dp))
             }
         }
@@ -3618,6 +3623,94 @@ private fun SettingsCategoryOverview(
             ).joinToString(" · "),
             onClick = { onPageSelected(SettingsPage.HELP_ABOUT) }
         )
+    }
+}
+
+@Composable
+private fun CrashReportSection() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val crashFiles = remember(refreshKey) { CrashLogger.listCrashFiles(context) }
+
+    SettingsSection(
+        title = stringResource(R.string.settings_crash_report_title),
+        description = stringResource(R.string.settings_crash_report_description)
+    ) {
+        if (crashFiles.isEmpty()) {
+            Text(
+                text = stringResource(R.string.settings_crash_report_empty),
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        } else {
+            crashFiles.forEach { file ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val content = try {
+                                file.readText()
+                            } catch (e: Exception) {
+                                file.name + ": read failed"
+                            }
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                putExtra(Intent.EXTRA_TEXT, content)
+                            }
+                            try {
+                                context.startActivity(
+                                    Intent.createChooser(sendIntent, file.name).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } catch (e: Exception) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    R.string.settings_crash_report_share_failed,
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = file.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                                .format(java.util.Date(file.lastModified())),
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = stringResource(R.string.settings_crash_report_share),
+                        tint = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.1f),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
+            Text(
+                text = stringResource(R.string.settings_crash_report_hint),
+                color = Color.White.copy(alpha = 0.5f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
     }
 }
 

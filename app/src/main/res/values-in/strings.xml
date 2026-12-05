@@ -544,4 +544,11 @@
     <string name="settings_horizon_lock_360">360°</string>
     <string name="oem_eis_title">OEM EIS (Super Stabilization)</string>
     <string name="oem_eis_description">Eksperimental: mengirim key stabilisasi vendor yang tidak terdokumentasi (Qualcomm EISv3/Realtime, Samsung VDIS, OPPO/Oplus, Motorola, Sony) ke HAL kamera untuk preview dan video. Diabaikan otomatis di perangkat yang tidak mendukung, sehingga chip EIS hanya muncul bila perangkat benar-benar menerima key-nya. Tidak bisa digabung dengan EIS giro aplikasi — mengaktifkan salah satu akan mematikan yang lain.</string>
+
+    <string name="settings_crash_report_title">Laporan crash</string>
+    <string name="settings_crash_report_description">Laporan tersimpan saat aplikasi crash. Ketuk salah satu untuk membagikan isinya (misal via WhatsApp) supaya kami bisa memperbaikinya.</string>
+    <string name="settings_crash_report_empty">Belum ada laporan crash.</string>
+    <string name="settings_crash_report_share">Bagikan laporan crash</string>
+    <string name="settings_crash_report_share_failed">Tidak bisa membuka dialog bagikan</string>
+    <string name="settings_crash_report_hint">Ketuk file crash di atas untuk mengirim isinya via WhatsApp/e-mail.</string>
 </resources>

@@ -12,6 +12,7 @@ import com.hinnka.mycamera.raw.RawColorCalibrationPolicy
 import com.hinnka.mycamera.screencapture.PhantomPipPreviewCoordinator
 import com.hinnka.mycamera.update.AppUpdateManager
 import com.hinnka.mycamera.utils.BuglyHelper
+import com.hinnka.mycamera.utils.CrashLogger
 import com.hinnka.mycamera.utils.DeviceTier
 import com.hinnka.mycamera.utils.DeviceUtil
 import com.hinnka.mycamera.utils.PLog
@@ -30,6 +31,9 @@ class MyCameraApplication : Application() {
         super.onCreate()
         StartupTrace.mark("Application.onCreate start")
         instance = this
+        StartupTrace.measure("CrashLogger.install") {
+            CrashLogger.install(this)
+        }
         StartupTrace.measure("DeviceTier.audit") {
             DeviceTier.audit(this)
         }
@@ -56,6 +60,20 @@ class MyCameraApplication : Application() {
         applicationScope.launch {
             StartupTrace.measure("Application.first userPreferences load") {
                 userPreferencesRepository.userPreferences.first()
+            }
+            applicationScope.launch {
+                // Keep a live camera-condition snapshot for CrashLogger so each
+                // crash file records the mode/EIS/horizon state at crash time.
+                userPreferencesRepository.userPreferences.collect { prefs ->
+                    CrashLogger.setCameraCondition(
+                        "captureMode=${prefs.captureMode}, eis=" +
+                            "gyro=${prefs.gyroVideoEisEnabled}/vendor=${prefs.vendorEisEnabled}/" +
+                            "superStab=${prefs.oppoSuperStabilizationEnabled}, " +
+                            "stabilizedPreview=${prefs.stabilizedPreviewEnabled}, " +
+                            "horizonLock=${prefs.horizonLockMode}, " +
+                            "videoStabMode=${prefs.videoStabilizationMode}"
+                    )
+                }
             }
             userPreferencesRepository.userPreferences.map { it.phantomMode }.distinctUntilChanged()
                 .collect { phantomMode ->

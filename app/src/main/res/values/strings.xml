@@ -1615,4 +1615,11 @@
     <string name="frequent_filters">Frequent</string>
     <string name="camera_looks_more">More</string>
     <string name="camera_looks_collapse">Collapse</string>
+
+    <string name="settings_crash_report_title">Crash reports</string>
+    <string name="settings_crash_report_description">Saved reports when the app crashed. Tap one to share the contents (e.g. via WhatsApp) so we can fix it.</string>
+    <string name="settings_crash_report_empty">No crash reports saved.</string>
+    <string name="settings_crash_report_share">Share crash report</string>
+    <string name="settings_crash_report_share_failed">Could not open the share dialog</string>
+    <string name="settings_crash_report_hint">Tap a crash file above to send its contents via WhatsApp/e-mail.</string>
 </resources>

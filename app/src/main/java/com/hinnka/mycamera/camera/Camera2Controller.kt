@@ -3900,12 +3900,14 @@ class Camera2Controller(private val context: Context) {
                         }
                     }
                 )
+                PLog.i(TAG, "video session: applying initial session parameters (includeVendor=${!forceWithoutVendorSessionParameters}, vendorEis=${isVendorEisEnabled()})")
                 vendorSessionParametersApplied = applyInitialSessionParameters(
                     sessionConfig = sessionConfig,
                     device = device,
                     templateType = templateType,
                     includeVendorSessionParameters = !forceWithoutVendorSessionParameters
                 ).usedVendorParameters
+                PLog.i(TAG, "video session: createCaptureSession(sessionConfig) requested, vendorParamsApplied=$vendorSessionParametersApplied")
                 device.createCaptureSession(sessionConfig)
                 return
             }
@@ -4399,13 +4401,26 @@ class Camera2Controller(private val context: Context) {
         val shouldApplyStandardSessionParameters = shouldApplyQualitySessionParameters ||
             sessionKeys?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE) == true ||
                 sessionKeys?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE) == true
+        // Guard: vendor/OEM session-parameter lookups (e.g. Qualcomm EIS keys) can
+        // throw on some devices; a throw here would escape session creation during
+        // a VIDEO reconfig. Degrade to no vendor session parameters instead.
         val vendorSessionValues = if (includeVendorSessionParameters) {
-            forcedVendorSessionParameterValues(state)
+            try {
+                forcedVendorSessionParameterValues(state)
+            } catch (e: Exception) {
+                PLog.w(TAG, "Vendor session parameter values lookup failed; skipping", e)
+                emptyMap()
+            }
         } else {
             emptyMap()
         }
         val customVendorSessionKeys = if (includeVendorSessionParameters) {
-            customVendorSessionParameterKeys(state)
+            try {
+                customVendorSessionParameterKeys(state)
+            } catch (e: Exception) {
+                PLog.w(TAG, "Custom vendor session keys lookup failed; skipping", e)
+                emptyList()
+            }
         } else {
             emptyList()
         }
