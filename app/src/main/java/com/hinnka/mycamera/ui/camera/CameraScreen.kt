@@ -110,6 +110,7 @@ import com.hinnka.mycamera.model.LutSelectorMode
 import com.hinnka.mycamera.raw.SpectralFilmSelection
 import com.hinnka.mycamera.ui.components.*
 import com.hinnka.mycamera.utils.OrientationObserver
+import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.viewmodel.CameraViewModel
 import com.hinnka.mycamera.viewmodel.GalleryViewModel
 import com.hinnka.mycamera.video.CaptureMode
@@ -668,7 +669,14 @@ fun CameraScreen(
         previewTransitionSawPause = false
         scope.launch {
             withFrameNanos { }
-            onSwitch()
+            // Guard: a mode-switch failure (controller error, LUT load crash,
+            // camera reopen race) must not take the app down — the preview
+            // transition still ends and the user stays on the previous mode.
+            try {
+                onSwitch()
+            } catch (e: Throwable) {
+                PLog.e("CameraScreen", "Mode switch failed; keeping previous mode", e)
+            }
         }
     }
 

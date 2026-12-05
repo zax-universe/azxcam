@@ -237,7 +237,20 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         currentPreviewStabilizationStrength = normalizedStrength
         currentPreviewStabilizationLookahead = normalizedLookahead
         queueEvent {
-            renderer.setPreviewStabilization(useCase, normalizedStrength, normalizedLookahead)
+            // Guard: a failure here (native EIS engine error, GL issue, unexpected
+            // session state while entering VIDEO) must not kill the GL thread —
+            // fall back to an unstabilized preview instead.
+            try {
+                renderer.setPreviewStabilization(useCase, normalizedStrength, normalizedLookahead)
+            } catch (e: Throwable) {
+                PLog.e(TAG, "setPreviewStabilization($useCase) failed; falling back to plain preview", e)
+                currentPreviewStabilizationUseCase = null
+                try {
+                    renderer.setPreviewStabilization(null, normalizedStrength, normalizedLookahead)
+                } catch (fallbackError: Throwable) {
+                    PLog.e(TAG, "setPreviewStabilization fallback also failed", fallbackError)
+                }
+            }
             requestRender()
         }
     }

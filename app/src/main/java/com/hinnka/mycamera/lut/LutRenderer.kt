@@ -3102,22 +3102,45 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun recreatePreviewStabilizationSession() {
-        stabilizationSession?.stop()
+        // Guard: session teardown/creation failures (native engine error, camera
+        // generation changed mid-switch) must not propagate onto the GL thread —
+        // degrade to an unstabilized preview session instead of crashing.
+        try {
+            stabilizationSession?.stop()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "stabilizationSession.stop failed; continuing", e)
+        }
+        stabilizationSession = null
         mgcEisPresentationTransform.reset()
-        stabilizationSession = previewStabilizationUseCase?.let { useCase ->
-            stabilizationCoordinator?.createSession(
-                useCase = useCase,
-                strength = previewStabilizationStrength,
-                frameWidth = stabilizationInputWidth,
-                frameHeight = stabilizationInputHeight,
-                lookaheadFrames = previewStabilizationLookahead,
-                onFrameAvailable = { onRequestRender?.invoke() },
-            )
+        stabilizationSession = try {
+            previewStabilizationUseCase?.let { useCase ->
+                stabilizationCoordinator?.createSession(
+                    useCase = useCase,
+                    strength = previewStabilizationStrength,
+                    frameWidth = stabilizationInputWidth,
+                    frameHeight = stabilizationInputHeight,
+                    lookaheadFrames = previewStabilizationLookahead,
+                    onFrameAvailable = { onRequestRender?.invoke() },
+                )
+            }
+        } catch (e: Throwable) {
+            PLog.e(TAG, "stabilization session creation failed; preview stays unstabilized", e)
+            null
         }
         val sharedVideoPreview = previewStabilizationUseCase == StabilizationUseCase.VIDEO &&
             sharedRgbConsumer?.isActive == true
-        stabilizationSessionStarted = !renderingPaused && !sharedVideoPreview &&
-            stabilizationSession?.start() == true
+        stabilizationSessionStarted = try {
+            !renderingPaused && !sharedVideoPreview &&
+                stabilizationSession?.start() == true
+        } catch (e: Throwable) {
+            PLog.e(TAG, "stabilization session start failed; preview stays unstabilized", e)
+            try {
+                stabilizationSession?.stop()
+            } catch (stopError: Throwable) {
+                PLog.w(TAG, "stabilizationSession cleanup stop failed", stopError)
+            }
+            false
+        }
         currentCameraTextureSource = PreviewColorTextureSource.EXTERNAL_OES
         currentCameraTextureTarget = GLES11Ext.GL_TEXTURE_EXTERNAL_OES
         currentCameraTextureId = cameraTextureId

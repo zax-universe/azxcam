@@ -1193,11 +1193,27 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (captureModeWillChange) {
             if (targetCaptureMode == CaptureMode.VIDEO) {
                 // Photo mode disables the active Log profile without clearing the saved selection.
-                cameraController.setVideoLogProfile(prefs.videoLogProfile)
+                // Guard: a video-entry failure (Log profile/LUT load, camera close race)
+                // must not crash the app — fall back to finishing the mode switch.
+                try {
+                    cameraController.setVideoLogProfile(prefs.videoLogProfile)
+                    resolveLookForMode(prefs, targetCaptureMode)?.let(::applyLut)
+                    currentSurfaceTexture = null
+                    cameraController.closeCamera()
+                } catch (e: Throwable) {
+                    PLog.e(TAG, "Entering video mode failed; recovering", e)
+                    currentSurfaceTexture = null
+                    try {
+                        cameraController.closeCamera()
+                    } catch (closeError: Throwable) {
+                        PLog.e(TAG, "Camera close after video-entry failure also failed", closeError)
+                    }
+                }
+            } else {
+                resolveLookForMode(prefs, targetCaptureMode)?.let(::applyLut)
+                currentSurfaceTexture = null
+                cameraController.closeCamera()
             }
-            resolveLookForMode(prefs, targetCaptureMode)?.let(::applyLut)
-            currentSurfaceTexture = null
-            cameraController.closeCamera()
         }
 
         update.frameId?.let {
