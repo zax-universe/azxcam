@@ -527,7 +527,6 @@
     <string name="hdr_chip_on">HDR ON</string>
     <string name="hdr_chip_off">HDR OFF</string>
     <string name="settings_detail_enhancement">Detail Enhancement</string>
-    <string name="settings_detail_enhancement_description">Menambahkan denoising dan penajaman adaptif saat LUT diterapkan ke foto hasil capture. Kekuatannya menyesuaikan ISO capture.</string>
     <string name="settings_smart_hdr_shadow_lift">Smart HDR · Shadow lift</string>
     <string name="settings_smart_hdr_shadow_lift_description">Menerangkan shadow pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
     <string name="settings_smart_hdr_highlight_recovery">Smart HDR · Pemulihan highlight</string>
