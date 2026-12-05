@@ -2,8 +2,6 @@ package com.hinnka.mycamera.ui.camera
 
 import com.hinnka.mycamera.ui.prefs.preferenceValue
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -20,8 +18,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +35,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -45,13 +42,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -74,9 +69,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -85,13 +78,14 @@ import kotlin.math.sin
  * Layout & behaviour:
  *  - [ZoomButtonRow]: THREE circular buttons per page (iPhone style). Page 1 shows the
  *    3 key stops (lens/intrinsic stops preferred, e.g. 1x 2x 5x; fallback: first 3 stops).
- *    Horizontal swipe left/right pages through the remaining effective stops
- *    (including EXTENDED_ZOOM_STOPS 4/5/7.5/10/15/30) with a snapped, animated page
- *    transition. If the user zooms back below 1.3x while on a later page, the row
- *    auto-returns to page 1. The active stop is marked with a WHITE RING (outline)
- *    around its circular button; other buttons are dark semi-transparent circles.
- *    While actively zooming, the active button's label shows the live zoom ratio
- *    (e.g. 1.5) instead of the stop value. The old dot indicators are removed.
+ *    The row is STATIC: only the current page's 3 buttons are rendered, always fully
+ *    inside the fixed-width window, with NO horizontal drag/pagination gesture
+ *    (horizontal swipes do nothing). Page changes happen only from the dome or
+ *    programmatically; zooming back below 1.3x auto-returns to page 1. The active
+ *    stop is marked with a WHITE RING (outline) around its circular button; other
+ *    buttons are dark semi-transparent circles. While actively zooming, the active
+ *    button's label shows the live zoom ratio (e.g. 1.5) instead of the stop value.
+ *    The old dot indicators are removed.
  *  - [ZoomDialOverlay] (half-sphere dial): kept as-is mechanically, but it now ONLY
  *    appears when the user swipes UP from the button row. It can be dismissed by
  *    swiping down, tapping the dial (non-button area), or the pre-existing 2.5s idle
@@ -118,12 +112,13 @@ enum class ZoomDisplayMode {
 
 internal val ZoomPillHeight = 36.dp
 internal val ZoomDialHeight = 300.dp
+/** Dome diangkat ke atas: dasarnya berada di ATAS baris tombol zoom, sehingga tidak menimpa shutter maupun mode selector. */
+private val ZoomDialLift = ZoomPillHeight + 8.dp
 
 // Tombol zoom gaya iPhone: 3 tombol bulat per halaman
 private const val ZoomButtonPageSize = 3
 private val ZoomButtonSize = 44.dp
 private val ZoomButtonSpacing = 6.dp
-private val ZoomPageGap = 20.dp
 /** Lebar window satu halaman tombol (hanya halaman aktif yang terlihat). */
 internal val ZoomPageWidth = ZoomButtonSize * ZoomButtonPageSize + ZoomButtonSpacing * (ZoomButtonPageSize - 1)
 
@@ -425,137 +420,71 @@ private fun ZoomButtonRow(
     onDialDragEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     val zoomState by rememberUpdatedState(zoomRatio)
-    val pageStepPx = with(density) {
-        (ZoomButtonSize * ZoomButtonPageSize + ZoomButtonSpacing * (ZoomButtonPageSize - 1) + ZoomPageGap).toPx()
-    }
-    val offsetPx = remember { Animatable(0f) }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    // Base shift: window hanya selebar 1 halaman, jadi row penuh harus digeser
-    // agar halaman aktif berada tepat di tengah window (setengah total gap antar halaman)
-    val pageCount = pages.size
-    val interPageGapPx = with(density) { ZoomPageGap.toPx() }
-    val baseShiftPx = ((pageCount - 1).coerceAtLeast(0)) * interPageGapPx / 2f
+    var dialStartZoom by remember { mutableFloatStateOf(1f) }
 
-    // Snap halaman dengan animasi halus setiap kali currentPage berubah
-    LaunchedEffect(currentPage, pages) {
-        dragOffsetPx = 0f
-        offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
-    }
+    // Row STATIS: hanya halaman aktif yang dirender di dalam window selebar satu
+    // halaman. Tidak ada geser horizontal / pagination drag — usap horizontal tidak
+    // melakukan apa pun, dan 3 tombol selalu utuh (tidak terpotong) karena halaman
+    // lain tidak pernah masuk ke dalam window sama sekali.
+    val page = pages.getOrElse(currentPage) { pages.firstOrNull().orEmpty() }
 
-    // Window selebar SATU halaman: hanya pages[currentPage] yang terlihat.
-    // Row penuh (semua halaman) digeser dengan translationX lalu di-clip,
-    // sehingga tombol halaman lain tidak "bocor" ke deretan yang tampil.
     Box(
         modifier = modifier
             .width(ZoomPageWidth)
-            .clipToBounds(),
+            .pointerInput(dialGestureEnabled) {
+                var startY = 0f
+                var started = false
+                detectDragGestures(
+                    onDragStart = {
+                        startY = it.y
+                        started = false
+                    },
+                    onDrag = { change, _ ->
+                        if (!started && dialGestureEnabled) {
+                            // Usap ke atas dari tombol → buka dome
+                            if (change.position.y - startY < -28.dp.toPx()) {
+                                started = true
+                                dialStartZoom = zoomState
+                                onDialOpen()
+                                onDialDragStart()
+                            }
+                        }
+                        if (started) {
+                            change.consume()
+                            val dy = change.position.y - startY
+                            val newZoom = (dialStartZoom * exp(-dy.toDouble() * 0.004f).toFloat())
+                                .coerceIn(0.5f, 100f)
+                            onDialDrag(newZoom)
+                        }
+                    },
+                    onDragEnd = { if (started) onDialDragEnd() },
+                    onDragCancel = { if (started) onDialDragEnd() }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .graphicsLayer { translationX = baseShiftPx + offsetPx.value + dragOffsetPx }
-                .pointerInput(pages, dialGestureEnabled, pageStepPx) {
-                    var startX = 0f
-                    var startY = 0f
-                    var mode = 0 // 0 = belum tentu, 1 = horizontal (pindah halaman), 2 = dome
-                    var dialStartZoom = 1f
-                    val slop = 10.dp.toPx()
-                    val dialThreshold = 28.dp.toPx()
-                    detectDragGestures(
-                        onDragStart = {
-                            startX = it.x
-                            startY = it.y
-                            mode = 0
-                        },
-                        onDrag = { change, amount ->
-                            when (mode) {
-                                0 -> {
-                                    val dx = change.position.x - startX
-                                    val dy = change.position.y - startY
-                                    if (dy < 0 && abs(dy) > dialThreshold && abs(dy) > abs(dx)) {
-                                        if (dialGestureEnabled) {
-                                            mode = 2
-                                            dialStartZoom = zoomState
-                                            onDialOpen()
-                                            onDialDragStart()
-                                        }
-                                    } else if (abs(dx) > slop && abs(dx) > abs(dy)) {
-                                        mode = 1
-                                    }
-                                }
-                                1 -> {
-                                    // Usap horizontal: geser deretan tombol antar halaman
-                                    change.consume()
-                                    dragOffsetPx += amount.x
-                                }
-                                2 -> {
-                                    // Dome terbuka: lanjutkan zoom vertikal seperti pill lama
-                                    change.consume()
-                                    val dy = change.position.y - startY
-                                    val sensitivity = 0.004f
-                                    val newZoom = (dialStartZoom * exp(-dy.toDouble() * sensitivity).toFloat())
-                                        .coerceIn(0.5f, 100f)
-                                    onDialDrag(newZoom)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            page.forEachIndexed { i, entry ->
+                ZoomRoundButton(
+                    entry = entry,
+                    zoomRatio = zoomRatio,
+                    currentCameraId = currentCameraId,
+                    onClick = {
+                        when (entry) {
+                            is ZoomPageItem.Stop -> {
+                                val cameraId = entry.item.targetCameraId(currentCameraId)
+                                if (cameraId != null && cameraId != currentCameraId) {
+                                    onLensSwitch(cameraId)
+                                } else {
+                                    onZoomStopClick(entry.item.zoomRatio)
                                 }
                             }
-                        },
-                        onDragEnd = {
-                            if (mode == 2) onDialDragEnd()
-                            if (mode == 1) {
-                                val visual = offsetPx.value + dragOffsetPx
-                                val target = ((-visual / pageStepPx).roundToInt())
-                                    .coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-                                scope.launch {
-                                    // mulai animasi snap dari posisi visual saat ini
-                                    offsetPx.snapTo(visual)
-                                    dragOffsetPx = 0f
-                                    if (target != currentPage) onPageChange(target)
-                                    else offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
-                                }
-                            }
-                            mode = 0
-                        },
-                        onDragCancel = {
-                            if (mode == 2) onDialDragEnd()
-                            if (mode == 1) {
-                                scope.launch {
-                                    offsetPx.snapTo(offsetPx.value + dragOffsetPx)
-                                    dragOffsetPx = 0f
-                                    offsetPx.animateTo(-currentPage * pageStepPx, tween(220))
-                                }
-                            }
-                            mode = 0
+                            is ZoomPageItem.Macro -> onLensSwitch(entry.camera.cameraId)
                         }
-                    )
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            pages.forEachIndexed { pageIndex, page ->
-                page.forEachIndexed { i, entry ->
-                    ZoomRoundButton(
-                        entry = entry,
-                        zoomRatio = zoomRatio,
-                        currentCameraId = currentCameraId,
-                        onClick = {
-                            when (entry) {
-                                is ZoomPageItem.Stop -> {
-                                    val cameraId = entry.item.targetCameraId(currentCameraId)
-                                    if (cameraId != null && cameraId != currentCameraId) {
-                                        onLensSwitch(cameraId)
-                                    } else {
-                                        onZoomStopClick(entry.item.zoomRatio)
-                                    }
-                                }
-                                is ZoomPageItem.Macro -> onLensSwitch(entry.camera.cameraId)
-                            }
-                        }
-                    )
-                    if (i != page.lastIndex) Spacer(Modifier.width(ZoomButtonSpacing))
-                }
-                if (pageIndex != pages.lastIndex) Spacer(Modifier.width(ZoomPageGap))
+                    }
+                )
+                if (i != page.lastIndex) Spacer(Modifier.width(ZoomButtonSpacing))
             }
         }
     }
@@ -654,11 +583,17 @@ private fun ZoomDialOverlay(
         visible = visible,
         enter = fadeIn(),
         exit = fadeOut(),
-        // requiredHeight: overlay harus 300dp penuh meski parent bar hanya 32dp
-        // (height() biasa akan ter-coerce ke tinggi parent → dome jadi kecil & rusak)
+        // height() (bukan requiredHeight): memaksa node AnimatedVisibility sendiri
+        // berukuran penuh 300dp TANPA peduli constraint parent bar 32dp. Sebelumnya
+        // node ter-coerce ke tinggi parent lalu konten 300dp meluber KE BAWAH dari
+        // atas node → dome menimpa shutter & mode selector. Sekarang node 300dp
+        // di-align BottomCenter (mengembang ke atas) dan di-offset ke atas
+        // ZoomDialLift, sehingga dasar dome berada di atas baris tombol zoom dan
+        // tidak menutupi shutter/mode sama sekali.
         modifier = modifier
+            .offset(y = -ZoomDialLift)
             .fillMaxWidth()
-            .requiredHeight(ZoomDialHeight)
+            .height(ZoomDialHeight)
     ) {
         Box(
             modifier = Modifier
@@ -735,67 +670,64 @@ private fun ZoomDialOverlay(
                     style = Stroke(width = 1.5.dp.toPx())
                 )
 
-                fun angleFor(zoom: Float): Float {
-                    val clamped = zoom.coerceIn(safeMin, safeMax)
-                    val t = ln(clamped.toDouble() / safeMin.toDouble()) /
-                        ln(safeMax.toDouble() / safeMin.toDouble())
-                    if (!t.isFinite()) return 180f
-                    return (180f + 180f * t.toFloat()).coerceIn(180f, 360f)
-                }
-
-                // 主/次刻度（对数映射到 180°..360° 半圆弧）
+                // Skala bergerak ala iOS: zoom saat ini SELALU di 270° (puncak dome).
+                // Saat nilai zoom berubah (drag), ANGKA & TICK bergeser sepanjang busur.
+                val degPerLog2 = 60f // 1 stop (2x) = 60° busur
+                // Tick penggaris: garis kecil rapat (minor) setiap 2.5°, garis besar
+                // (major, dengan label tegak) di stop utama 1x 2x 3x 4x 5x dst.
                 val majorSteps = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 15f, 20f, 30f, 50f)
-                val minorStep = if (safeMax <= 4f) 0.1f else 0.5f
-                var tick = safeMin
+                var angle = 180f
                 var guard = 0
-                while (tick <= safeMax + 0.001f && guard < 200) {
-                    if (!tick.isFinite()) break
-                    val isMajor = majorSteps.any { abs(it - tick) < 0.01f }
-                    val angle = angleFor(tick)
-                    val rad = Math.toRadians(angle.toDouble())
-                    val innerR = radius - (if (isMajor) 18.dp else 9.dp).toPx()
-                    val outerR = radius - 3.dp.toPx()
-                    drawLine(
-                        color = if (isMajor) Color.White.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.35f),
-                        start = Offset(
-                            center.x + innerR * cos(rad).toFloat(),
-                            center.y + innerR * sin(rad).toFloat()
-                        ),
-                        end = Offset(
-                            center.x + outerR * cos(rad).toFloat(),
-                            center.y + outerR * sin(rad).toFloat()
-                        ),
-                        strokeWidth = (if (isMajor) 1.5f else 1f).dp.toPx()
-                    )
-                    if (isMajor) {
-                        val layout = textMeasurer.measure(
-                            text = formatZoomRatioLabel(tick),
-                            style = TextStyle(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.85f),
-                                shadow = ViewfinderTextShadow
-                            )
+                while (angle <= 360f && guard < 400) {
+                    val tickZoom = zoomRatio * Math.pow(2.0, ((angle - 270f) / degPerLog2).toDouble()).toFloat()
+                    if (tickZoom >= safeMin * 0.98f && tickZoom <= safeMax * 1.02f) {
+                        val isMajor = majorSteps.any { abs(it - tickZoom) / it < 0.02f }
+                        val rad = Math.toRadians(angle.toDouble())
+                        val tickLen = if (isMajor) 14.dp else 6.dp
+                        val innerR = radius - tickLen.toPx()
+                        val outerR = radius - 3.dp.toPx()
+                        drawLine(
+                            color = if (isMajor) Color.White else Color.White.copy(alpha = 0.4f),
+                            start = Offset(
+                                center.x + innerR * cos(rad).toFloat(),
+                                center.y + innerR * sin(rad).toFloat()
+                            ),
+                            end = Offset(
+                                center.x + outerR * cos(rad).toFloat(),
+                                center.y + outerR * sin(rad).toFloat()
+                            ),
+                            strokeWidth = (if (isMajor) 2f else 1f).dp.toPx()
                         )
-                        val labelR = innerR - 6.dp.toPx()
-                        drawText(
-                            textLayoutResult = layout,
-                            topLeft = Offset(
-                                center.x + labelR * cos(rad).toFloat() - layout.size.width / 2f,
-                                center.y + labelR * sin(rad).toFloat() - layout.size.height / 2f
+                        if (isMajor) {
+                            val label = formatZoomRatioLabel(tickZoom)
+                            val layout = textMeasurer.measure(
+                                text = label,
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    shadow = ViewfinderTextShadow
+                                )
                             )
-                        )
+                            val labelR = innerR - 7.dp.toPx()
+                            drawText(
+                                textLayoutResult = layout,
+                                topLeft = Offset(
+                                    center.x + labelR * cos(rad).toFloat() - layout.size.width / 2f,
+                                    center.y + labelR * sin(rad).toFloat() - layout.size.height / 2f
+                                )
+                            )
+                        }
                     }
-                    tick = ((tick + minorStep) * 10).roundToInt() / 10f
+                    angle += 2.5f
                     guard++
                 }
 
-                // 当前值弧线（高亮）
-                val currentAngle = angleFor(zoomRatio)
+                // Penanda posisi saat ini: busur aksen pendek tetap di puncak dome
                 drawArc(
                     color = activeColor,
-                    startAngle = 180f,
-                    sweepAngle = (currentAngle - 180f).coerceAtLeast(0.5f),
+                    startAngle = 258f,
+                    sweepAngle = 24f,
                     useCenter = false,
                     topLeft = Offset(center.x - radius, center.y - radius),
                     size = Size(radius * 2f, radius * 2f),
