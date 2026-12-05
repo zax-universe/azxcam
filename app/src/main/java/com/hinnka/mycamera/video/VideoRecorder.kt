@@ -21,7 +21,12 @@ import android.util.Size
 import android.view.Surface
 import androidx.core.app.ActivityCompat
 import com.hinnka.mycamera.lut.RealtimeVideoRenderer
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
+import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
+import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.lut.VideoColorEffectLayer
+import com.hinnka.mycamera.video.VideoStabilizationMode
 import com.hinnka.mycamera.stabilization.DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
 import com.hinnka.mycamera.stabilization.DEFAULT_VIDEO_STABILIZATION_STRENGTH
 import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
@@ -138,6 +143,8 @@ class VideoRecorder(
     private var requestedColorLayers: List<VideoColorEffectLayer> = emptyList()
     private var requestedInputMode = VideoInputMode.OES
     private var requestedEnhancedStabilization = false
+    /** Null when gyro EIS must not touch the recorded file (off/gated). */
+    private var requestedGyroEisLevel: GyroEisLevel? = null
     private var requestedEnhancedStabilizationStrength = DEFAULT_VIDEO_STABILIZATION_STRENGTH
     private var requestedEnhancedStabilizationLookahead = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
     private var cameraInputStarted = false
@@ -250,6 +257,7 @@ class VideoRecorder(
             normalizeStabilizationStrength(enhancedStabilizationStrength)
         requestedEnhancedStabilizationLookahead =
             normalizeStabilizationLookahead(enhancedStabilizationLookahead)
+        requestedGyroEisLevel = resolveGyroEisLevel()
         requestedRecordingPath = recordingPath
         requestedRecordingTreeUri = recordingTreeUri?.takeIf { it.isNotBlank() }
         outputDateTakenMs = System.currentTimeMillis()
@@ -289,6 +297,7 @@ class VideoRecorder(
                 "enhancedStabilization=$requestedEnhancedStabilization, " +
                 "stabilizationStrength=$requestedEnhancedStabilizationStrength, " +
                 "input=${if (requestedEnhancedStabilization) "stabilized-shared-yuv" else requestedInputMode.name}, " +
+                "gyroEis=${requestedGyroEisLevel?.name ?: "off"}, " +
                 "cameraTimestampSource=$requestedCameraTimestampSource, " +
                 "path=${requestedRecordingPath.name}, uri=${requestedRecordingTreeUri?.take(48)}"
         )
@@ -388,9 +397,46 @@ class VideoRecorder(
         preferredAudioInputId = audioInputId.ifBlank { VIDEO_AUDIO_INPUT_AUTO }
     }
 
+    /**
+     * Resolves the gyro EIS tier to apply to the encoded file, or null when
+     * the recorded frames must stay untouched. Mirrors the preview gating:
+     * vendor optical stabilization always wins to avoid double stabilization,
+     * and EIS/EIS+ stabilization modes own the pipeline themselves.
+     */
+    private fun resolveGyroEisLevel(): GyroEisLevel? {
+        if (requestedEnhancedStabilization) return null
+        return try {
+            val prefs = ContentRepository.getInstance(context).userPreferencesRepository.current
+            if (!prefs.gyroVideoEisEnabled) return null
+            if (prefs.videoStabilizationMode == VideoStabilizationMode.EIS ||
+                prefs.videoStabilizationMode == VideoStabilizationMode.ENHANCED
+            ) {
+                return null
+            }
+            if (StabilizationEngine.isVendorOpticalStabilizationAvailable(context)) {
+                PLog.i(TAG, "Gyro EIS for recording disabled: vendor optical stabilization owns the frame")
+                return null
+            }
+            prefs.gyroEisLevel
+        } catch (e: Exception) {
+            PLog.w(TAG, "Failed to read gyro EIS recording preferences", e)
+            null
+        }
+    }
+
     private fun initializeRealtimeRenderer(isFrameOpticallyInverted: (Long) -> Boolean) {
         val encoderSurface = inputSurface ?: throw IllegalStateException("Video encoder input surface is not prepared")
         val encoderColorConfig = preparedEncoderColorConfig ?: VideoEncoderColorConfig.sdrDisplay()
+        val gyroWarpPass = requestedGyroEisLevel?.let { level ->
+            try {
+                val sharedEngine = ContentRepository.getInstance(context).gyroEisEngine
+                sharedEngine.setLevel(level)
+                GyroEisWarpPass.create(context, sharedEngine)
+            } catch (e: Exception) {
+                PLog.w(TAG, "Failed to prepare gyro EIS warp for recording", e)
+                null
+            }
+        }
         val realtimeRenderer = RealtimeVideoRenderer(
             context = context,
             cameraInputSize = requestedCameraInputSize,
@@ -410,6 +456,7 @@ class VideoRecorder(
             enhancedStabilizationStrength = requestedEnhancedStabilizationStrength,
             enhancedStabilizationLookahead = requestedEnhancedStabilizationLookahead,
             isFrameOpticallyInverted = isFrameOpticallyInverted,
+            gyroEisWarpPass = gyroWarpPass,
         )
         renderer = realtimeRenderer
         realtimeRenderer.initialize(

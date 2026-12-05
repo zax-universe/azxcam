@@ -227,6 +227,10 @@
     <string name="eis_stabilization_title">Stabilization (EIS)</string>
     <string name="eis_stabilization_description">Real-time gyro stabilization while recording video. Turns off automatically when the camera\'s built-in stabilization is active or the device has no gyroscope.</string>
     <string name="eis_indicator">EIS</string>
+    <string name="settings_gyro_eis_level">Stabilization level</string>
+    <string name="settings_gyro_eis_level_description">Applied to the preview and baked into the recorded video file. Higher level = smoother video, larger crop.</string>
+    <string name="settings_gyro_eis_level_standard">Standard</string>
+    <string name="settings_gyro_eis_level_high">High</string>
     <string name="settings_stabilized_preview_title">Stabilized preview (gyro EIS)</string>
     <string name="settings_stabilized_preview_description">Stabilize the viewfinder with the gyroscope; the captured photo, live photo and preview share the same stabilization. Off automatically when the device has optical (OIS) stabilization.</string>
     <string name="settings_oppo_super_stabilization_description">Use OPPO\'s Ultra Steady mode for video recording.</string>

@@ -17,6 +17,7 @@ import android.util.Size
 import android.view.Surface
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.stabilization.DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
 import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
 import com.hinnka.mycamera.stabilization.StabilizationUseCase
 import com.hinnka.mycamera.utils.PLog
@@ -56,6 +57,8 @@ class RealtimeVideoRenderer(
     private val inputMode: VideoInputMode = VideoInputMode.YUV,
     private val sharedEisRgbFrames: SharedEisRgbFrameChannel? = null,
     private val isFrameOpticallyInverted: (Long) -> Boolean,
+    /** When non-null, encoded frames are gyro-stabilized before hitting the encoder. */
+    private val gyroEisWarpPass: GyroEisWarpPass? = null,
 ) {
     companion object {
         private const val TAG = "RealtimeVideoRenderer"
@@ -147,6 +150,8 @@ class RealtimeVideoRenderer(
     val inputSurface: Surface? get() = cameraSurface
     private var intermediateTextureId = 0
     private var intermediateFboId = 0
+    private var eisSourceTextureId = 0
+    private var eisSourceFboId = 0
     private var finalColorTextureId = 0
     private var finalColorFboId = 0
     private var vertexBuffer: FloatBuffer? = null
@@ -216,6 +221,16 @@ class RealtimeVideoRenderer(
                 lookaheadFrames = enhancedStabilizationLookahead,
                 onFrameAvailable = onFrameAvailable,
             )
+        }
+        if (gyroEisWarpPass != null) {
+            // Dedicated FBO so the color pipeline result can be warped into the
+            // encoder surface instead of being written there directly.
+            val eisTarget = createColorFramebuffer("eis source")
+            eisSourceTextureId = eisTarget.first
+            eisSourceFboId = eisTarget.second
+            // The engine is shared with the preview; start() is a no-op when it
+            // already runs, and we never stop it here.
+            gyroEisWarpPass.start()
         }
         initialized = true
         PLog.i(
@@ -315,7 +330,9 @@ class RealtimeVideoRenderer(
         timing.gpu("color.draw") {
             val firstLayer = layers.first()
             val postProcess = postProcessEnabled
-            val firstTargetFbo = if (layers.size > 1 || postProcess) intermediateFboId else 0
+            val warpActive = gyroEisWarpPass != null
+            val screenFbo = if (warpActive) eisSourceFboId else 0
+            val firstTargetFbo = if (layers.size > 1 || postProcess) intermediateFboId else screenFbo
             drawLayer(
                 layer = firstLayer,
                 targetFboId = firstTargetFbo,
@@ -335,7 +352,7 @@ class RealtimeVideoRenderer(
                     drawLayer(
                         layer = layer,
                         targetFboId = if (isLast) {
-                            if (postProcess) finalColorFboId else 0
+                            if (postProcess) finalColorFboId else screenFbo
                         } else {
                             intermediateFboId
                         },
@@ -356,7 +373,24 @@ class RealtimeVideoRenderer(
                     colorTextureId = if (layers.size > 1) finalColorTextureId else intermediateTextureId,
                     colorFramebufferId = if (layers.size > 1) finalColorFboId else intermediateFboId,
                     timestampNs = timestampNs,
+                    outputFramebufferId = screenFbo,
                 )
+            }
+
+            if (warpActive) {
+                timing.gpu("eis.warp") {
+                    val warped = gyroEisWarpPass?.draw(
+                        sourceTextureId = eisSourceTextureId,
+                        width = encoderOutputSize.width,
+                        height = encoderOutputSize.height,
+                        frameTimestampNs = timestampNs,
+                    ) == true
+                    if (!warped) {
+                        // No gyro data (yet): fall back to a plain blit so the
+                        // frame still reaches the encoder unstabilized.
+                        blitFramebuffer(eisSourceFboId, 0)
+                    }
+                }
             }
 
         }
@@ -436,7 +470,12 @@ class RealtimeVideoRenderer(
     }
 
     /** 与预览一致的顺序：色彩 -> 柔光 -> Halation -> Bloom -> 颗粒，最后写入编码器 Surface。 */
-    private fun drawPostProcess(colorTextureId: Int, colorFramebufferId: Int, timestampNs: Long) {
+    private fun drawPostProcess(
+        colorTextureId: Int,
+        colorFramebufferId: Int,
+        timestampNs: Long,
+        outputFramebufferId: Int = 0,
+    ) {
         val width = encoderOutputSize.width
         val height = encoderOutputSize.height
         var textureId = colorTextureId
@@ -460,7 +499,7 @@ class RealtimeVideoRenderer(
         if (finalFilmGrainEnabled) {
             check(
                 filmGrainGl.drawToFramebuffer(
-                    targetFramebufferId = 0,
+                    targetFramebufferId = outputFramebufferId,
                     sourceTextureId = textureId,
                     width = width,
                     height = height,
@@ -474,7 +513,7 @@ class RealtimeVideoRenderer(
             return
         }
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, framebufferId)
-        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, outputFramebufferId)
         GLES30.glBlitFramebuffer(
             0, 0, width, height, 0, 0, width, height,
             GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
@@ -482,6 +521,23 @@ class RealtimeVideoRenderer(
         val error = GLES30.glGetError()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         check(error == GLES30.GL_NO_ERROR) { "Realtime video post-process output glError=$error" }
+    }
+
+    /** Blits [sourceFboId] into [targetFboId] (both full-frame, same size). */
+    private fun blitFramebuffer(sourceFboId: Int, targetFboId: Int) {
+        val width = encoderOutputSize.width
+        val height = encoderOutputSize.height
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, sourceFboId)
+        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, targetFboId)
+        GLES30.glBlitFramebuffer(
+            0, 0, width, height, 0, 0, width, height,
+            GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
+        )
+        val error = GLES30.glGetError()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFboId)
+        if (error != GLES30.GL_NO_ERROR) {
+            PLog.w(TAG, "Realtime video fallback blit glError=$error")
+        }
     }
 
     private fun renderMgcEisFrame(
@@ -1117,6 +1173,15 @@ class RealtimeVideoRenderer(
             GLES30.glDeleteFramebuffers(1, intArrayOf(intermediateFboId), 0)
             intermediateFboId = 0
         }
+        if (eisSourceTextureId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(eisSourceTextureId), 0)
+            eisSourceTextureId = 0
+        }
+        if (eisSourceFboId != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(eisSourceFboId), 0)
+            eisSourceFboId = 0
+        }
+        gyroEisWarpPass?.release()
         if (finalColorTextureId != 0) {
             GLES30.glDeleteTextures(1, intArrayOf(finalColorTextureId), 0)
             finalColorTextureId = 0

@@ -189,6 +189,21 @@ class StabilizationEngine private constructor(
         strength = value.coerceIn(0f, 1f)
     }
 
+    /** Per-instance crop margin; the companion [CROP_SCALE] is only the default. */
+    var cropScale: Float = CROP_SCALE
+        private set
+
+    /** Current complementary low-pass alpha (smaller = stronger smoothing). */
+    var lowPassAlpha: Float = LOW_PASS_ALPHA
+        private set
+
+    /** Applies a user-facing stabilization tier (see [GyroEisLevel]). */
+    fun setLevel(level: GyroEisLevel) {
+        strength = level.strength.coerceIn(0f, 1f)
+        cropScale = level.cropScale.coerceIn(1.02f, 1.25f)
+        lowPassAlpha = level.lowPassAlpha.coerceIn(0.01f, 0.5f)
+    }
+
     private val gyroListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
@@ -231,7 +246,7 @@ class StabilizationEngine private constructor(
 
         // Complementary low-pass reference: follows slowly, absorbs handshake.
         val s = smoothedOrientation
-        val a = LOW_PASS_ALPHA * (dt / 0.005f).coerceIn(0f, 1f)
+        val a = lowPassAlpha * (dt / 0.005f).coerceIn(0f, 1f)
         s.yaw += (o.yaw - s.yaw) * a
         s.pitch += (o.pitch - s.pitch) * a
         s.roll += (o.roll - s.roll) * a
@@ -302,7 +317,7 @@ class StabilizationEngine private constructor(
         dx *= strength
         dy *= strength
         // Clamp to the crop margin so the warp never reveals black borders.
-        val margin = 1f / CROP_SCALE - 1f
+        val margin = 1f / cropScale - 1f
         dx = dx.coerceIn(-margin, margin)
         dy = dy.coerceIn(-margin, margin)
         return FrameTransform(
@@ -310,7 +325,7 @@ class StabilizationEngine private constructor(
             dx = dx,
             dy = dy,
             rotation = rotation,
-            scale = CROP_SCALE,
+            scale = cropScale,
         )
     }
 
@@ -327,7 +342,7 @@ class StabilizationEngine private constructor(
         val lastNs = synchronized(lock) { if (samples.isEmpty()) return null else lastSampleNs }
         val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
         val out = FloatArray(stripCount * 3)
-        val margin = 1f / CROP_SCALE - 1f
+        val margin = 1f / cropScale - 1f
         for (i in 0 until stripCount) {
             val rowFraction = (i + 0.5f) / stripCount
             // Row 0 is read first: it happens closest to the frame timestamp,

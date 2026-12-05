@@ -155,6 +155,22 @@ class UserPreferences internal constructor(
     var gyroVideoEisEnabled by bool("gyro_video_eis_enabled", false)
 
     /**
+     * Experimental OEM vendor EIS keys (Qualcomm/Samsung/OPPO/... , default OFF).
+     * Mutually exclusive with gyro EIS: only one stabilizer may be active.
+     */
+    var vendorEisEnabled by bool("vendor_eis_enabled", false)
+
+    /**
+     * Fase 2c: gyro EIS strength tier applied to preview and the encoded file.
+     * STANDARD = moderate smoothing + 10% crop, HIGH = aggressive + ~16% crop.
+     */
+    var gyroEisLevel by stored({ p ->
+        com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel.entries
+            .firstOrNull { it.name == p[K.GYRO_EIS_LEVEL] }
+            ?: com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel.DEFAULT
+    }) { p, v -> p[K.GYRO_EIS_LEVEL] = v.name }
+
+    /**
      * Fase 2b: stabilized preview for the viewfinder / photo & live photo
      * path. Default OFF (extra frame latency + battery on low-end SoCs);
      * auto-inactive on devices with vendor OIS or vendor preview stabilization.
@@ -997,6 +1013,7 @@ internal object PreferenceKeys {
     val VIDEO_RECORDING_PATH = stringPreferencesKey("video_recording_path")
     val VIDEO_RECORDING_TREE_URI = stringPreferencesKey("video_recording_tree_uri")
     val VIDEO_STABILIZATION_MODE = stringPreferencesKey("video_stabilization_mode")
+    val GYRO_EIS_LEVEL = stringPreferencesKey("gyro_eis_level")
     val VIDEO_ENHANCED_STABILIZATION_ENABLED = booleanPreferencesKey("video_enhanced_stabilization_enabled")
     val VIDEO_ENHANCED_STABILIZATION_STRENGTH = floatPreferencesKey("video_enhanced_stabilization_strength")
     val VIDEO_ENHANCED_STABILIZATION_LOOKAHEAD = intPreferencesKey("video_enhanced_stabilization_lookahead")

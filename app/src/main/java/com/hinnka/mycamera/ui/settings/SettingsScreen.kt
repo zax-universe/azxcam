@@ -188,6 +188,7 @@ import com.hinnka.mycamera.viewmodel.CameraViewModel
 import com.hinnka.mycamera.video.VideoInputMode
 import com.hinnka.mycamera.video.VideoRecordingPath
 import com.hinnka.mycamera.video.VideoStabilizationMode
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -358,6 +359,7 @@ fun SettingsScreen(
     var edgeLevel by rememberPreference(UserPreferences::edgeLevel)
     val retainCaptureSettings by preferenceValue { it.retainCaptureSettings }
     var videoNrLevel by rememberPreference(UserPreferences::videoNrLevel)
+    var gyroEisLevel by rememberPreference(UserPreferences::gyroEisLevel)
     var videoInputMode by rememberPreference(UserPreferences::videoInputMode)
     var videoEdgeLevel by rememberPreference(UserPreferences::videoEdgeLevel)
     val vendorCaptureSettingsByLens by preferenceValue { it.vendorCaptureSettingsByLens }
@@ -1763,6 +1765,20 @@ fun SettingsScreen(
                             checked = userPreferences.gyroVideoEisEnabled,
                             onCheckedChange = viewModel::setGyroVideoEisEnabled,
                             enabled = videoSettingsEnabled,
+                        )
+
+                        QualityLevelSetting(
+                            title = stringResource(R.string.settings_gyro_eis_level),
+                            description = stringResource(R.string.settings_gyro_eis_level_description),
+                            levels = listOf(
+                                GyroEisLevel.STANDARD to
+                                    stringResource(R.string.settings_gyro_eis_level_standard),
+                                GyroEisLevel.HIGH to
+                                    stringResource(R.string.settings_gyro_eis_level_high),
+                            ),
+                            currentLevel = userPreferences.gyroEisLevel,
+                            onLevelSelected = { gyroEisLevel = it },
+                            enabled = videoSettingsEnabled && userPreferences.gyroVideoEisEnabled,
                         )
 
                         if (DeviceUtil.isOppo) {

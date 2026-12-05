@@ -13,8 +13,8 @@ import java.nio.FloatBuffer
  * Renders the already-developed camera texture through a strip mesh where each
  * strip carries its own 2D homography components (dx, dy, rotation) from
  * [StabilizationEngine], including rolling-shutter interpolation across rows.
- * A fixed crop scale of [StabilizationEngine.CROP_SCALE] (1.1) guarantees the
- * warp never samples outside the source frame. Everything runs on the GPU; no
+ * A crop scale from the bound engine ([StabilizationEngine.cropScale], tier
+ * dependent) guarantees the warp never samples outside the source frame. Everything runs on the GPU; no
  * CPU pixel copies.
  */
 class GyroEisWarpPass(
@@ -210,7 +210,7 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
         GLES30.glUniform1i(textureLocation, 0)
         GLES30.glUniformMatrix4fv(mvpMatrixLocation, 1, false, identityMatrix, 0)
-        GLES30.glUniform1f(cropScaleLocation, StabilizationEngine.CROP_SCALE)
+        GLES30.glUniform1f(cropScaleLocation, engine.cropScale)
         GLES30.glUniform3fv(stripParamsLocation, STRIP_COUNT, stripParams, 0)
 
         val aPos = GLES30.glGetAttribLocation(programId, "aPos")

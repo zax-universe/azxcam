@@ -533,4 +533,8 @@
     <string name="settings_smart_hdr_highlight_recovery_description">Memulihkan highlight terang pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
     <string name="settings_smart_hdr_tone_curve">Smart HDR · Kekuatan tone curve</string>
     <string name="settings_smart_hdr_tone_curve_description">Kekuatan tone curve HDR. Nilai lebih tinggi menerima rentang eksposur lebih luas.</string>
+    <string name="settings_gyro_eis_level">Tingkat stabilisasi</string>
+    <string name="settings_gyro_eis_level_description">Diterapkan ke preview dan dibakar ke dalam file video hasil rekaman. Tingkat lebih tinggi = video lebih halus, crop lebih besar.</string>
+    <string name="settings_gyro_eis_level_standard">Standar</string>
+    <string name="settings_gyro_eis_level_high">Tinggi</string>
 </resources>
