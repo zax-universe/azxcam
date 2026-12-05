@@ -69,17 +69,25 @@ class ContentRepository private constructor(context: Context) {
      * (Fase 2b). Null when the app-level EIS is not running (vendor OIS owns
      * stabilization, or the user disabled the feature).
      */
-    fun gyroEisWarpPoseSnapshot(): com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose? {
+    fun gyroEisWarpPoseSnapshot(): com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose? = try {
         val engine = gyroEisEngine
-        if (!engine.isRunning) return null
-        return engine.currentCorrection()?.let {
-            com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose(
-                dx = it.dx,
-                dy = it.dy,
-                rotation = it.rotation,
-                scale = it.scale,
-            )
+        if (!engine.isRunning) {
+            null
+        } else {
+            engine.currentCorrection()?.let {
+                com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose(
+                    dx = it.dx,
+                    dy = it.dy,
+                    rotation = it.rotation,
+                    scale = it.scale,
+                )
+            }
         }
+    } catch (e: Throwable) {
+        // Snapshot pose tidak boleh pernah mematikan tombol jepret (dipanggil
+        // di main thread saat shutter) — tanpa pose, foto tetap tersimpan.
+        android.util.Log.w("ContentRepository", "gyroEisWarpPoseSnapshot failed; saving unstabilized", e)
+        null
     }
 
 

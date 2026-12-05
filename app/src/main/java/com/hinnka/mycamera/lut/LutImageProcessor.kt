@@ -823,11 +823,11 @@ class LutImageProcessor(context: Context? = null) {
         }
         val hasBaseline = baselineLayer?.lutConfig != null || baselineLayer?.colorRecipeParams != null
         val hasCreative = creativeLayer?.lutConfig != null || creativeLayer?.colorRecipeParams != null
-        val bitmap = effectiveInput
-        return when {
+        val inputBitmap = effectiveInput
+        val rendered = when {
             hasBaseline && hasCreative -> {
                 val baseBitmap = applyLut(
-                    bitmap = bitmap,
+                    bitmap = inputBitmap,
                     lutConfig = baselineLayer.lutConfig,
                     colorRecipeParams = baselineLayer.colorRecipeParams,
                     forDetailTiles = forDetailTiles,
@@ -841,22 +841,29 @@ class LutImageProcessor(context: Context? = null) {
                         forDetailTiles = forDetailTiles,
                     ).also { result = it }
                 } finally {
-                    if (forDetailTiles && baseBitmap !== bitmap && baseBitmap !== result) baseBitmap.recycle()
+                    if (forDetailTiles && baseBitmap !== inputBitmap && baseBitmap !== result) baseBitmap.recycle()
                 }
             }
             hasBaseline -> applyLut(
-                bitmap = bitmap,
+                bitmap = inputBitmap,
                 lutConfig = baselineLayer.lutConfig,
                 colorRecipeParams = baselineLayer.colorRecipeParams,
                 forDetailTiles = forDetailTiles,
             )
             else -> applyLut(
-                bitmap = bitmap,
+                bitmap = inputBitmap,
                 lutConfig = creativeLayer?.lutConfig,
                 colorRecipeParams = creativeLayer?.colorRecipeParams,
                 forDetailTiles = forDetailTiles,
             )
         }
+        // Bitmap hasil warp foto adalah perantara: setelah LUT stack selesai,
+        // bitmap input warp tidak lagi dipakai — daur ulang supaya beban memori
+        // resolusi penuh tidak menumpuk di jalur capture (risiko OOM/force close).
+        if (inputBitmap !== bitmap && rendered !== inputBitmap) {
+            runCatching { inputBitmap.recycle() }
+        }
+        return rendered
     }
 
     /**
@@ -1519,11 +1526,26 @@ class LutImageProcessor(context: Context? = null) {
         pose: GyroWarpPose,
     ): Int {
         if (!ensureGyroWarpFbo(width, height)) return 0
-        val warped = GyroWarpPosePass.draw(sourceTextureId, gyroWarpFboId, width, height, pose)
+        var warped = false
+        try {
+            // Buang GL error tertunda sebelum warp supaya status glGetError di
+            // dalam GyroWarpPosePass.draw menggambarkan warp ini, bukan sisa
+            // pass sebelumnya (error lama bisa mematikan render/check() lain).
+            var err = GLES30.glGetError()
+            while (err != GLES30.GL_NO_ERROR) {
+                PLog.w(TAG, "drained pending glError $err before gyro warp")
+                err = GLES30.glGetError()
+            }
+            warped = GyroWarpPosePass.draw(sourceTextureId, gyroWarpFboId, width, height, pose)
+        } catch (e: Throwable) {
+            PLog.e(TAG, "Gyro warp pose draw threw; falling back to unwrapped input", e)
+            warped = false
+        } finally {
         // Kembalikan binding default; GyroWarpPosePass.draw meninggalkan
         // target warp ter-bind dan pipeline downstream mengandalkan keadaan bersih.
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
         if (warped) {
             PLog.d(TAG, "Gyro warp applied to photo input: dx=${pose.dx} dy=${pose.dy} rot=${pose.rotation}")
         }

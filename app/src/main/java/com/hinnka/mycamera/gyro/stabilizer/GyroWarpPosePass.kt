@@ -1,5 +1,6 @@
 package com.hinnka.mycamera.gyro.stabilizer
 
+import android.opengl.EGL14
 import android.opengl.GLES30
 import com.hinnka.mycamera.utils.PLog
 import java.nio.ByteBuffer
@@ -67,14 +68,24 @@ void main() {
             pose: GyroWarpPose,
         ): Boolean {
             if (!pose.isValid) return false
-            val pass = holder ?: GyroWarpPosePass().also { holder = it }
-            return pass.drawInternal(sourceTextureId, targetFramebuffer, width, height, pose)
+            synchronized(this) {
+                val pass = holder?.takeIf { it.belongsToCurrentContext() }
+                    ?: GyroWarpPosePass().also {
+                        // Buang sisa GL objek dari konteks lama (jika ada) sebelum
+                        // menggantikan holder, supaya tidak ada kebocoran nama GL.
+                        holder?.releaseGl()
+                        holder = it
+                    }
+                return pass.drawInternal(sourceTextureId, targetFramebuffer, width, height, pose)
+            }
         }
 
         /** Must be called when the owning EGL context is torn down. */
         fun release() {
-            holder?.releaseGl()
-            holder = null
+            synchronized(this) {
+                holder?.releaseGl()
+                holder = null
+            }
         }
 
         @Volatile
@@ -97,6 +108,36 @@ void main() {
         .asFloatBuffer()
 
     private fun drawInternal(
+        sourceTextureId: Int,
+        targetFramebuffer: Int,
+        width: Int,
+        height: Int,
+        pose: GyroWarpPose,
+    ): Boolean {
+        try {
+            return drawGl(sourceTextureId, targetFramebuffer, width, height, pose)
+        } catch (e: Throwable) {
+            PLog.e(TAG, "Gyro warp pose draw failed; caller will fall back", e)
+            return false
+        } finally {
+            // Selalu kembalikan binding default dan buang GL error tertunda,
+            // supaya pipeline downstream tidak menggambar ke target warp atau
+            // menemukan GL error lama (pola yang sama dengan GyroEisWarpPass).
+            runCatching {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+                GLES30.glUseProgram(0)
+                var err = GLES30.glGetError()
+                while (err != GLES30.GL_NO_ERROR) {
+                    PLog.w(TAG, "drained glError $err after pose warp draw")
+                    err = GLES30.glGetError()
+                }
+            }
+        }
+    }
+
+    private fun drawGl(
         sourceTextureId: Int,
         targetFramebuffer: Int,
         width: Int,
@@ -221,5 +262,25 @@ void main() {
             GLES30.glDeleteProgram(programId)
             programId = 0
         }
+    }
+
+    /**
+     * True when this pass's GL objects were created in the EGL context that is
+     * current on the calling thread. GL names are context-scoped: after the
+     * photo pipeline EGL context is torn down and rebuilt (release/re-init of
+     * LutImageProcessor), the stale program/buffer names must not be reused,
+     * otherwise every warp call fails (and can surface as a crash further
+     * downstream when a poisoned GL state reaches an unguarded check()).
+     */
+    private val createdAtEglContextId: Long =
+        EGL14.eglGetCurrentContext().let {
+            if (it == EGL14.EGL_NO_CONTEXT) 0L else it.nativeHandle
+        }
+
+    private fun belongsToCurrentContext(): Boolean {
+        if (createdAtEglContextId == 0L) return false
+        val current = EGL14.eglGetCurrentContext()
+        return current != EGL14.EGL_NO_CONTEXT &&
+            current.nativeHandle == createdAtEglContextId
     }
 }
