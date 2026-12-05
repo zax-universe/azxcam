@@ -94,6 +94,7 @@ class RealtimeVideoRenderer(
     private val basicToneTextures = BasicToneGlTextures()
     private val filmGrainGl = FilmGrainGl(TAG)
     private val timing = VideoRenderTiming.create("record")
+    private val encoderPaceMeter = FramePaceMeter("encoder")
     private val mgcEisRenderer = MgcEisRenderer(TAG, timing)
     private val previewYuvRenderer = PreviewYuvRenderer(TAG, timing)
     private val filmGrainAmount: Float
@@ -330,7 +331,7 @@ class RealtimeVideoRenderer(
         timing.gpu("color.draw") {
             val firstLayer = layers.first()
             val postProcess = postProcessEnabled
-            val warpActive = gyroEisWarpPass != null
+            val warpActive = gyroEisWarpPass?.isEnabled == true
             val screenFbo = if (warpActive) eisSourceFboId else 0
             val firstTargetFbo = if (layers.size > 1 || postProcess) intermediateFboId else screenFbo
             drawLayer(
@@ -404,6 +405,8 @@ class RealtimeVideoRenderer(
                         "Realtime video eglSwapBuffers failed: 0x${Integer.toHexString(EGL14.eglGetError())}"
                     )
                 }
+                // Frame pacing meter: fps aktual output encoder (tag FramePace).
+                encoderPaceMeter.onFrame(timestampNs)
             }
             onSnapshot?.invoke(if (snapshotPbo != 0) finishSnapshotReadback(snapshotPbo) else null)
         } finally {

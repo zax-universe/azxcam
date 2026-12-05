@@ -86,6 +86,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private val adaptivePreview = RawAdaptivePreviewGl(appContext)
     private val mgcEisRenderer = MgcEisRenderer(TAG)
     private val previewTiming = VideoRenderTiming.create("viewfinder")
+    private val previewPaceMeter = FramePaceMeter("preview")
     private val previewYuvRenderer = PreviewYuvRenderer(TAG, previewTiming)
     private val sharedRgbPreviewRenderer = SharedEisRgbPreviewRenderer(TAG)
     private val focusMagnifier = FocusMagnifierGl(context.resources.displayMetrics.density)
@@ -602,6 +603,16 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         PLog.d(TAG, "onSurfaceCreated")
 
+        // Render thread harus jadi prioritas tertinggi display: tanpa ini jank
+        // preview muncul saat UI/encoder thread berebut CPU di SoC mid-tier.
+        try {
+            android.os.Process.setThreadPriority(
+                android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY
+            )
+        } catch (e: Throwable) {
+            PLog.w(TAG, "Failed to raise GL thread priority", e)
+        }
+
         // Context lost or new, reset all resource IDs and cached state
         resetGlResourceState()
 
@@ -957,6 +968,24 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         )
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         return if (warped) gyroWarpTextureId else 0
+    }
+
+    /**
+     * True when no consumer of this frame needs a warped TEXTURE, so the gyro
+     * warp can draw straight to the display instead of into an intermediate
+     * FBO followed by a copy pass. Metering still runs, but samples the
+     * pre-warp FBO (luminance statistics are geometry-shift invariant enough).
+     */
+    private fun canWarpDirectToScreen(
+        liveRecorder: LivePhotoRecorder?,
+        eyeFocusSamplingNeeded: Boolean,
+    ): Boolean {
+        if (liveRecorder != null && liveRecorder.isRecording()) return false
+        if (pendingPreviewCaptureRequests.isNotEmpty()) return false
+        if (eyeFocusSamplingNeeded) return false
+        if (!isAutoFocus && focusPeakingEnabled) return false
+        if (focusMagnifierTopInsetPx != null) return false
+        return true
     }
 
     private fun isMainFboReady(width: Int, height: Int): Boolean {
@@ -1485,7 +1514,11 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         }
         val cameraFrameUpdated = currentFrameTimestampNs > 0L &&
             currentFrameTimestampNs != lastDrawnCameraFrameTimestampNs
-        if (cameraFrameUpdated) lastDrawnCameraFrameTimestampNs = currentFrameTimestampNs
+        if (cameraFrameUpdated) {
+            lastDrawnCameraFrameTimestampNs = currentFrameTimestampNs
+            // Frame pacing meter: fps aktual preview yang dilihat di logcat (tag FramePace).
+            previewPaceMeter.onFrame()
+        }
 
         val liveRecorder = livePhotoRecorder
         // Lite mode renders these inside the colour pass instead of as separate passes.
@@ -1608,29 +1641,58 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 }
             }
 
-            // Gyro EIS (Fase 2/2b): apply the stabilization warp once, before
-            // the shared output. Screen display, FinalDisplay capture (photo
-            // preview/thumbnails/snapshot) and the Live Photo recorder all
-            // consume this same warped texture, so preview == captured result.
+            // Gyro EIS (Fase 2/2b): apply the stabilization warp once. When no
+            // consumer needs a warped TEXTURE this frame (no Live Photo, no
+            // pending capture, no focus peaking/magnifier), the warp draws
+            // straight to the display: that removes the intermediate warp FBO
+            // composite plus the FBO→screen copy pass — 2 fullscreen composites
+            // instead of 3 on weak GPUs. Otherwise the warped texture stays the
+            // single source for screen, FinalDisplay capture and Live Photo.
             val warpPass = gyroEisWarpPass
+            var warpDirectToScreen = false
             if (warpPass?.isEnabled == true) {
-                // Guard per-frame: error GL/apapun di pass warp tidak boleh
-                // mematikan preview — fallback ke render tanpa stabilisasi.
-                val warpedTexture = try {
-                    renderGyroEisWarp(
-                        warpPass = warpPass,
-                        sourceTextureId = currentTexId,
-                        width = currentWidth,
-                        height = currentHeight,
-                        frameTimestampNs = currentFrameTimestampNs,
-                    )
-                } catch (e: Throwable) {
-                    PLog.e(TAG, "Gyro EIS warp failed; falling back to unstabilized preview", e)
-                    drainPendingGlErrors()
-                    0
+                val preWarpTexId = currentTexId
+                val directToScreen = !postProcessEffectEnabled &&
+                    canWarpDirectToScreen(liveRecorder, eyeFocusSamplingNeeded)
+                if (directToScreen) {
+                    // Guard per-frame: error GL/apapun di pass warp tidak boleh
+                    // mematikan preview — fallback ke render tanpa stabilisasi.
+                    val warpedToScreen = try {
+                        warpPass.draw(
+                            sourceTextureId = preWarpTexId,
+                            width = currentWidth,
+                            height = currentHeight,
+                            frameTimestampNs = currentFrameTimestampNs,
+                            targetFramebuffer = 0,
+                        )
+                    } catch (e: Throwable) {
+                        PLog.e(TAG, "Gyro EIS direct warp failed; falling back to FBO path", e)
+                        drainPendingGlErrors()
+                        false
+                    }
+                    if (warpedToScreen) {
+                        warpDirectToScreen = true
+                    } else {
+                        drainPendingGlErrors()
+                    }
                 }
-                if (warpedTexture != 0) {
-                    currentTexId = warpedTexture
+                if (!warpDirectToScreen) {
+                    val warpedTexture = try {
+                        renderGyroEisWarp(
+                            warpPass = warpPass,
+                            sourceTextureId = currentTexId,
+                            width = currentWidth,
+                            height = currentHeight,
+                            frameTimestampNs = currentFrameTimestampNs,
+                        )
+                    } catch (e: Throwable) {
+                        PLog.e(TAG, "Gyro EIS warp failed; falling back to unstabilized preview", e)
+                        drainPendingGlErrors()
+                        0
+                    }
+                    if (warpedTexture != 0) {
+                        currentTexId = warpedTexture
+                    }
                 }
             }
 
@@ -1710,11 +1772,13 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 currentTexId = renderFocusPeaking(currentTexId, currentWidth, currentHeight)
             }
 
-            // 显示到屏幕
-            if (postProcessEffectEnabled && !postProcessMaterialized) {
-                drawPostProcessEffects(0, viewportWidth, viewportHeight, currentTexId)
-            } else {
-                drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
+            // 显示到屏幕 (skipped when the warp already drew straight to screen)
+            if (!warpDirectToScreen) {
+                if (postProcessEffectEnabled && !postProcessMaterialized) {
+                    drawPostProcessEffects(0, viewportWidth, viewportHeight, currentTexId)
+                } else {
+                    drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
+                }
             }
             val finalDisplayTextureId = currentTexId
             val finalDisplayWidth = viewportWidth

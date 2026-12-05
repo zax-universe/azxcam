@@ -5503,6 +5503,13 @@ class Camera2Controller(private val context: Context) {
     ) {
         if (state.captureMode == CaptureMode.VIDEO) {
             applyVideoFpsRange(builder, state.videoConfig.fps.fps)
+        } else if (!isCapture) {
+            // Baseline anti-jank: preview requests must not run on a variable AE
+            // fps range (e.g. [7,30]) — the sensor then delivers frames at an
+            // uneven cadence and the viewfinder stutters even with EIS off.
+            // Lock preview to an exact [30,30] range when the sensor advertises
+            // one; leave the request untouched in low-light-capable ranges only.
+            applyPreviewFpsRange(builder)
         }
 
         val effectiveUseStillFlashAeMode = useStillFlashAeMode ||
@@ -5631,6 +5638,31 @@ class Camera2Controller(private val context: Context) {
     /**
      * 应用白平衡设置
      */
+    /**
+     * Locks preview to a fixed 30 fps AE range when the sensor explicitly
+     * advertises [30,30] or a range starting at 30. Never forced (unlike
+     * [applyVideoFpsRange]): if the sensor only offers wide/variable ranges we
+     * leave AE free so exposure can drop the frame rate in the dark.
+     */
+    private fun applyPreviewFpsRange(builder: CaptureRequest.Builder) {
+        try {
+            val characteristics = getActiveOpenCameraCharacteristics() ?: return
+            val availableRanges =
+                characteristics.readMetadataOrNull(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?: return
+            val exact30 = availableRanges.firstOrNull { it.lower == 30 && it.upper == 30 }
+            val atLeast30 = availableRanges
+                .filter { it.lower >= 30 }
+                .minByOrNull { it.upper }
+            val resolved = exact30 ?: atLeast30
+            if (resolved != null) {
+                builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, resolved)
+            }
+        } catch (e: Exception) {
+            PLog.w(TAG, "Failed to lock preview fps range", e)
+        }
+    }
+
     private fun applyWhiteBalanceSettings(
         builder: CaptureRequest.Builder,
         state: CameraState,
