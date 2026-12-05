@@ -1108,8 +1108,9 @@ class PhotoProcessor(
                 colorCorrection.creativeLayer
             )
             if (detailEnhanceEnabledProvider()) {
-                b = applyDetailEnhance(b, metadata.iso)
+                b = applyDetailEnhance(b, metadata.iso ?: 0)
             }
+            b
         }
 
         result ?: return@withContext null
@@ -1186,7 +1187,7 @@ class PhotoProcessor(
             }
 
             if (detailEnhanceEnabledProvider() && !forDetailTiles) {
-                metadata.iso.takeIf { it > 0 }?.let { iso ->
+                metadata.iso?.takeIf { it > 0 }?.let { iso ->
                     val enhanced = applyDetailEnhance(result, iso)
                     if (enhanced !== result) replaceBitmap(enhanced)
                 }

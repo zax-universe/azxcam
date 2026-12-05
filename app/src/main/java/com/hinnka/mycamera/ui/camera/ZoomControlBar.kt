@@ -386,7 +386,7 @@ fun ZoomControlBar(
 }
 
 /** Halaman tombol zoom: satu stop zoom atau kamera makro. */
-private sealed interface ZoomPageItem {
+internal sealed interface ZoomPageItem {
     data class Stop(val item: ZoomStopItem) : ZoomPageItem
     data class Macro(val camera: CameraInfo) : ZoomPageItem
 }
@@ -440,7 +440,7 @@ private fun ZoomButtonRow(
     val density = LocalDensity.current
     val zoomState by rememberUpdatedState(zoomRatio)
     val pageStepPx = with(density) {
-        (ZoomButtonPageSize * ZoomButtonSize + (ZoomButtonPageSize - 1) * ZoomButtonSpacing + ZoomPageGap).toPx()
+        (ZoomButtonSize * ZoomButtonPageSize + ZoomButtonSpacing * (ZoomButtonPageSize - 1) + ZoomPageGap).toPx()
     }
     val offsetPx = remember { Animatable(0f) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
