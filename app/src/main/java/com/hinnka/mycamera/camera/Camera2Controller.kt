@@ -29,6 +29,8 @@ import android.view.Surface
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.hinnka.mycamera.data.RawTuningConfiguration
+import com.hinnka.mycamera.data.ContentRepository
+import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
 import com.hinnka.mycamera.raw.RawEnginePreviewSource
 import com.hinnka.mycamera.raw.RawCameraCalibration
 import com.hinnka.mycamera.raw.RawCfaCorrection
@@ -268,6 +270,10 @@ class Camera2Controller(private val context: Context) {
     private val previewUpdateScheduled = AtomicBoolean(false)
     private var pendingVendorSessionParameterRestart = false
     private var oppoSuperStabilizationEnabled = false
+
+    // Experimental OEM vendor EIS keys (Settings > Video, default OFF).
+    private var vendorEisAppliedKeys: List<VendorEisKeys.AppliedKey> = emptyList()
+    private var vendorEisProbeFrames = 0
 
     private var previewSurface: Surface? = null
     private var previewSurfaceTexture: SurfaceTexture? = null
@@ -1588,6 +1594,7 @@ class Camera2Controller(private val context: Context) {
                 if (session === captureSession) {
                     submitCurrentStabilizationResult(request, result, cameraId, physicalResult, externalLens)
                 }
+                checkVendorEisResult(result)
             }
 
             lastCaptureResult = result
@@ -4812,6 +4819,12 @@ class Camera2Controller(private val context: Context) {
         useStillFlashTrigger: Boolean = isCapture,
         currentState: CameraState = _state.value,
     ) {
+        // Experimental OEM vendor EIS (Settings > Video, default OFF): applies to
+        // every preview/repeating request (preview + recording stream), never to
+        // still captures. Also disabled while app gyro EIS runs — one stabilizer only.
+        if (!isCapture && currentState.captureMode == CaptureMode.VIDEO) {
+            applyVendorEisKeys(builder, "base-video")
+        }
         // 1. 曝光设置
         applyExposureSettings(
             builder = builder,
@@ -8112,6 +8125,56 @@ class Camera2Controller(private val context: Context) {
         oppoSuperStabilizationEnabled && DeviceUtil.isOppo &&
             _state.value.videoConfig.effectiveInputMode.allowsOppoSuperStabilization()
 
+    /**
+     * Experimental OEM vendor EIS: only when the toggle is ON AND the app gyro
+     * EIS is OFF — exactly one stabilizer must run to avoid double-stabilization.
+     */
+    private fun isVendorEisEnabled(): Boolean {
+        val prefs = try {
+            ContentRepository.getInstance(context).userPreferencesRepository.current
+        } catch (e: Exception) {
+            return false
+        }
+        return prefs.vendorEisEnabled && !prefs.gyroVideoEisEnabled
+    }
+
+    private fun applyVendorEisKeys(builder: CaptureRequest.Builder, target: String) {
+        if (!isVendorEisEnabled()) {
+            if (vendorEisAppliedKeys.isNotEmpty()) {
+                vendorEisAppliedKeys = emptyList()
+                maybeUpdateVendorEisAccepted(false)
+            }
+            return
+        }
+        vendorEisAppliedKeys = VendorEisKeys.apply(builder)
+        vendorEisProbeFrames = 0
+        PLog.i(
+            TAG,
+            "Vendor EIS: applied ${vendorEisAppliedKeys.size} key(s) for $target " +
+                "(vendor=${VendorEisKeys.detectedVendor()}, names=${vendorEisAppliedKeys.map { it.keyName }})"
+        )
+    }
+
+    /** Called per frame: verify the HAL actually echoed one of the applied keys back. */
+    private fun checkVendorEisResult(result: TotalCaptureResult) {
+        val applied = vendorEisAppliedKeys
+        if (applied.isEmpty()) return
+        if (VendorEisKeys.isAccepted(result, applied)) {
+            maybeUpdateVendorEisAccepted(true)
+            return
+        }
+        vendorEisProbeFrames++
+        if (vendorEisProbeFrames >= 45) {
+            maybeUpdateVendorEisAccepted(false)
+        }
+    }
+
+    private fun maybeUpdateVendorEisAccepted(value: Boolean) {
+        if (_state.value.vendorEisKeyAccepted != value) {
+            _state.update { it.copy(vendorEisKeyAccepted = value) }
+        }
+    }
+
     private fun resolveVideoSessionOperatingMode(): Int {
         if (!isOppoSuperStabilizationActive()) {
             return SessionConfiguration.SESSION_REGULAR
@@ -8240,6 +8303,7 @@ class Camera2Controller(private val context: Context) {
                 addTarget(previewTarget)
                 if (includeVideoSurface) videoTarget?.let(::addTarget)
                 applyBaseCameraSettings(this, isCapture = false)
+                applyVendorEisKeys(this, "video-oes")
             }
             session.setRepeatingRequest(builder.build(), previewCallback, cameraHandler)
             previewRequestBuilder = builder

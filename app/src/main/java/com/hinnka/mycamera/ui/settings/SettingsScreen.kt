@@ -1763,7 +1763,28 @@ fun SettingsScreen(
                             title = stringResource(R.string.eis_stabilization_title),
                             description = stringResource(R.string.eis_stabilization_description),
                             checked = userPreferences.gyroVideoEisEnabled,
-                            onCheckedChange = viewModel::setGyroVideoEisEnabled,
+                            onCheckedChange = { enabled ->
+                                // Anti double-stabilization: only one stabilizer runs.
+                                if (enabled) {
+                                    preferencesRepository.updateAsync { vendorEisEnabled = false }
+                                }
+                                viewModel.setGyroVideoEisEnabled(enabled)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+
+                        SwitchSettingItem(
+                            title = stringResource(R.string.oem_eis_title),
+                            description = stringResource(R.string.oem_eis_description),
+                            checked = userPreferences.vendorEisEnabled,
+                            onCheckedChange = { enabled ->
+                                // Anti double-stabilization: enabling OEM EIS turns the
+                                // app gyro EIS off automatically (and vice versa).
+                                if (enabled) {
+                                    viewModel.setGyroVideoEisEnabled(false)
+                                }
+                                preferencesRepository.updateAsync { vendorEisEnabled = enabled }
+                            },
                             enabled = videoSettingsEnabled,
                         )
 

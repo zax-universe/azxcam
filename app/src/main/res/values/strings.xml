@@ -227,6 +227,8 @@
     <string name="eis_stabilization_title">Stabilization (EIS)</string>
     <string name="eis_stabilization_description">Real-time gyro stabilization while recording video. Turns off automatically when the camera\'s built-in stabilization is active or the device has no gyroscope.</string>
     <string name="eis_indicator">EIS</string>
+    <string name="oem_eis_title">OEM EIS (Super Stabilization)</string>
+    <string name="oem_eis_description">Experimental: sends undocumented vendor stabilization keys (Qualcomm EISv3/Realtime, Samsung VDIS, OPPO/Oplus, Motorola, Sony) to the camera HAL for preview and video. Ignored automatically on unsupported devices, so the EIS chip only appears when the device really accepts the keys. Cannot be combined with the app gyro EIS — enabling one turns the other off.</string>
     <string name="settings_gyro_eis_level">Stabilization level</string>
     <string name="settings_gyro_eis_level_description">Applied to the preview and baked into the recorded video file. Higher level = smoother video, larger crop.</string>
     <string name="settings_gyro_eis_level_standard">Standard</string>

@@ -537,4 +537,6 @@
     <string name="settings_gyro_eis_level_description">Diterapkan ke preview dan dibakar ke dalam file video hasil rekaman. Tingkat lebih tinggi = video lebih halus, crop lebih besar.</string>
     <string name="settings_gyro_eis_level_standard">Standar</string>
     <string name="settings_gyro_eis_level_high">Tinggi</string>
+    <string name="oem_eis_title">OEM EIS (Super Stabilization)</string>
+    <string name="oem_eis_description">Eksperimental: mengirim key stabilisasi vendor yang tidak terdokumentasi (Qualcomm EISv3/Realtime, Samsung VDIS, OPPO/Oplus, Motorola, Sony) ke HAL kamera untuk preview dan video. Diabaikan otomatis di perangkat yang tidak mendukung, sehingga chip EIS hanya muncul bila perangkat benar-benar menerima key-nya. Tidak bisa digabung dengan EIS giro aplikasi — mengaktifkan salah satu akan mematikan yang lain.</string>
 </resources>

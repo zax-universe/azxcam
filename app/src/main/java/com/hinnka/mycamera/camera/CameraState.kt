@@ -418,6 +418,8 @@ data class CameraState(
     val videoConfig: VideoConfig = VideoConfig(),
     val videoCapabilities: VideoCapabilities = VideoCapabilities(),
     val videoRecordingState: VideoRecordingState = VideoRecordingState(),
+    /** OEM vendor EIS key was actually echoed back by the HAL (chip indicator). */
+    val vendorEisKeyAccepted: Boolean = false,
 ) {
     val effectiveMeteringMode: MeteringMode
         get() = if (meteringPoint != null) MeteringMode.SPOT else meteringMode

@@ -54,6 +54,7 @@ fun CameraTopBar(
     onLivePhotoToggle: () -> Unit,
     videoConfig: VideoConfig,
     videoCapabilities: VideoCapabilities,
+    vendorEisActive: Boolean = false,
     onVideoTorchToggle: () -> Unit,
     onVideoStabilizationModeChange: (VideoStabilizationMode) -> Unit,
     onVideoResolutionClick: () -> Unit,
@@ -83,6 +84,25 @@ fun CameraTopBar(
                     .align(Alignment.TopStart)
                     .padding(top = 6.dp, start = 168.dp)
             )
+            // OEM vendor EIS chip: only visible while the device actually
+            // echoes a probed vendor stabilization key back in CaptureResults.
+            if (vendorEisActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 6.dp, start = 216.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "EIS·OEM",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
         return
     }
