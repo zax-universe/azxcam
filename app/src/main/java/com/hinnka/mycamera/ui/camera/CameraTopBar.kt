@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisIndicator
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.ui.components.PhysicalButton
@@ -61,20 +62,28 @@ fun CameraTopBar(
     modifier: Modifier = Modifier
 ) {
     if (captureMode == CaptureMode.VIDEO) {
-        VideoTopBar(
-            isRecording = isRecording,
-            recordingElapsedMs = recordingElapsedMs,
-            videoConfig = videoConfig,
-            videoCapabilities = videoCapabilities,
-            cameraSwitchEnabled = cameraSwitchEnabled,
-            onSwitchCameraClick = onSwitchCameraClick,
-            onVideoTorchToggle = onVideoTorchToggle,
-            onVideoStabilizationModeChange = onVideoStabilizationModeChange,
-            onVideoResolutionClick = onVideoResolutionClick,
-            onVideoFpsClick = onVideoFpsClick,
-            onSettingsClick = onSettingsClick,
-            modifier = modifier
-        )
+        Box(modifier = modifier) {
+            VideoTopBar(
+                isRecording = isRecording,
+                recordingElapsedMs = recordingElapsedMs,
+                videoConfig = videoConfig,
+                videoCapabilities = videoCapabilities,
+                cameraSwitchEnabled = cameraSwitchEnabled,
+                onSwitchCameraClick = onSwitchCameraClick,
+                onVideoTorchToggle = onVideoTorchToggle,
+                onVideoStabilizationModeChange = onVideoStabilizationModeChange,
+                onVideoResolutionClick = onVideoResolutionClick,
+                onVideoFpsClick = onVideoFpsClick,
+                onSettingsClick = onSettingsClick,
+                modifier = Modifier.fillMaxWidth()
+            )
+            // Real-time gyro EIS chip (Fase 2); the composable self-hides when inactive.
+            GyroEisIndicator(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 6.dp, start = 168.dp)
+            )
+        }
         return
     }
 

@@ -16,6 +16,7 @@ import com.hinnka.mycamera.camera.MeteringMode
 import com.hinnka.mycamera.camera.PreviewRawFrame
 import com.hinnka.mycamera.camera.PreviewRawFrameChannel
 import com.hinnka.mycamera.camera.PreviewYuvFrameChannel
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
 import com.hinnka.mycamera.stabilization.DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
 import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
 import com.hinnka.mycamera.stabilization.StabilizationImageReader
@@ -241,6 +242,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     // SurfaceTexture 变换矩阵
     private val stMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val mgcEisPresentationTransform = MgcEisPresentationTransform()
+
+    /** Real-time gyro EIS warp pass (Fase 2); null when the toggle is off. */
+    var gyroEisWarpPass: GyroEisWarpPass? = null
 
     // MVP 变换矩阵（用于 center crop）
     private val mvpMatrix = FloatArray(16)
@@ -658,6 +662,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         adaptivePreview.reset()
         mgcEisRenderer.resetAfterContextLoss()
         previewYuvRenderer.resetAfterContextLoss()
+        gyroEisWarpPass?.resetAfterContextLoss()
         previewTiming?.resetAfterContextLoss()
         sharedRgbPreviewRenderer.resetAfterContextLoss()
         focusMagnifier.resetAfterContextLoss()
@@ -1406,6 +1411,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             filmGrainEnabled ||
             eyeFocusSamplingNeeded ||
             hasDualLayer ||
+            gyroEisWarpPass != null ||
             (!isAutoFocus && focusPeakingEnabled)
         if (requestedFbo && !isMainFboReady(viewportWidth, viewportHeight)) {
             initFbo(viewportWidth, viewportHeight)
@@ -1582,7 +1588,17 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             if (postProcessEffectEnabled && !postProcessMaterialized) {
                 drawPostProcessEffects(0, viewportWidth, viewportHeight, currentTexId)
             } else {
-                drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
+                val warpPass = gyroEisWarpPass
+                val warped = warpPass?.isEnabled == true &&
+                    warpPass.draw(
+                        sourceTextureId = currentTexId,
+                        width = viewportWidth,
+                        height = viewportHeight,
+                        frameTimestampNs = currentFrameTimestampNs,
+                    )
+                if (!warped) {
+                    drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
+                }
             }
             val finalDisplayTextureId = currentTexId
             val finalDisplayWidth = viewportWidth

@@ -1740,6 +1740,14 @@ fun SettingsScreen(
                             enabled = videoSettingsEnabled,
                         )
 
+                        SwitchSettingItem(
+                            title = stringResource(R.string.eis_stabilization_title),
+                            description = stringResource(R.string.eis_stabilization_description),
+                            checked = userPreferences.gyroVideoEisEnabled,
+                            onCheckedChange = viewModel::setGyroVideoEisEnabled,
+                            enabled = videoSettingsEnabled,
+                        )
+
                         if (DeviceUtil.isOppo) {
                             HorizontalDivider(
                                 color = Color.White.copy(alpha = 0.1f),

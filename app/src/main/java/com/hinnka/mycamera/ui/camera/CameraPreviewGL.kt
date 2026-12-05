@@ -15,12 +15,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.livephoto.LivePhotoRecorder
 import com.hinnka.mycamera.camera.FocusPointSource
 import com.hinnka.mycamera.camera.MeteringMode
@@ -96,10 +98,26 @@ fun CameraPreviewGL(
 ) {
     val rotationDegrees = OrientationObserver.rotationDegrees
     val lifecycleOwner = LocalLifecycleOwner.current
+    val appContext = LocalContext.current
     var glSurfaceViewRef by remember { mutableStateOf<CameraGLSurfaceView?>(null) }
     var resumeGeneration by remember { mutableIntStateOf(0) }
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
+
+    // Real-time gyro EIS (Fase 2): active while video mode is selected with the
+    // app-EIS toggle on, and off whenever vendor/MGC stabilization owns the path.
+    val gyroEisPreference by remember(appContext) {
+        ContentRepository.getInstance(appContext)
+            .userPreferencesRepository.flow { it.gyroVideoEisEnabled }
+    }.collectAsState(initial = false)
+    val gyroEisVideoMode by remember(appContext) {
+        ContentRepository.getInstance(appContext)
+            .userPreferencesRepository.flow { it.videoStabilizationMode }
+    }.collectAsState(initial = VideoStabilizationMode.OIS)
+    val gyroEisEnabled = gyroEisPreference &&
+        captureMode == CaptureMode.VIDEO &&
+        gyroEisVideoMode != VideoStabilizationMode.EIS &&
+        gyroEisVideoMode != VideoStabilizationMode.ENHANCED
 
     // AWB/CCM changes update only the engine pass, not the entire Compose/LUT layer.
     LaunchedEffect(glSurfaceViewRef, enginePreviewSettings, resumeGeneration) {
@@ -343,6 +361,7 @@ fun CameraPreviewGL(
                             livePhotoRecorder.takeIf { captureMode == CaptureMode.PHOTO }
                         )
                         glSurfaceView.setVideoLogProfile(videoLogProfile)
+                        glSurfaceView.setGyroEisEnabled(gyroEisEnabled)
                         glSurfaceView.setAutoFocus(isAutoFocus)
                         glSurfaceView.setFocusPeakingEnabled(focusPeakingEnabled)
                         glSurfaceView.setFocusMagnifierTopInset(focusMagnifierTopInsetPx)

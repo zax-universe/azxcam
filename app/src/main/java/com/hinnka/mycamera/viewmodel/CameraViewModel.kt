@@ -3940,6 +3940,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Real-time gyro EIS (Fase 2); auto-disabled when vendor stabilization is active. */
+    fun setGyroVideoEisEnabled(enabled: Boolean) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        viewModelScope.launch {
+            userPreferencesRepository.update { gyroVideoEisEnabled = enabled }
+        }
+    }
+
     fun setPhotoPreviewStabilizationEnabled(enabled: Boolean) {
         cameraController.setPhotoPreviewStabilizationEnabled(enabled)
         val resolvedEnabled = state.value.photoPreviewStabilizationEnabled

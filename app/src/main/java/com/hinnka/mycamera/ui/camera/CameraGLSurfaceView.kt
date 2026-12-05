@@ -9,6 +9,7 @@ import android.graphics.SurfaceTexture
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
 import android.view.Surface
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
 import com.hinnka.mycamera.livephoto.LivePhotoRecorder
 import com.hinnka.mycamera.camera.MeteringMode
 import com.hinnka.mycamera.camera.PreviewRawFrameChannel
@@ -502,16 +503,54 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         requestRender()
     }
 
+    private var currentGyroEisEnabled = false
+
+    /**
+     * Enables/disables the real-time gyro EIS warp pass (Fase 2). The warp
+     * engine samples the gyroscope and warps each rendered preview frame on
+     * the GPU. Must not be combined with vendor stabilization modes.
+     */
+    fun setGyroEisEnabled(enabled: Boolean) {
+        if (currentGyroEisEnabled == enabled) return
+        currentGyroEisEnabled = enabled
+        queueEvent {
+            val existing = renderer.gyroEisWarpPass
+            if (enabled) {
+                val pass = existing ?: GyroEisWarpPass.create(context)
+                renderer.gyroEisWarpPass = pass
+                pass?.start()
+            } else {
+                existing?.stop()
+                renderer.gyroEisWarpPass = null
+                existing?.release()
+            }
+            requestRender()
+        }
+    }
+
+    /** Releases the gyro EIS pass; called when the GL surface view is destroyed. */
+    private fun releaseGyroEis() {
+        val pass = renderer.gyroEisWarpPass
+        renderer.gyroEisWarpPass = null
+        currentGyroEisEnabled = false
+        pass?.release()
+    }
+
     override fun onPause() {
         super.onPause()
         // Stop consumers after the last draw has completed, so an in-flight draw cannot
         // re-register a stabilization session after it has been stopped.
         renderer.setRenderingPaused(true)
+        // Gyro sampling is only useful while frames are actually rendered.
+        renderer.gyroEisWarpPass?.stop()
         PLog.d(TAG, "onPause")
     }
 
     override fun onResume() {
         renderer.setRenderingPaused(false)
+        if (currentGyroEisEnabled) {
+            renderer.gyroEisWarpPass?.start()
+        }
         super.onResume()
         // Resume redraws independently of whether the CPU engine plan changed.
         requestRender()
@@ -536,6 +575,8 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         // 释放 Surface
         currentSurface?.release()
         currentSurface = null
+
+        releaseGyroEis()
 
         // super has joined the GL thread and destroyed its EGL context. Queuing cleanup
         // now would never run, leaving the old EIS consumer holding every future image.

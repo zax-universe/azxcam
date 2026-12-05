@@ -224,6 +224,9 @@
     <string name="settings_video_gyro_logging">Gyro logging (Gyroflow)</string>
     <string name="settings_video_gyro_logging_description">Record gyroscope and accelerometer data alongside video for Gyflow stabilization.</string>
     <string name="gyro_indicator">GYRO</string>
+    <string name="eis_stabilization_title">Stabilization (EIS)</string>
+    <string name="eis_stabilization_description">Real-time gyro stabilization while recording video. Turns off automatically when the camera\'s built-in stabilization is active or the device has no gyroscope.</string>
+    <string name="eis_indicator">EIS</string>
     <string name="settings_oppo_super_stabilization_description">Use OPPO\'s Ultra Steady mode for video recording.</string>
     <string name="settings_video_stabilization_strength">EIS+ Strength</string>
     <string name="settings_video_stabilization_strength_description">Higher values apply more of the recovered pose correction; lower values follow camera movement more closely. Changes take effect when the next recording starts.</string>
