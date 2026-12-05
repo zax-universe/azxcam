@@ -1362,6 +1362,7 @@ fun CameraScreen(
                                 var swipeDownTime = 0L
                                 var swipeDecided = false
                                 var swipeTracking = false
+                                var pinchActive = false
                                 val velocityTracker = VelocityTracker()
                                 fun cancelSwipe() {
                                     if (swipeTracking) lutSwipeState.cancel()
@@ -1392,20 +1393,29 @@ fun CameraScreen(
                                         continue
                                     }
                                     if (event.changes.size >= 2) {
-                                        // Pinch to zoom
-                                        childConsumedDrag = true
-                                        cancelSwipe()
-                                        viewModel.isZooming = true
-                                        val zoom = event.calculateZoom()
-                                        if (zoom != 1f) {
-                                            val nextZoom =
-                                                (viewModel.zoomRatioByMain * zoom).coerceIn(
-                                                    viewModel.globalMinZoom,
-                                                    viewModel.globalMaxZoom
-                                                )
-                                            setZoomWithPreviewTransition(nextZoom)
+                                        // Pinch to zoom. Jika pointer sudah dikonsumsi
+                                        // overlay (mis. zoom dome membuka gesture dengan
+                                        // konsumsi sejak DOWN), JANGAN jalankan pinch
+                                        // preview — biarkan overlay yang memilikinya.
+                                        if (!pinchActive && event.changes.any { it.isConsumed }) {
+                                            childConsumedDrag = true
+                                            cancelSwipe()
+                                        } else {
+                                            pinchActive = true
+                                            childConsumedDrag = true
+                                            cancelSwipe()
+                                            viewModel.isZooming = true
+                                            val zoom = event.calculateZoom()
+                                            if (zoom != 1f) {
+                                                val nextZoom =
+                                                    (viewModel.zoomRatioByMain * zoom).coerceIn(
+                                                        viewModel.globalMinZoom,
+                                                        viewModel.globalMaxZoom
+                                                    )
+                                                setZoomWithPreviewTransition(nextZoom)
+                                            }
+                                            event.changes.forEach { it.consume() }
                                         }
-                                        event.changes.forEach { it.consume() }
                                     } else if (event.changes.size == 1) {
                                         // Single finger -> horizontal drag for LUT switch
                                         val change = event.changes[0]

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
@@ -199,8 +199,8 @@ fun ZoomControlBar(
     }
 
     // iPhone 风格分页：第 1 页 = 3 个关键档位，其余档位（含扩展档）填后续页
-    val zoomButtonPages = remember(stopItems, macroCameras) {
-        buildZoomButtonPages(stopItems, macroCameras)
+    val zoomButtonPages = remember(stopItems, macroCameras, maxZoom) {
+        buildZoomButtonPages(stopItems, macroCameras, maxZoom)
     }
     var currentPage by remember { mutableIntStateOf(0) }
     LaunchedEffect(zoomButtonPages) {
@@ -343,7 +343,6 @@ fun ZoomControlBar(
                 )
 
                 ZoomButtonRow(
-                    zoomRatio = internalZoomRatio,
                     pages = zoomButtonPages,
                     currentPage = currentPage,
                     onPageChange = { currentPage = it },
@@ -360,10 +359,6 @@ fun ZoomControlBar(
                         beginContinuous()
                         dialVisible = true
                         lastInteractionTime = System.currentTimeMillis()
-                    },
-                    onDialDrag = { newZoom ->
-                        internalZoomRatio = newZoom
-                        onZoomChange(newZoom)
                     },
                     onDialDragStart = {
                         isDragging = true
@@ -392,17 +387,26 @@ internal sealed interface ZoomPageItem {
  */
 internal fun buildZoomButtonPages(
     stopItems: List<ZoomStopItem>,
-    macroCameras: List<CameraInfo>
+    macroCameras: List<CameraInfo>,
+    maxZoom: Float = 20f
 ): List<List<ZoomPageItem>> {
     val all: List<ZoomPageItem> =
         stopItems.map { ZoomPageItem.Stop(it) } + macroCameras.map { ZoomPageItem.Macro(it) }
     if (all.size <= 3) return listOf(all)
-    val keyStops = all.filterIsInstance<ZoomPageItem.Stop>()
-        .filter { it.item.isLensStop }
-        .take(3)
+    val stops = all.filterIsInstance<ZoomPageItem.Stop>()
+    // Halaman pertama WAJIB {1x, 2x, 5x} ala iPhone: ambil stop yang cocok dengan
+    // urutan preferensi itu (toleransi 5%, di-clamp maxZoom lensa). Jika salah satu
+    // tidak tersedia (mis. lensa tanpa 5x), isi sisanya dengan stop berikutnya.
+    // Halaman kedua dst. berisi stop lanjutan (4x, 7.5x, ...) + makro.
+    val preferred = listOf(1f, 2f, 5f).mapNotNull { target ->
+        stops.firstOrNull {
+            abs(it.item.zoomRatio - target) / target < 0.05f &&
+                it.item.zoomRatio <= maxZoom * 1.001f
+        }
+    }.distinctBy { it.item.zoomRatio }
     val firstPage = buildList {
-        addAll(keyStops)
-        if (size < 3) addAll(all.filterNot { it in keyStops }.take(3 - size))
+        addAll(preferred)
+        if (size < 3) addAll(stops.filterNot { it in preferred }.take(3 - size))
     }
     val remaining = all.filterNot { it in firstPage }
     return listOf(firstPage) + remaining.chunked(3)
@@ -415,7 +419,6 @@ internal fun buildZoomButtonPages(
  */
 @Composable
 private fun ZoomButtonRow(
-    zoomRatio: Float,
     pages: List<List<ZoomPageItem>>,
     currentPage: Int,
     onPageChange: (Int) -> Unit,
@@ -424,14 +427,10 @@ private fun ZoomButtonRow(
     onZoomStopClick: (Float) -> Unit,
     onLensSwitch: (String) -> Unit,
     onDialOpen: () -> Unit,
-    onDialDrag: (Float) -> Unit,
     onDialDragStart: () -> Unit,
     onDialDragEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val zoomState by rememberUpdatedState(zoomRatio)
-    var dialStartZoom by remember { mutableFloatStateOf(1f) }
-
     // Row STATIS: hanya halaman aktif yang dirender di dalam window selebar satu
     // halaman. Tidak ada geser horizontal / pagination drag — usap horizontal tidak
     // melakukan apa pun, dan 3 tombol selalu utuh (tidak terpotong) karena halaman
@@ -450,21 +449,18 @@ private fun ZoomButtonRow(
                         started = false
                     },
                     onDrag = { change, _ ->
+                        // Konsumsi SEMUA perubahan setelah slop: gesture pada baris
+                        // tombol milik zoom, jangan biarkan bocor ke handler lain.
+                        change.consume()
                         if (!started && dialGestureEnabled) {
-                            // Usap ke atas dari tombol → buka dome
+                            // Usap ke atas dari tombol → buka dome. Zoom TIDAK diubah
+                            // di sini: dome harus tampil dengan zoom saat-itu (puncak
+                            // = nilai sekarang). Perubahan zoom hanya lewat drag dome.
                             if (change.position.y - startY < -28.dp.toPx()) {
                                 started = true
-                                dialStartZoom = zoomState
                                 onDialOpen()
                                 onDialDragStart()
                             }
-                        }
-                        if (started) {
-                            change.consume()
-                            val dy = change.position.y - startY
-                            val newZoom = (dialStartZoom * exp(-dy.toDouble() * 0.004f).toFloat())
-                                .coerceIn(0.5f, 100f)
-                            onDialDrag(newZoom)
                         }
                     },
                     onDragEnd = { if (started) onDialDragEnd() },
@@ -639,37 +635,57 @@ private fun ZoomDialOverlay(
                 .fillMaxWidth()
                 .height(ZoomDialHeight)
                 .pointerInput(Unit) {
-                    // 点击弧上方（y < arcCy - radius）→ 收起拨盘
-                    detectTapGestures { offset ->
-                        val r = max(size.width * 0.64f, 235.dp.toPx())
-                        val arcCy = 8.dp.toPx() + r
-                        if (offset.y < arcCy - r) dismissState()
-                    }
-                }
-                .pointerInput(Unit) {
-                    var downY = 0f
-                    var closing = false
-                    var inDetent = false
-                    val closeThreshold = 48.dp.toPx()
-                    val pxPerDoubling = 110.dp.toPx()
-                    detectDragGestures(
-                        onDragStart = {
-                            downY = it.y
-                            closing = false
-                            inDetent = false
-                            dragStartState()
-                        },
-                        onDrag = { change, dragAmount ->
-                            val dy = change.position.y - downY
-                            if (!closing && dy > closeThreshold && abs(dy) > abs(dragAmount.x)) {
+                    // SATU handler untuk seluruh gesture dome. Saat dome terbuka, ia
+                    // MEMILIKI semua pointer: setiap perubahan dikonsumsi sejak event
+                    // DOWN, sehingga drag samping / pinch / tap TIDAK bocor ke handler
+                    // filter (LUT swipe) atau gesture preview lain di bawahnya
+                    // (area dome berada di luar zoomBarBounds yang dikecualikan di
+                    // CameraScreen, jadi konsumsi dini wajib).
+                    val touchSlopPx = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        var downPos: Offset? = null
+                        var downY = 0f
+                        var closing = false
+                        var inDetent = false
+                        val closeThreshold = 48.dp.toPx()
+                        val pxPerDoubling = 110.dp.toPx()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.firstOrNull { it.pressed }
+                            if (pressed == null) {
+                                // Semua pointer dilepas: perlakukan sebagai tap bila
+                                // gerakan minimal → tap di atas busur (y < arcCy - r)
+                                // menutup dome.
+                                val down = downPos
+                                val up = event.changes.firstOrNull()
+                                if (down != null && up != null &&
+                                    (up.position - down).getDistance() < touchSlopPx
+                                ) {
+                                    val r = max(size.width * 0.64f, 235.dp.toPx())
+                                    val arcCy = 8.dp.toPx() + r
+                                    if (up.position.y < arcCy - r) dismissState()
+                                }
+                                break
+                            }
+                            // Konsumsi SEMUA pointer sejak DOWN — kepemilikan penuh.
+                            event.changes.forEach { it.consume() }
+                            val down = downPos
+                            if (down == null) {
+                                downPos = pressed.position
+                                downY = pressed.position.y
+                                dragStartState()
+                                continue
+                            }
+                            val dy = pressed.position.y - downY
+                            val dxTotal = pressed.position.x - down.x
+                            if (!closing && dy > closeThreshold && abs(dy) > abs(dxTotal)) {
                                 // 向下拖动 → 收起拨盘
                                 closing = true
-                                change.consume()
                                 dismissState()
                             } else if (!closing) {
-                                change.consume()
                                 // 对数变焦：zoom *= 2^(dx/110dp)（geser kanan = zoom naik）
-                                val newZoom = (zoomState * 2f.pow(dragAmount.x / pxPerDoubling))
+                                val dx = pressed.position.x - pressed.previousPosition.x
+                                val newZoom = (zoomState * 2f.pow(dx / pxPerDoubling))
                                     .coerceIn(safeMinState, safeMaxState)
                                 // 触觉棘轮：靠近 preset（log 距离 <0.035）时一次触觉，>0.08 重置
                                 val logDist = presetsState.minOfOrNull { p ->
@@ -683,10 +699,9 @@ private fun ZoomDialOverlay(
                                 }
                                 onZoomChange(newZoom)
                             }
-                        },
-                        onDragEnd = { dragEndState() },
-                        onDragCancel = { dragEndState() }
-                    )
+                        }
+                        dragEndState()
+                    }
                 }
         ) {
             // Busur SmoothCam edge-to-edge: arcCx = w/2, arcRadius = max(0.64×w, 235dp),
