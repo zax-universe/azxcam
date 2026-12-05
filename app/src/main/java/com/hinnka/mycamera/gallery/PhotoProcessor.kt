@@ -1159,7 +1159,7 @@ class PhotoProcessor(
             val colorCorrection = resolveColorCorrection(metadata)
             // Tier ENTRY + big bitmap (>25% heap): proses LUT pada resolusi internal lebih rendah,
             // lalu kembalikan ke resolusi output asli. Intermediates di-recycle di finally.
-            inline fun <T> reducedInternal(block: (Bitmap) -> T): T {
+            suspend fun <T> useReducedInternal(block: suspend (Bitmap) -> T): T {
                 if (forDetailTiles || !DeviceTier.shouldReduceProcessingResolution(input.allocationByteCount.toLong())) {
                     return block(result)
                 }
@@ -1170,6 +1170,9 @@ class PhotoProcessor(
                     true,
                 )
                 val out = try { block(small) } finally { if (small !== result) small.recycle() }
+                return out
+            }
+            fun restoreFull(out: Bitmap): Bitmap {
                 if (out.width == result.width && out.height == result.height) return out
                 val restored = Bitmap.createScaledBitmap(out, result.width, result.height, true)
                 if (restored !== out) out.recycle()
@@ -1201,10 +1204,10 @@ class PhotoProcessor(
                         gyroWarpPose = gyroWarpPose(metadata),
                     )
                 }
-                replaceBitmap(lutStackResult.bitmap)
+                replaceBitmap(restoreFull(lutStackResult.bitmap))
                 onLutLuminanceGainMap(lutStackResult.luminanceGainMap)
             } else {
-                replaceBitmap(reducedInternal { internal ->
+                replaceBitmap(restoreFull(useReducedInternal { internal ->
                     lutImageProcessor.applyLutStack(
                         internal,
                         colorCorrection.baselineLayer,
@@ -1212,7 +1215,7 @@ class PhotoProcessor(
                         forDetailTiles = forDetailTiles,
                         gyroWarpPose = gyroWarpPose(metadata),
                     )
-                })
+                }))
             }
 
             if (detailEnhanceEnabledProvider() && !forDetailTiles) {

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -794,7 +795,9 @@ private fun ZoomDialOverlay(
                             shadow = ViewfinderTextShadow
                         )
                     )
-                    drawContext.transform.rotate(degrees = ang, pivot = Offset(cx, cy)) {
+                    withTransform({
+                        rotate(degrees = ang, pivot = Offset(cx, cy))
+                    }) {
                         drawText(
                             textLayoutResult = labelLayout,
                             topLeft = Offset(
