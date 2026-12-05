@@ -150,6 +150,7 @@ private val CameraState.canChangeUltraHighResolutionMode: Boolean
 
 private const val InitialPreviewTransitionDelayMillis = 150L
 private const val PreviewTransitionRevealDurationMillis = 800
+private const val PreviewRevealDurationMillis = 280
 private const val ZoomStopAnimationCompletionThreshold = 0.001f
 private const val RawCaptureTapDebounceMillis = 1000L
 private const val DefaultShutterSpeedNs = 1_000_000_000f / 60f
@@ -603,6 +604,26 @@ fun CameraScreen(
         label = "previewTransitionCoverFraction"
     )
     val previewTransitionCoverFraction = previewTransitionCoverFractionState.value
+
+    // Initial open animation: the viewfinder grows from the centre of the screen
+    // (scale 0.86 -> 1.0, alpha 0 -> 1) while the cover fades away, like the
+    // stock camera / PhotonCamera app-open reveal.
+    val previewRevealScale by animateFloatAsState(
+        targetValue = if (previewTransitionRevealing || hasPlayedInitialPreviewTransition) 1f else 0.86f,
+        animationSpec = tween(
+            durationMillis = PreviewRevealDurationMillis,
+            easing = FastOutSlowInEasing
+        ),
+        label = "previewRevealScale"
+    )
+    val previewRevealAlpha by animateFloatAsState(
+        targetValue = if (previewTransitionRevealing || hasPlayedInitialPreviewTransition) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = PreviewRevealDurationMillis,
+            easing = FastOutSlowInEasing
+        ),
+        label = "previewRevealAlpha"
+    )
 
     fun cancelZoomStopAnimation() {
         zoomStopAnimationJob?.cancel()
@@ -1977,6 +1998,11 @@ fun CameraScreen(
                     .height(cardHeight)
                     .align(Alignment.TopCenter)
                     .offset(y = viewfinderTop)
+                    .graphicsLayer {
+                        scaleX = previewRevealScale
+                        scaleY = previewRevealScale
+                        alpha = previewRevealAlpha
+                    }
                     .onGloballyPositioned { coordinates ->
                         viewfinderAreaBounds = coordinates.boundsInRoot()
                     },
@@ -2478,6 +2504,7 @@ private fun Controls(
                             modifier = Modifier
                                 .size(recordingActionSize)
                                 .autoRotate()
+                                .pressScale()
                         ) {
                             Icon(
                                 imageVector = if (state.videoRecordingState.isPaused) Icons.Default.PlayArrow else AppIcons.Pause,
@@ -2494,6 +2521,7 @@ private fun Controls(
                             modifier = Modifier
                                 .size(recordingActionSize)
                                 .autoRotate()
+                                .pressScale()
                         ) {
                             Icon(
                                 imageVector = AppIcons.CameraAlt,
@@ -2514,7 +2542,8 @@ private fun Controls(
                         .align(Alignment.CenterEnd)
                         .padding(end = filterEndInset)
                         .size(width = filterWidth, height = CameraControlsLayoutDefaults.SideButtonSize)
-                        .autoRotate(),
+                        .autoRotate()
+                        .pressScale(),
                     shape = CircleShape
                 ) {
                     Icon(
@@ -3058,6 +3087,7 @@ private fun ModeSwitcherItem(
             .border(width = 0.5.dp, color = capsuleBorder, shape = RoundedCornerShape(18.dp))
             .semantics { this.selected = selected }
             .clickable(enabled = enabled, onClick = onClick)
+            .pressScale()
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {

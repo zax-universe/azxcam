@@ -379,6 +379,7 @@ private fun ParameterText(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .clickable(enabled = enabled, onClick = onClick)
+            .pressScale()
             .padding(horizontal = 4.dp, vertical = 2.dp)
     )
 }
@@ -403,7 +404,7 @@ private fun VideoActionIcon(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(36.dp)
+        modifier = Modifier.size(36.dp).pressScale()
     ) {
         Icon(
             imageVector = icon,
