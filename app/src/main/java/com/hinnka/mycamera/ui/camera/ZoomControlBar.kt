@@ -111,7 +111,7 @@ enum class ZoomDisplayMode {
 }
 
 internal val ZoomPillHeight = 36.dp
-internal val ZoomDialHeight = 420.dp
+internal val ZoomDialHeight = 520.dp
 /** Dome diangkat ke atas: dasarnya berada di ATAS baris tombol zoom, sehingga tidak menimpa shutter maupun mode selector. */
 private val ZoomDialLift = ZoomPillHeight + 8.dp
 
@@ -648,7 +648,9 @@ private fun ZoomDialOverlay(
                 val safeMax = maxZoom.coerceAtLeast(safeMin * 1.05f)
                 // Dome besar & dominan: radius mengikuti ketinggian canvas (dan lebar/2),
                 // sehingga dome mengisi hampir seluruh overlay 420dp.
-                val radius = min(w / 2f - 6.dp.toPx(), h)
+                // Dome edge-to-edge: radius = lebar/2 sehingga busur menyentuh KEDUA
+                // tepi layar (dikurangi setengah stroke agar tidak ter-clip 1px).
+                val radius = min(w / 2f, h) - 1.5f
                 if (radius <= 0f) return@Canvas
                 val center = Offset(w / 2f, h)
 
@@ -673,68 +675,89 @@ private fun ZoomDialOverlay(
                 )
 
                 // Skala bergerak ala iOS: zoom saat ini SELALU di 270° (puncak dome).
-                // Saat nilai zoom berubah (drag), ANGKA & TICK bergeser sepanjang busur.
-                val degPerLog2 = 48f // 1 stop (2x) = 48° busur (lebih longgar, label tak bertumpuk)
-                // Tick penggaris: garis kecil rapat (minor) setiap 2.5°, garis besar
-                // (major, dengan label tegak) di stop utama 1x 2x 3x 4x 5x dst.
-                val majorSteps = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 12f, 15f, 20f, 30f, 50f)
-                // Jarak angular minimum antar label & dari puncak dome (angka utama)
-                val minLabelSeparation = 18f
-                val apexClearance = 20f
+                // Saat nilai zoom berubah (drag), TICK bergeser mulus sepanjang busur
+                // (skala logaritmik → jarak antar tick konsisten, tanpa jitter).
+                val degPerLog2 = 48f // 1 stop (2x) = 48° busur
+                val majorStops = listOf(0.5f, 1f, 2f, 3f, 4f, 5f, 6f, 8f, 10f, 15f, 30f)
+                val angleOfZoom: (Float) -> Float = { z ->
+                    270f + degPerLog2 * (Math.log((z / zoomRatio).toDouble()) / Math.log(2.0)).toFloat()
+                }
+                val minLabelSeparation = 16f
+                val apexClearance = 22f
                 var lastLabelAngle = Float.NaN
-                var angle = 180f
+
+                // Tick MINOR: tiap 1.2° konstan → rapat & merata sepanjang busur
+                var a = 180f
                 var guard = 0
-                while (angle <= 360f && guard < 400) {
-                    val tickZoom = zoomRatio * Math.pow(2.0, ((angle - 270f) / degPerLog2).toDouble()).toFloat()
-                    if (tickZoom >= safeMin * 0.98f && tickZoom <= safeMax * 1.02f) {
-                        val isMajor = majorSteps.any { abs(it - tickZoom) / it < 0.02f }
-                        val rad = Math.toRadians(angle.toDouble())
-                        val tickLen = if (isMajor) 14.dp else 6.dp
-                        val innerR = radius - tickLen.toPx()
-                        val outerR = radius - 3.dp.toPx()
-                        drawLine(
-                            color = if (isMajor) Color.White else Color.White.copy(alpha = 0.4f),
-                            start = Offset(
-                                center.x + innerR * cos(rad).toFloat(),
-                                center.y + innerR * sin(rad).toFloat()
-                            ),
-                            end = Offset(
-                                center.x + outerR * cos(rad).toFloat(),
-                                center.y + outerR * sin(rad).toFloat()
-                            ),
-                            strokeWidth = (if (isMajor) 2f else 1f).dp.toPx()
-                        )
-                        if (isMajor) {
-                            val angularDistFromApex = abs(angle - 270f)
-                            val angularDistFromLast =
-                                if (lastLabelAngle.isNaN()) Float.MAX_VALUE else abs(angle - lastLabelAngle)
-                            val canDrawLabel = angularDistFromApex >= apexClearance &&
-                                angularDistFromLast >= minLabelSeparation
-                            if (canDrawLabel) {
-                                lastLabelAngle = angle
-                                val label = formatZoomRatioLabel(tickZoom)
-                                val layout = textMeasurer.measure(
-                                    text = label,
-                                    style = TextStyle(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        shadow = ViewfinderTextShadow
-                                    )
-                                )
-                                val labelR = innerR - 7.dp.toPx()
-                                drawText(
-                                    textLayoutResult = layout,
-                                    topLeft = Offset(
-                                        center.x + labelR * cos(rad).toFloat() - layout.size.width / 2f,
-                                        center.y + labelR * sin(rad).toFloat() - layout.size.height / 2f
-                                    )
-                                )
-                            }
-                        }
+                while (a <= 360f && guard < 400) {
+                    val nearMajor = majorStops.any { s ->
+                        val sa = angleOfZoom(s)
+                        sa in 178f..362f && abs(sa - a) < 0.9f
                     }
-                    angle += 2.5f
+                    if (!nearMajor) {
+                        val rad = Math.toRadians(a.toDouble())
+                        val cosA = cos(rad).toFloat()
+                        val sinA = sin(rad).toFloat()
+                        val outerR = radius - 2.dp.toPx()
+                        val innerR = radius - 9.dp.toPx()
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.35f),
+                            start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
+                            end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
+                            strokeWidth = 1.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    a += 1.2f
                     guard++
+                }
+
+                // Tick MAYOR + label: di stop eksak (0.5 1 2 3 4 5 6 8 10 15 30),
+                // digambar SETELAH minor agar tidak tertutup.
+                for (stop in majorStops) {
+                    if (stop < safeMin * 0.98f || stop > safeMax * 1.02f) continue
+                    val angle = angleOfZoom(stop)
+                    if (angle < 178f || angle > 362f) continue
+                    val rad = Math.toRadians(angle.toDouble())
+                    val cosA = cos(rad).toFloat()
+                    val sinA = sin(rad).toFloat()
+                    val outerR = radius - 2.dp.toPx()
+                    val innerR = radius - 16.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.8f),
+                        start = Offset(center.x + innerR * cosA, center.y + innerR * sinA),
+                        end = Offset(center.x + outerR * cosA, center.y + outerR * sinA),
+                        strokeWidth = 2.5f.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    val angularDistFromApex = abs(angle - 270f)
+                    val angularDistFromLast =
+                        if (lastLabelAngle.isNaN()) Float.MAX_VALUE else abs(angle - lastLabelAngle)
+                    // Jangan label di dekat apex (angka utama) atau di tepi layar
+                    val atEdge = angle < 186f || angle > 354f
+                    if (angularDistFromApex >= apexClearance &&
+                        angularDistFromLast >= minLabelSeparation && !atEdge
+                    ) {
+                        lastLabelAngle = angle
+                        val label = formatZoomRatioLabel(stop)
+                        val layout = textMeasurer.measure(
+                            text = label,
+                            style = TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                shadow = ViewfinderTextShadow
+                            )
+                        )
+                        val labelR = innerR - 8.dp.toPx()
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(
+                                center.x + labelR * cosA - layout.size.width / 2f,
+                                center.y + labelR * sinA - layout.size.height / 2f
+                            )
+                        )
+                    }
                 }
 
                 // Penanda posisi saat ini: busur aksen pendek tetap di puncak dome
@@ -749,16 +772,18 @@ private fun ZoomDialOverlay(
                 )
             }
 
-            // 中央大数值（di tengah dome）
+            // 中央大数值（di tengah dome）— digambar TERAKHIR sehingga tidak pernah
+            // tertutup tick; besar, bold, kontras tinggi.
             Text(
                 text = formatZoomRatioLabel(zoomRatio),
                 style = TextStyle(
-                    fontSize = 46.sp,
+                    fontSize = 52.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     shadow = ViewfinderTextShadow,
                     textAlign = TextAlign.Center
                 ),
+                maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(bottom = 40.dp)
