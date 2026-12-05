@@ -514,23 +514,38 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         if (currentGyroEisEnabled == enabled) return
         currentGyroEisEnabled = enabled
         queueEvent {
-            val existing = renderer.gyroEisWarpPass
-            if (enabled) {
-                // Fase 2b: share the single StabilizationEngine held by the
-                // ContentRepository so shutter-time pose snapshots read the
-                // same gyro state the preview warp applies.
-                val sharedEngine = try {
-                    com.hinnka.mycamera.data.ContentRepository.getInstance(context).gyroEisEngine
-                } catch (e: Exception) {
-                    null
+            // Guard: kegagalan di sini (engine gagal start, sensor hilang,
+            // GL error) tidak boleh mematikan GL thread / preview —
+            // cukup fallback ke render biasa tanpa warp.
+            try {
+                val existing = renderer.gyroEisWarpPass
+                if (enabled) {
+                    // Fase 2b: share the single StabilizationEngine held by the
+                    // ContentRepository so shutter-time pose snapshots read the
+                    // same gyro state the preview warp applies.
+                    val sharedEngine = try {
+                        com.hinnka.mycamera.data.ContentRepository.getInstance(context).gyroEisEngine
+                    } catch (e: Exception) {
+                        null
+                    }
+                    var pass = existing ?: GyroEisWarpPass.create(context, sharedEngine)
+                    val started = pass?.start() == true
+                    if (pass != null && !started) {
+                        // Graceful fallback: engine tidak bisa jalan (gyro
+                        // hilang, listener gagal) → render biasa tanpa crash.
+                        PLog.w(TAG, "Gyro EIS engine failed to start; preview stays unstabilized")
+                        pass.release()
+                        pass = null
+                    }
+                    renderer.gyroEisWarpPass = pass
+                } else {
+                    existing?.stop()
+                    renderer.gyroEisWarpPass = null
+                    existing?.release()
                 }
-                val pass = existing ?: GyroEisWarpPass.create(context, sharedEngine)
-                renderer.gyroEisWarpPass = pass
-                pass?.start()
-            } else {
-                existing?.stop()
+            } catch (e: Throwable) {
+                PLog.e(TAG, "setGyroEisEnabled($enabled) failed; falling back to plain preview", e)
                 renderer.gyroEisWarpPass = null
-                existing?.release()
             }
             requestRender()
         }
@@ -541,7 +556,16 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         val pass = renderer.gyroEisWarpPass
         renderer.gyroEisWarpPass = null
         currentGyroEisEnabled = false
-        pass?.release()
+        try {
+            pass?.stop()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "releaseGyroEis stop failed", e)
+        }
+        try {
+            pass?.release()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "releaseGyroEis release failed", e)
+        }
     }
 
     override fun onPause() {
@@ -550,14 +574,26 @@ class CameraGLSurfaceView @JvmOverloads constructor(
         // re-register a stabilization session after it has been stopped.
         renderer.setRenderingPaused(true)
         // Gyro sampling is only useful while frames are actually rendered.
-        renderer.gyroEisWarpPass?.stop()
+        try {
+            renderer.gyroEisWarpPass?.stop()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "onPause gyro stop failed", e)
+        }
         PLog.d(TAG, "onPause")
     }
 
     override fun onResume() {
         renderer.setRenderingPaused(false)
         if (currentGyroEisEnabled) {
-            renderer.gyroEisWarpPass?.start()
+            try {
+                if (renderer.gyroEisWarpPass?.start() != true) {
+                    // Graceful fallback: engine gagal start saat resume.
+                    queueEvent { renderer.gyroEisWarpPass = null }
+                }
+            } catch (e: Throwable) {
+                PLog.w(TAG, "onResume gyro start failed", e)
+                queueEvent { renderer.gyroEisWarpPass = null }
+            }
         }
         super.onResume()
         // Resume redraws independently of whether the CPU engine plan changed.

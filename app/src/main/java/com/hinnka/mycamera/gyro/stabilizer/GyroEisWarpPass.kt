@@ -188,10 +188,16 @@ void main() {
         frameTimestampNs: Long,
         targetFramebuffer: Int = 0,
     ): Boolean {
-        if (!engine.isRunning || !ensureProgram()) return false
-        val strips = engine.computeStripTransforms(frameTimestampNs, STRIP_COUNT) ?: return false
-        System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
+        try {
+            if (!engine.isRunning || !ensureProgram()) return false
+            val strips = engine.computeStripTransforms(frameTimestampNs, STRIP_COUNT) ?: return false
+            System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
+        } catch (e: Throwable) {
+            PLog.e(TAG, "Gyro EIS warp prep failed; caller will fall back", e)
+            return false
+        }
 
+        try {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFramebuffer)
         GLES30.glViewport(0, 0, width, height)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -222,6 +228,22 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUseProgram(0)
         return true
+        } catch (e: Throwable) {
+            PLog.e(TAG, "Gyro EIS warp draw failed; caller will fall back", e)
+            return false
+        } finally {
+            // Selalu kembalikan binding default supaya pipeline downstream
+            // tidak menggambar ke target warp atau menemukan GL error lama.
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GLES30.glUseProgram(0)
+            var err = GLES30.glGetError()
+            while (err != GLES30.GL_NO_ERROR) {
+                PLog.w(TAG, "drained glError $err after warp draw")
+                err = GLES30.glGetError()
+            }
+        }
     }
 
     private fun compileShader(type: Int, source: String): Int {

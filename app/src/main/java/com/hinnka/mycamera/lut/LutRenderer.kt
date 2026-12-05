@@ -883,6 +883,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
      * FBO and returns its texture (0 on failure so callers keep the source).
      * Must be called on the GL thread.
      */
+    private fun drainPendingGlErrors() {
+        var error = GLES30.glGetError()
+        while (error != GLES30.GL_NO_ERROR) {
+            PLog.w(TAG, "Gyro warp: drained pending glError $error")
+            error = GLES30.glGetError()
+        }
+    }
+
     private fun renderGyroEisWarp(
         warpPass: GyroEisWarpPass,
         sourceTextureId: Int,
@@ -906,9 +914,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             GLES30.glGenTextures(1, ids, 0)
             gyroWarpTextureId = ids[0]
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, gyroWarpTextureId)
+            // RGBA8 (bukan RGBA16F): RGBA16F hanya color-renderable dengan
+            // EXT_color_buffer_float; tanpa itu FBO gagal dan warp jatuh ke
+            // fallback tiap frame. Pipeline preview upstream sudah RGBA8.
             GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, width, height,
-                0, GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, null
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, width, height,
+                0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
             )
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
@@ -922,14 +933,18 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
             if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
                 PLog.e(TAG, "Gyro warp FBO init failed: $status")
+                // Buang nama yang sudah di-generate supaya tidak bocor dan
+                // tidak dipakai ulang sebagai id tidak valid.
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                GLES30.glDeleteFramebuffers(1, intArrayOf(gyroWarpFboId), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(gyroWarpTextureId), 0)
                 gyroWarpFboId = 0
                 gyroWarpTextureId = 0
-            }
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-            if (gyroWarpFboId == 0) {
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+                drainPendingGlErrors()
                 return 0
             }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             gyroWarpFboWidth = width
             gyroWarpFboHeight = height
         }
@@ -1599,13 +1614,21 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             // consume this same warped texture, so preview == captured result.
             val warpPass = gyroEisWarpPass
             if (warpPass?.isEnabled == true) {
-                val warpedTexture = renderGyroEisWarp(
-                    warpPass = warpPass,
-                    sourceTextureId = currentTexId,
-                    width = currentWidth,
-                    height = currentHeight,
-                    frameTimestampNs = currentFrameTimestampNs,
-                )
+                // Guard per-frame: error GL/apapun di pass warp tidak boleh
+                // mematikan preview — fallback ke render tanpa stabilisasi.
+                val warpedTexture = try {
+                    renderGyroEisWarp(
+                        warpPass = warpPass,
+                        sourceTextureId = currentTexId,
+                        width = currentWidth,
+                        height = currentHeight,
+                        frameTimestampNs = currentFrameTimestampNs,
+                    )
+                } catch (e: Throwable) {
+                    PLog.e(TAG, "Gyro EIS warp failed; falling back to unstabilized preview", e)
+                    drainPendingGlErrors()
+                    0
+                }
                 if (warpedTexture != 0) {
                     currentTexId = warpedTexture
                 }

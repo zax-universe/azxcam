@@ -362,9 +362,13 @@ class StabilizationEngine private constructor(
             smoothedOrientation = Orientation(0f, 0f, 0f)
             lastSampleNs = 0L
         }
-        val registered =
+        val registered = try {
             sensorManager.registerListener(gyroListener, sensor, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) ||
                 sensorManager.registerListener(gyroListener, sensor, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
+        } catch (e: Exception) {
+            PLog.w(TAG, "registerListener threw for gyro EIS", e)
+            false
+        }
         if (!registered) {
             PLog.w(TAG, "Failed to register gyro listener for EIS")
             return false

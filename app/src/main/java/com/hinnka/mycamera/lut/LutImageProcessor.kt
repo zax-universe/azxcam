@@ -771,8 +771,12 @@ class LutImageProcessor(context: Context? = null) {
         var inputTexId = imageTextureId
         // Fase 2b: gyro warp of the photo input, matching the stabilized preview.
         if (gyroWarpPose != null && !forDetailTiles) {
-            inputTexId = warpInputTextureWithGyroPose(imageTextureId, width, height, gyroWarpPose)
-                ?: imageTextureId
+            // Guard: kegagalan warp tidak boleh membatalkan render foto —
+            // fallback ke input tanpa warp.
+            inputTexId = runCatching {
+                warpInputTextureWithGyroPose(imageTextureId, width, height, gyroWarpPose)
+            }.onFailure { PLog.e(TAG, "Gyro warp of photo input failed; saving unstabilized", it) }
+                .getOrNull() ?: imageTextureId
         }
         val renderColorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
 
@@ -809,7 +813,11 @@ class LutImageProcessor(context: Context? = null) {
         // Fase 2b: apply the shutter-time gyro warp once, before the color
         // stack, so the saved photo matches the stabilized viewfinder.
         val effectiveInput = if (gyroWarpPose != null && !forDetailTiles) {
-            withContext(glDispatcher) { warpBitmapWithGyroPose(bitmap, gyroWarpPose) } ?: bitmap
+            withContext(glDispatcher) {
+                runCatching { warpBitmapWithGyroPose(bitmap, gyroWarpPose) }
+                    .onFailure { PLog.e(TAG, "Gyro warp bitmap failed; saving unstabilized", it) }
+                    .getOrNull()
+            } ?: bitmap
         } else {
             bitmap
         }
@@ -1512,6 +1520,10 @@ class LutImageProcessor(context: Context? = null) {
     ): Int {
         if (!ensureGyroWarpFbo(width, height)) return 0
         val warped = GyroWarpPosePass.draw(sourceTextureId, gyroWarpFboId, width, height, pose)
+        // Kembalikan binding default; GyroWarpPosePass.draw meninggalkan
+        // target warp ter-bind dan pipeline downstream mengandalkan keadaan bersih.
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         if (warped) {
             PLog.d(TAG, "Gyro warp applied to photo input: dx=${pose.dx} dy=${pose.dy} rot=${pose.rotation}")
         }
@@ -1522,28 +1534,39 @@ class LutImageProcessor(context: Context? = null) {
     private fun warpBitmapWithGyroPose(bitmap: Bitmap, pose: GyroWarpPose): Bitmap? {
         if (!bitmap.colorSpace.isEncodedSrgbFamily()) return null
         if (!isInitialized && !initialize()) return null
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglContext == EGL14.EGL_NO_CONTEXT) return null
         val width = bitmap.width
         val height = bitmap.height
-        EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
-        setupFramebuffer(width, height)
-        uploadImageTexture(bitmap)
-        val warpedTexture = warpInputTextureWithGyroPose(imageTextureId, width, height, pose)
-        if (warpedTexture == 0) return null
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, gyroWarpFboId)
-        val pixelSize = width * height * 4
-        val pixelBuffer = obtainReadbackBuffer(pixelSize)
-        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
-        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4)
-        GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixelBuffer)
-        pixelBuffer.position(0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        val output = createBitmap(
-            width,
-            height,
-            colorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB),
-        )
-        output.copyPixelsFromBuffer(pixelBuffer)
-        return output
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+            PLog.w(TAG, "Gyro warp: eglMakeCurrent failed")
+            return null
+        }
+        try {
+            setupFramebuffer(width, height)
+            uploadImageTexture(bitmap)
+            val warpedTexture = warpInputTextureWithGyroPose(imageTextureId, width, height, pose)
+            if (warpedTexture == 0) return null
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, gyroWarpFboId)
+            val pixelSize = width * height * 4
+            val pixelBuffer = obtainReadbackBuffer(pixelSize)
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+            GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4)
+            GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixelBuffer)
+            if (GLES30.glGetError() != GLES30.GL_NO_ERROR) {
+                PLog.e(TAG, "Gyro warp readback glError; saving unstabilized")
+                return null
+            }
+            pixelBuffer.position(0)
+            val output = createBitmap(
+                width,
+                height,
+                colorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB),
+            )
+            output.copyPixelsFromBuffer(pixelBuffer)
+            return output
+        } finally {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        }
     }
 
     private fun setupFramebuffer(width: Int, height: Int, forDetailTiles: Boolean = false) {
