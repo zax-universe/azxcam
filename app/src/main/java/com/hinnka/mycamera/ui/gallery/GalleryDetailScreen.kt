@@ -2060,30 +2060,6 @@ fun MotionPhotoPlayer(
     var effectMetadataLoaded by remember(photo.id) { mutableStateOf(false) }
     val refreshKey = viewModel.photoRefreshKeys[photo.id] ?: 0L
 
-    LaunchedEffect(photo.id, refreshKey) {
-        effectMetadataLoaded = false
-        withContext(Dispatchers.IO) {
-            PLog.d("MotionPhotoPlayer", "Loading video metadata from DB.")
-            val metadata = com.hinnka.mycamera.gallery.GalleryManager.loadMetadata(context, photo.id) ?: photo.metadata
-            val applyEffects = metadata?.applyEffectsToVideo == true
-            val lutId = if (applyEffects) metadata.lutId else null
-            val params = if (applyEffects) metadata.colorRecipeParams else null
-            PLog.d("MotionPhotoPlayer", "Metadata loaded. applyEffects: $applyEffects, lutId: $lutId, recipeEnabled: ${params != null}")
-
-            val config = if (lutId != null) {
-                contentRepository.lutManager.loadLut(lutId)
-            } else {
-                null
-            }
-
-            withContext(Dispatchers.Main) {
-                lutConfig = config
-                recipeParams = params
-                effectMetadataLoaded = true
-            }
-        }
-    }
-
     // Maintain the video LUT effect
     val videoLutEffect = remember {
         PLog.d("MotionPhotoPlayer", "Instantiating new VideoLutEffect.")
@@ -2102,6 +2078,7 @@ fun MotionPhotoPlayer(
     val shouldApplyVideoEffects = hasVideoEffects
 
     var isReadyToShow by remember(photo.id) { mutableStateOf(false) }
+    var presentationTimestampUs by remember(photo.id) { mutableStateOf(0L) }
 
     val exoPlayer = remember(photo.id, videoFile.absolutePath, shouldApplyVideoEffects) {
         ExoPlayer.Builder(context).build().apply {
@@ -2127,29 +2104,65 @@ fun MotionPhotoPlayer(
                 override fun onPlayerError(error: PlaybackException) {
                 }
             })
-            prepare()
         }
     }
 
     val playerView = rememberVideoPlayerView(exoPlayer)
 
-    LaunchedEffect(exoPlayer, isPlaying, shouldApplyVideoEffects, lifecycle) {
+    // Pre-prepare the player (codec init + first-frame decode) as soon as the
+    // composable is on screen, so the first long-press starts playback without
+    // on-demand decoder initialization jank on slow devices.
+    LaunchedEffect(exoPlayer, shouldApplyVideoEffects) {
+        if (exoPlayer.mediaItemCount == 0) {
+            PLog.d(
+                "MotionPhotoPlayer",
+                "Pre-preparing Motion Photo player: ${photo.id}, presentationTimestampUs=$presentationTimestampUs"
+            )
+            exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(videoFile)))
+            exoPlayer.prepare()
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isPlaying, presentationTimestampUs, lifecycle) {
         if (isPlaying) {
-            isReadyToShow = false
-            delay(150)
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-            if (exoPlayer.mediaItemCount == 0) {
-                PLog.d("MotionPhotoPlayer", "Preparing Motion Photo player after PlayerView attach: ${photo.id}")
-                exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(videoFile)))
-                exoPlayer.prepare()
+            // Restart from the still-frame position so the photo -> video
+            // transition is seamless. While already playing, leave position
+            // alone so loop restarts are handled gapless by REPEAT_MODE_ONE.
+            if (!exoPlayer.isPlaying) {
+                exoPlayer.seekTo(presentationTimestampUs)
             }
-            exoPlayer.seekTo(0)
             exoPlayer.playWhenReady = true
             exoPlayer.play()
         } else {
-            isReadyToShow = false
             exoPlayer.playWhenReady = false
             exoPlayer.pause()
+        }
+    }
+
+    LaunchedEffect(photo.id, refreshKey) {
+        effectMetadataLoaded = false
+        withContext(Dispatchers.IO) {
+            PLog.d("MotionPhotoPlayer", "Loading video metadata from DB.")
+            val metadata = com.hinnka.mycamera.gallery.GalleryManager.loadMetadata(context, photo.id) ?: photo.metadata
+            val applyEffects = metadata?.applyEffectsToVideo == true
+            val lutId = if (applyEffects) metadata.lutId else null
+            val params = if (applyEffects) metadata.colorRecipeParams else null
+            val primaryTs = metadata?.presentationTimestampUs ?: 0L
+            PLog.d("MotionPhotoPlayer", "Metadata loaded. applyEffects: $applyEffects, lutId: $lutId, recipeEnabled: ${params != null}, primaryTs: $primaryTs")
+
+            val config = if (lutId != null) {
+                contentRepository.lutManager.loadLut(lutId)
+            } else {
+                null
+            }
+
+            withContext(Dispatchers.Main) {
+                presentationTimestampUs = primaryTs
+                lutConfig = config
+                recipeParams = params
+                effectMetadataLoaded = true
+            }
         }
     }
 
