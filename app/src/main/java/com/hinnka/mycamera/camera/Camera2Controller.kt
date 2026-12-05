@@ -274,6 +274,7 @@ class Camera2Controller(private val context: Context) {
     // Experimental OEM vendor EIS keys (Settings > Video, default OFF).
     private var vendorEisAppliedKeys: List<VendorEisKeys.AppliedKey> = emptyList()
     private var vendorEisProbeFrames = 0
+    private val vendorEisLoggedDiscoveryIds: MutableSet<String> = mutableSetOf()
 
     private var previewSurface: Surface? = null
     private var previewSurfaceTexture: SurfaceTexture? = null
@@ -4426,6 +4427,19 @@ class Camera2Controller(private val context: Context) {
                     target = "session"
                 )
             }
+            val vendorEisSessionKeys =
+                if (includeVendorSessionParameters &&
+                    state.captureMode == CaptureMode.VIDEO &&
+                    isVendorEisEnabled()
+                ) {
+                    VendorEisKeys.applySessionParameters(
+                        builder = builder,
+                        discovery = ensureVendorEisDiscovery(),
+                        recording = state.videoRecordingState.isRecording
+                    )
+                } else {
+                    emptyList()
+                }
             applyCustomVendorKeys(
                 builder = builder,
                 lensId = state.currentCameraId,
@@ -4440,12 +4454,14 @@ class Camera2Controller(private val context: Context) {
                 TAG,
                 "Initial session parameters applied: standard=$shouldApplyStandardSessionParameters, " +
                         "vendorKeys=${vendorSessionValues.keys.map { it.requestKeyName }}, " +
-                        "customVendorKeys=${customVendorSessionKeys.map { it.keyName }}"
+                        "customVendorKeys=${customVendorSessionKeys.map { it.keyName }}, " +
+                        "vendorEisSessionKeys=${vendorEisSessionKeys.map { it.keyName }}"
             )
             return InitialSessionParametersResult(
                 applied = true,
                 usedVendorParameters =
-                    vendorSessionValues.isNotEmpty() || customVendorSessionKeys.isNotEmpty()
+                    vendorSessionValues.isNotEmpty() || customVendorSessionKeys.isNotEmpty() ||
+                        vendorEisSessionKeys.isNotEmpty()
             )
         } catch (e: Exception) {
             PLog.w(TAG, "Failed to set initial session parameters", e)
@@ -5873,6 +5889,24 @@ class Camera2Controller(private val context: Context) {
         isCapture: Boolean = false,
     ) {
         try {
+            // OEM vendor EIS is active: exactly one stabilizer must run, so disable
+            // the standard hardware stabilization pipeline (SmoothCam behavior).
+            if (state.captureMode == CaptureMode.VIDEO && isVendorEisEnabled()) {
+                if (isCaptureRequestKeyAvailable(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE.name)) {
+                    builder.set(
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+                    )
+                }
+                if (isCaptureRequestKeyAvailable(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE.name)) {
+                    builder.set(
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
+                    )
+                }
+                applyOisDataMode(builder, false)
+                return
+            }
             val enhancedSelected = when (state.captureMode) {
                 CaptureMode.VIDEO -> state.videoConfig.stabilizationMode == VideoStabilizationMode.ENHANCED
                 CaptureMode.PHOTO -> state.isPhotoPreviewStabilizationEnabled && !isCapture
@@ -8138,20 +8172,51 @@ class Camera2Controller(private val context: Context) {
         return prefs.vendorEisEnabled && !prefs.gyroVideoEisEnabled
     }
 
+    /** Generic vendor EIS key discovery (SmoothCam-style), cached per camera id. */
+    private fun ensureVendorEisDiscovery(): VendorEisKeys.Discovery? {
+        val cameraId = getActiveOpenCameraId() ?: return null
+        val characteristics = getActiveOpenCameraCharacteristics() ?: return null
+        val recording = _state.value.videoRecordingState.isRecording
+        val discovery = try {
+            VendorEisKeys.discover(cameraId, characteristics, recording)
+        } catch (e: Exception) {
+            PLog.w(TAG, "Vendor EIS discovery failed", e)
+            return null
+        }
+        synchronized(vendorEisLoggedDiscoveryIds) {
+            if (vendorEisLoggedDiscoveryIds.add(cameraId) && discovery.detectedNames.isNotEmpty()) {
+                PLog.i(
+                    TAG,
+                    "Vendor EIS discovery (camera=$cameraId, vendor=${discovery.vendorFamily}, " +
+                        "count=${discovery.detectedNames.size}): keys=${discovery.detectedNames}"
+                )
+            }
+        }
+        return discovery
+    }
+
     private fun applyVendorEisKeys(builder: CaptureRequest.Builder, target: String) {
+        val discovery = ensureVendorEisDiscovery()
         if (!isVendorEisEnabled()) {
+            // Feature off: after a mid-session toggle, explicitly zero known vendor
+            // EIS mode keys so the OEM pipeline does not keep stabilizing.
             if (vendorEisAppliedKeys.isNotEmpty()) {
+                val disabled = VendorEisKeys.applyDisabled(builder, discovery)
+                if (disabled.isNotEmpty()) {
+                    PLog.d(TAG, "Vendor EIS off: reset vendor key(s) to 0: $disabled")
+                }
                 vendorEisAppliedKeys = emptyList()
                 maybeUpdateVendorEisAccepted(false)
             }
             return
         }
-        vendorEisAppliedKeys = VendorEisKeys.apply(builder)
+        val recording = _state.value.videoRecordingState.isRecording
+        vendorEisAppliedKeys = VendorEisKeys.apply(builder, discovery, recording)
         vendorEisProbeFrames = 0
         PLog.i(
             TAG,
             "Vendor EIS: applied ${vendorEisAppliedKeys.size} key(s) for $target " +
-                "(vendor=${VendorEisKeys.detectedVendor()}, names=${vendorEisAppliedKeys.map { it.keyName }})"
+                "(vendor=${discovery?.vendorFamily}, names=${vendorEisAppliedKeys.map { it.keyName }})"
         )
     }
 

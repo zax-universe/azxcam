@@ -189,6 +189,7 @@ import com.hinnka.mycamera.video.VideoInputMode
 import com.hinnka.mycamera.video.VideoRecordingPath
 import com.hinnka.mycamera.video.VideoStabilizationMode
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
+import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -1775,7 +1776,14 @@ fun SettingsScreen(
 
                         SwitchSettingItem(
                             title = stringResource(R.string.oem_eis_title),
-                            description = stringResource(R.string.oem_eis_description),
+                            description = run {
+                                val detected = VendorEisKeys.lastDiscoverySummary()
+                                if (detected == null) {
+                                    stringResource(R.string.oem_eis_description)
+                                } else {
+                                    stringResource(R.string.oem_eis_description) + "\n" + detected
+                                }
+                            },
                             checked = userPreferences.vendorEisEnabled,
                             onCheckedChange = { enabled ->
                                 // Anti double-stabilization: enabling OEM EIS turns the
