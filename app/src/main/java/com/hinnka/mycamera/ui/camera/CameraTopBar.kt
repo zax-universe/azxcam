@@ -44,6 +44,8 @@ fun CameraTopBar(
     onFlashToggle: () -> Unit,
     timerSeconds: Int,
     onTimerToggle: () -> Unit,
+    isFilterPanelOpen: Boolean,
+    onFilterClick: () -> Unit,
     cameraSwitchEnabled: Boolean,
     onSwitchCameraClick: () -> Unit,
     useLivePhoto: Boolean,
@@ -139,16 +141,17 @@ fun CameraTopBar(
             )
         }
 
+        // Filter / LUT preset button (moved here from the right of the shutter).
+        // Icon matches its top-bar neighbours (same 36dp target, 20dp glyph).
         PhysicalButton(
             modifier = Modifier.size(36.dp),
-            onClick = onSwitchCameraClick,
-            enabled = cameraSwitchEnabled
+            onClick = onFilterClick
         ) {
             Icon(
-                imageVector = AppIcons.Cameraswitch,
-                contentDescription = stringResource(R.string.switch_camera),
+                imageVector = AppIcons.ColorFilters,
+                contentDescription = stringResource(R.string.filters_panel),
                 modifier = Modifier.size(20.dp).autoRotate(),
-                tint = Color.White.copy(alpha = if (cameraSwitchEnabled) 1f else 0.3f)
+                tint = if (isFilterPanelOpen) AccentColor else Color.White
             )
         }
 

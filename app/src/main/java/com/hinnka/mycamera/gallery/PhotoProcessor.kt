@@ -51,6 +51,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.zip.CRC32
+import com.hinnka.mycamera.color.NaturalColorScience
+import com.hinnka.mycamera.processor.detail.AdaptiveSharpening
+import com.hinnka.mycamera.processor.detail.PerIsoDenoise
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -82,6 +85,49 @@ class PhotoProcessor(
     private val colorCorrectionPipelineResolver = ColorCorrectionPipelineResolver(lutManager)
     private val azxDenoiseBaseMutex = Mutex()
     private val azxDenoiseSourceCrc = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Set by CameraViewModel: whether the per-ISO denoise + adaptive sharpening pass runs after LUT. */
+    @Volatile
+    var detailEnhanceEnabledProvider: () -> Boolean = { false }
+
+    /**
+     * Detail Enhancement pass (per-ISO chroma/luma denoise + edge-aware adaptive sharpening)
+     * applied on the bitmap output path, mirroring the ShortBuffer hook in LutImageProcessor.
+     */
+    private fun applyDetailEnhance(bitmap: Bitmap, iso: Int): Bitmap {
+        if (bitmap.config == Bitmap.Config.HARDWARE) return bitmap
+        val w = bitmap.width
+        val h = bitmap.height
+        val px = w * h
+        val pixels = IntArray(px)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val half = ShortArray(px * 4)
+        for (i in 0 until px) {
+            val p = pixels[i]
+            half[i * 4] = NaturalColorScience.floatToHalf(((p shr 16) and 0xFF) / 255f)
+            half[i * 4 + 1] = NaturalColorScience.floatToHalf(((p shr 8) and 0xFF) / 255f)
+            half[i * 4 + 2] = NaturalColorScience.floatToHalf((p and 0xFF) / 255f)
+            half[i * 4 + 3] = NaturalColorScience.floatToHalf(((p shr 24) and 0xFF) / 255f)
+        }
+        try {
+            PerIsoDenoise.apply(half, w, h, iso)
+            AdaptiveSharpening.apply(half, w, h, iso)
+        } catch (_: Throwable) {
+            return bitmap
+        }
+        val out = IntArray(px)
+        for (i in 0 until px) {
+            val r = (NaturalColorScience.halfToFloat(half[i * 4]) * 255f).toInt().coerceIn(0, 255)
+            val g = (NaturalColorScience.halfToFloat(half[i * 4 + 1]) * 255f).toInt().coerceIn(0, 255)
+            val b = (NaturalColorScience.halfToFloat(half[i * 4 + 2]) * 255f).toInt().coerceIn(0, 255)
+            val a = (NaturalColorScience.halfToFloat(half[i * 4 + 3]) * 255f).toInt().coerceIn(0, 255)
+            out[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888).also { created ->
+            created.density = bitmap.density
+        }
+    }
+
 
     data class HdrFrameOutput(
         val bitmap: Bitmap,
@@ -1061,6 +1107,9 @@ class PhotoProcessor(
                 colorCorrection.baselineLayer,
                 colorCorrection.creativeLayer
             )
+            if (detailEnhanceEnabledProvider()) {
+                b = applyDetailEnhance(b, metadata.iso)
+            }
         }
 
         result ?: return@withContext null
@@ -1134,6 +1183,13 @@ class PhotoProcessor(
                     colorCorrection.creativeLayer,
                     forDetailTiles = forDetailTiles,
                 ))
+            }
+
+            if (detailEnhanceEnabledProvider() && !forDetailTiles) {
+                metadata.iso.takeIf { it > 0 }?.let { iso ->
+                    val enhanced = applyDetailEnhance(result, iso)
+                    if (enhanced !== result) replaceBitmap(enhanced)
+                }
             }
 
             replaceBitmap(applyPostEditGeometry(result, metadata, "bitmap", recycleIntermediates = forDetailTiles))

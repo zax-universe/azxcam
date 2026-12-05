@@ -166,6 +166,8 @@ private data class CaptureSettingsSnapshot(
     @Volatile var captureCompleted: Boolean = false,
     @Volatile var processingFinished: Boolean = false,
     @Volatile var savedPhotoId: String? = null,
+    /** Night Boost plan for the current capture; null for regular captures. */
+    @Volatile var nightBoostPlan: com.hinnka.mycamera.night.NightCapturePlan? = null,
 ) {
     val rawTuningSettings = preferences.rawTuningConfiguration.settingsForLens(cameraId)
     val rawTuningImaging by lazy { preferences.rawTuningConfiguration.imagingForLens(cameraId) }
@@ -647,6 +649,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         private const val EYE_FOCUS_REFRESH_INTERVAL_MS = 1_800L
         private const val EYE_FOCUS_RETRY_INTERVAL_MS = 1_200L
         private const val GYRO_PREFS = "gyro_logging"
+        private const val HDR_PREFS = "smart_hdr_capture"
+        private const val HDR_MODE_KEY = "smart_hdr_mode"
+        private const val DETAIL_ENHANCEMENT_KEY = "detail_enhancement_enabled"
         private const val GYRO_PREF_KEY = "gyro_logging_enabled"
     }
 
@@ -732,6 +737,56 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 _nightStackingProgress.value = com.hinnka.mycamera.night.NightStackingProgress(stage, completed, total)
             },
         ).also { _nightStackingProgress.value = null }
+    }
+
+    // ---------------------------------------------------------------- Smart HDR
+
+    /** Smart HDR capture mode: AUTO (scene-adaptive default), ON (always), OFF (never). */
+    enum class SmartHdrMode { AUTO, ON, OFF;
+        companion object {
+            fun fromName(name: String?): SmartHdrMode =
+                entries.firstOrNull { it.name == name } ?: AUTO
+        }
+    }
+
+    private val hdrPrefs = getApplication<Application>().getSharedPreferences(HDR_PREFS, Context.MODE_PRIVATE)
+
+    private val _smartHdrMode = MutableStateFlow(SmartHdrMode.fromName(hdrPrefs.getString(HDR_MODE_KEY, null)))
+    val smartHdrMode = _smartHdrMode.asStateFlow()
+
+    /** Cycles AUTO -> ON -> OFF -> AUTO for the top bar HDR chip. */
+    fun cycleSmartHdrMode() {
+        setSmartHdrMode(
+            when (_smartHdrMode.value) {
+                SmartHdrMode.AUTO -> SmartHdrMode.ON
+                SmartHdrMode.ON -> SmartHdrMode.OFF
+                SmartHdrMode.OFF -> SmartHdrMode.AUTO
+            }
+        )
+    }
+
+    fun setSmartHdrMode(mode: SmartHdrMode) {
+        if (_smartHdrMode.value == mode) return
+        _smartHdrMode.value = mode
+        hdrPrefs.edit().putString(HDR_MODE_KEY, mode.name).apply()
+    }
+
+    // ---------------------------------------------------- Detail Enhancement
+
+    private val _detailEnhancementEnabled =
+        MutableStateFlow(hdrPrefs.getBoolean(DETAIL_ENHANCEMENT_KEY, false))
+    val detailEnhancementEnabled = _detailEnhancementEnabled.asStateFlow()
+
+    fun setDetailEnhancementEnabled(enabled: Boolean) {
+        if (_detailEnhancementEnabled.value == enabled) return
+        _detailEnhancementEnabled.value = enabled
+        hdrPrefs.edit().putBoolean(DETAIL_ENHANCEMENT_KEY, enabled).apply()
+    }
+
+    init {
+        contentRepository.photoProcessor.detailEnhanceEnabledProvider = {
+            _detailEnhancementEnabled.value
+        }
     }
 
     private val _gyroLoggingEnabled = MutableStateFlow(readGyroLoggingPref(application))
@@ -3080,6 +3135,119 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Night Boost end-to-end path: converts the captured burst frames into luminance
+     * planes, runs the stacking pipeline, then applies the fused luminance gain onto
+     * the base frame and saves the result through the bitmap photo pipeline.
+     * Returns false when the frames cannot be stacked (e.g. RAW-only burst), letting
+     * the caller fall back to the regular single-frame pipeline.
+     */
+    private suspend fun handleNightBoostPhoto(
+        photo: CapturedPhoto,
+        settings: CaptureSettingsSnapshot,
+    ): Boolean {
+        val plan = settings.nightBoostPlan ?: return false
+        val context = getApplication<Application>()
+        return try {
+            val inputFrames = photo.frames.mapNotNull { frame ->
+                com.hinnka.mycamera.night.NightCaptureAdapter.toNightInputFrame(frame.image)
+            }
+            if (inputFrames.isEmpty()) {
+                PLog.w(TAG, "Night Boost: no stackable frames (format unsupported), falling back")
+                return false
+            }
+
+            val baseBitmap = com.hinnka.mycamera.night.NightCaptureAdapter.decodeToBitmapArgb(
+                photo.frames.first().image,
+            ) ?: run {
+                PLog.w(TAG, "Night Boost: base frame decode failed, falling back")
+                return false
+            }
+
+            val fused = runNightBoostStacking(
+                base = inputFrames.first(),
+                frames = inputFrames.drop(1),
+            )
+            val nightBitmap = com.hinnka.mycamera.night.NightCaptureAdapter.applyNightGain(
+                baseBitmap,
+                inputFrames.first(),
+                fused,
+            )
+
+            val first = photo.frames.first()
+            val captureInfo = first.captureInfo
+            val metadata = buildPhotoMetadata(
+                width = nightBitmap.width,
+                height = nightBitmap.height,
+                captureInfo = captureInfo,
+                captureMode = "night_boost",
+                settings = settings,
+            )
+            if (!settings.captureCompleted && GalleryManager.loadMetadata(context, settings.photoId) == null) {
+                GalleryManager.registerProcessingPhoto(context, settings.photoId, metadata, settings.displayThumbnail)
+            }
+            settings.captureCompleted = true
+            settings.galleryRegistration.complete(Unit)
+            publishCapturedThumbnail(settings)
+
+            val photoId = GalleryManager.preparePhoto(
+                context,
+                metadata,
+                first.captureResult,
+                settings.displayThumbnail,
+                false,
+                1.0f,
+                includeCropRegionInOutputSize = false,
+                outputDimensionsFinal = true,
+                photoId = settings.photoId,
+            )
+            if (photoId == null) {
+                PLog.e(TAG, "Night Boost: failed to prepare photo entry")
+                return false
+            }
+            withContext(Dispatchers.IO) {
+                GalleryManager.saveBitmapPhoto(
+                    context,
+                    photoId,
+                    nightBitmap,
+                    settings.preferences.autoSaveAfterCapture,
+                    contentRepository.photoProcessor,
+                    sharpeningValue = resolveCaptureSharpening(
+                        isRawCapture = false,
+                        tuning = settings.rawTuningSettings,
+                        isUltraHighResolution = false,
+                    ),
+                    noiseReductionValue = resolveCaptureDenoiseStrengths(
+                        isRawCapture = false,
+                        isMergedCapture = true,
+                        tuning = settings.rawTuningSettings,
+                        isUltraHighResolution = false,
+                    ).editableLuma,
+                    chromaNoiseReductionValue = resolveCaptureDenoiseStrengths(
+                        isRawCapture = false,
+                        isMergedCapture = true,
+                        tuning = settings.rawTuningSettings,
+                        isUltraHighResolution = false,
+                    ).editableChroma,
+                    photoQuality = settings.preferences.photoQuality,
+                )
+            }
+            PLog.i(
+                TAG,
+                "Night Boost saved: $photoId, frames=${inputFrames.size}, " +
+                    "planned=${plan.frameCount}, exposure=${plan.totalExposureS}s",
+            )
+            settings.processingFinished = true
+            markCapturedThumbnailSaved(settings, photoId)
+            _imageSavedEvent.emit(photoId)
+            true
+        } catch (e: Exception) {
+            PLog.e(TAG, "Night Boost processing failed, falling back to regular pipeline", e)
+            settings.galleryRegistration.complete(Unit)
+            false
+        }
+    }
+
     private suspend fun handleMultipleExposureFrameCaptured(
         image: SafeImage,
         captureInfo: CaptureInfo,
@@ -3213,6 +3381,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun submitPhotoCapture() {
         val settings = snapshotCaptureSettings()
+        // Night Boost: when enabled and eligible, plan the adaptive burst before the
+        // capture is accepted. The stacking itself runs in processCapturedPhoto.
+        if (isNightBoostEligible(settings.state.captureMode) && settings.state.isPreviewActive &&
+            !settings.multipleExposure
+        ) {
+            val plan = planNightCapture(
+                com.hinnka.mycamera.night.NightCaptureAdapter.estimateSceneLuminance(
+                    settings.state.iso,
+                    settings.state.shutterSpeed,
+                )
+            )
+            settings.nightBoostPlan = plan
+            _nightStackingProgress.value =
+                com.hinnka.mycamera.night.NightStackingProgress(
+                    com.hinnka.mycamera.night.NightStage.CAPTURING,
+                    0,
+                    plan.frameCount,
+                )
+        }
         cameraController.capture(settings.cameraId, settings.preferences.rawTuningConfiguration) { id ->
             settings.captureId = id
             pendingCaptureSettings[id] = settings
@@ -3269,6 +3456,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val captureResult = first.captureResult
         if (settings.multipleExposure) {
             handleMultipleExposureFrameCaptured(first.image, captureInfo, settings)
+        } else if (settings.nightBoostPlan != null) {
+            val handled = handleNightBoostPhoto(photo, settings)
+            if (handled) return
+            // Frames were not usable for stacking: fall through to the regular pipeline.
+            settings.nightBoostPlan = null
+            _nightStackingProgress.value = null
+            saveImage(first.image, captureInfo, characteristics, captureResult, settings)
         } else if (photo.state.hdrBracketCapturing) {
             processHdrBracket(
                 images = photo.frames.map { it.image },

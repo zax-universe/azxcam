@@ -522,4 +522,16 @@
     <string name="depth_model_apple_download_description">Aplikasi akan mengunduh dan memverifikasi model, lalu menyimpannya di penyimpanan privat aplikasi.</string>
     <string name="depth_model_apple_research_notice">Khusus untuk penelitian ilmiah nonkomersial dan pengembangan akademis.</string>
     <string name="depth_model_apple_license_action">Lihat lisensi model Apple</string>
+    <string name="night_boost_progress">Night Boost… %1$d%%</string>
+    <string name="hdr_chip_auto">HDR AUTO</string>
+    <string name="hdr_chip_on">HDR ON</string>
+    <string name="hdr_chip_off">HDR OFF</string>
+    <string name="settings_detail_enhancement">Detail Enhancement</string>
+    <string name="settings_detail_enhancement_description">Menambahkan denoising dan penajaman adaptif saat LUT diterapkan ke foto hasil capture. Kekuatannya menyesuaikan ISO capture.</string>
+    <string name="settings_smart_hdr_shadow_lift">Smart HDR · Shadow lift</string>
+    <string name="settings_smart_hdr_shadow_lift_description">Menerangkan shadow pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
+    <string name="settings_smart_hdr_highlight_recovery">Smart HDR · Pemulihan highlight</string>
+    <string name="settings_smart_hdr_highlight_recovery_description">Memulihkan highlight terang pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
+    <string name="settings_smart_hdr_tone_curve">Smart HDR · Kekuatan tone curve</string>
+    <string name="settings_smart_hdr_tone_curve_description">Kekuatan tone curve HDR. Nilai lebih tinggi menerima rentang eksposur lebih luas.</string>
 </resources>

@@ -1050,6 +1050,15 @@ fun CameraScreen(
                 },
                 timerSeconds = state.timerSeconds,
                 onTimerToggle = { viewModel.toggleTimer() },
+                isFilterPanelOpen = activePanel == ActivePanel.FILTERS,
+                onFilterClick = {
+                    if (activePanel == ActivePanel.FILTERS) {
+                        activePanel = ActivePanel.NONE
+                    } else {
+                        showParameterRuler = false
+                        activePanel = ActivePanel.FILTERS
+                    }
+                },
                 cameraSwitchEnabled = !state.videoRecordingState.isRecording &&
                     !state.videoRecordingState.isProcessing &&
                     !previewTransitionActive && !lensSwitchTransition.isActive &&
@@ -1075,6 +1084,41 @@ fun CameraScreen(
                     .padding(top = topSafePadding)
                     .offset(y = topBarOffset)
                 )
+                // Smart HDR chip (photo mode): cycles AUTO -> ON -> OFF.
+                if (state.captureMode == CaptureMode.PHOTO) {
+                    val hdrMode = viewModel.smartHdrMode.collectAsState().value
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 16.dp, top = topSafePadding + 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                            .clickable(enabled = !state.videoRecordingState.isRecording) {
+                                viewModel.cycleSmartHdrMode()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                when (hdrMode) {
+                                    CameraViewModel.SmartHdrMode.AUTO -> R.string.hdr_chip_auto
+                                    CameraViewModel.SmartHdrMode.ON -> R.string.hdr_chip_on
+                                    CameraViewModel.SmartHdrMode.OFF -> R.string.hdr_chip_off
+                                }
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hdrMode == CameraViewModel.SmartHdrMode.OFF) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
                 if (state.captureMode == CaptureMode.VIDEO) {
                     val gyroChipEnabled = gyroLoggingEnabled
                     if (gyroBadgeVisible || !state.videoRecordingState.isRecording) {
@@ -1859,15 +1903,6 @@ fun CameraScreen(
                 onGalleryThumbnailBoundsChanged = { bounds ->
                     galleryThumbnailBounds = bounds
                 },
-                onFilterClick = {
-                    if (activePanel == ActivePanel.FILTERS) {
-                        activePanel = ActivePanel.NONE
-                    } else {
-                        showParameterRuler = false
-                        activePanel = ActivePanel.FILTERS
-                    }
-                },
-                isFilterPanelOpen = activePanel == ActivePanel.FILTERS,
                 filterPanelTransition = filterPanelTransition,
                 capturePlacement = capturePlacement,
                 filterSelector = filterSelector,
@@ -1910,6 +1945,14 @@ fun CameraScreen(
                 } else {
                     null
                 },
+                cameraSwitchEnabled = !state.videoRecordingState.isRecording &&
+                    !state.videoRecordingState.isProcessing &&
+                    !previewTransitionActive && !lensSwitchTransition.isActive &&
+                    state.availableCameras.any {
+                        it.lensType == (if (state.currentLensType == LensType.FRONT) LensType.BACK_MAIN else LensType.FRONT)
+                    },
+                onSwitchCameraClick = ::switchCameraWithPreviewTransition,
+                nightBoostProgress = viewModel.nightStackingProgress.collectAsState().value,
                 modifier = modifier
             )
         }
@@ -2285,8 +2328,6 @@ private fun Controls(
     useMultipleExposure: Boolean,
     multipleExposureState: com.hinnka.mycamera.viewmodel.MultipleExposureSessionState,
     onGalleryThumbnailBoundsChanged: (Rect) -> Unit,
-    onFilterClick: () -> Unit,
-    isFilterPanelOpen: Boolean,
     filterPanelTransition: Transition<Boolean>,
     capturePlacement: CameraCapturePlacement,
     filterSelector: @Composable (Boolean) -> Unit,
@@ -2295,6 +2336,9 @@ private fun Controls(
     onCaptureTap: () -> Unit,
     onGalleryClick: () -> Unit,
     sideControlInset: Dp?,
+    cameraSwitchEnabled: Boolean,
+    onSwitchCameraClick: () -> Unit,
+    nightBoostProgress: com.hinnka.mycamera.night.NightStackingProgress?,
     modifier: Modifier = Modifier.fillMaxSize()
 ) {
     val captureButtonStyle by preferenceValue { it.captureButtonStyle }
@@ -2396,6 +2440,25 @@ private fun Controls(
                     onLongPressEnd = { viewModel.stopContinuousCapture() },
                 )
 
+                // Night Boost stacking indicator: small chip floating above the shutter.
+                if (nightBoostProgress != null && state.captureMode == CaptureMode.PHOTO) {
+                    val percent = (nightBoostProgress.completed.toFloat() /
+                        nightBoostProgress.total.coerceAtLeast(1) * 100f).toInt().coerceIn(0, 100)
+                    Text(
+                        text = stringResource(R.string.night_boost_progress, percent),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(y = -CameraControlsLayoutDefaults.CaptureButtonSize / 2 - 40.dp)
+                            .autoRotate()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
                 if (isRecording) {
                     // Both recording actions share the shutter's center and spacing.
                     Row(
@@ -2441,23 +2504,22 @@ private fun Controls(
                     }
                 }
 
+                // Camera flip (moved here from the top bar): keeps the old filter
+                // button's size, inset and circular scrim so the layout stays balanced.
                 PhysicalButton(
-                    onClick = onFilterClick,
-                    enabled = !isProcessing,
+                    onClick = onSwitchCameraClick,
+                    enabled = cameraSwitchEnabled && !isProcessing,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = filterEndInset)
                         .size(width = filterWidth, height = CameraControlsLayoutDefaults.SideButtonSize)
-                        .autoRotate()
-                        .semantics { selected = isFilterPanelOpen },
+                        .autoRotate(),
                     shape = CircleShape
                 ) {
                     Icon(
-                        imageVector = AppIcons.ColorFilters,
-                        contentDescription = stringResource(R.string.filters_panel),
-                        tint = (if (isFilterPanelOpen) AccentColor else Color.White).copy(
-                            alpha = if (isProcessing) 0.35f else 1f
-                        ),
+                        imageVector = AppIcons.Cameraswitch,
+                        contentDescription = stringResource(R.string.switch_camera),
+                        tint = Color.White.copy(alpha = if (cameraSwitchEnabled && !isProcessing) 1f else 0.35f),
                         modifier = Modifier.size(28.dp)
                     )
                 }

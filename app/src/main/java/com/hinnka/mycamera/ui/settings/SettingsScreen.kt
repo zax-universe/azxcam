@@ -1466,6 +1466,18 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
 
+                        SwitchSettingItem(
+                            title = stringResource(R.string.settings_detail_enhancement),
+                            description = stringResource(R.string.settings_detail_enhancement_description),
+                            checked = viewModel.detailEnhancementEnabled.collectAsState().value,
+                            onCheckedChange = viewModel::setDetailEnhancementEnabled
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+
                         QualityLevelSetting(
                             title = stringResource(R.string.settings_multiple_exposure_count),
                             description = stringResource(R.string.settings_multiple_exposure_count_description),
@@ -2491,6 +2503,49 @@ fun SettingsScreen(
                             resetValue = rawTuningResetValues.rawMaxChromaNoiseReduction,
                             onCommit = { strength ->
                                 editRawTuning { it.copy(rawMaxChromaNoiseReduction = strength) }
+                            },
+                        )
+
+                        // Smart HDR manual tuning (Phase B): overrides for the HDR
+                        // fusion pipeline, persisted in the RawTuningConfiguration.
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        RawTuningSlider(
+                            lensId = rawTuningLensId,
+                            title = stringResource(R.string.settings_smart_hdr_shadow_lift),
+                            description = stringResource(R.string.settings_smart_hdr_shadow_lift_description),
+                            value = rawTuningValues.hdrShadowLift,
+                            valueRange = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE,
+                            resetValue = rawTuningResetValues.hdrShadowLift,
+                            onCommit = { strength ->
+                                editRawTuning { it.copy(hdrShadowLift = strength) }
+                            },
+                        )
+
+                        RawTuningSlider(
+                            lensId = rawTuningLensId,
+                            title = stringResource(R.string.settings_smart_hdr_highlight_recovery),
+                            description = stringResource(R.string.settings_smart_hdr_highlight_recovery_description),
+                            value = rawTuningValues.hdrHighlightRecovery,
+                            valueRange = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE,
+                            resetValue = rawTuningResetValues.hdrHighlightRecovery,
+                            onCommit = { strength ->
+                                editRawTuning { it.copy(hdrHighlightRecovery = strength) }
+                            },
+                        )
+
+                        RawTuningSlider(
+                            lensId = rawTuningLensId,
+                            title = stringResource(R.string.settings_smart_hdr_tone_curve),
+                            description = stringResource(R.string.settings_smart_hdr_tone_curve_description),
+                            value = rawTuningValues.hdrToneCurveStrength,
+                            valueRange = com.hinnka.mycamera.processor.hdr.MertensExposureFusion.ManualTuning.RANGE,
+                            resetValue = rawTuningResetValues.hdrToneCurveStrength,
+                            onCommit = { strength ->
+                                editRawTuning { it.copy(hdrToneCurveStrength = strength) }
                             },
                         )
                     }
