@@ -233,6 +233,11 @@
     <string name="settings_gyro_eis_level_description">Applied to the preview and baked into the recorded video file. Higher level = smoother video, larger crop.</string>
     <string name="settings_gyro_eis_level_standard">Standard</string>
     <string name="settings_gyro_eis_level_high">High</string>
+    <string name="settings_horizon_lock">Horizon Lock</string>
+    <string name="settings_horizon_lock_description">Keeps the horizon level using the gravity direction while gyro EIS is active (correction clamped to ±30°, blended at 50%). Experimental: may still be unstable on some devices.</string>
+    <string name="settings_horizon_lock_off">Off</string>
+    <string name="settings_horizon_lock_level">Level</string>
+    <string name="settings_horizon_lock_360">360°</string>
     <string name="settings_stabilized_preview_title">Stabilized preview (gyro EIS)</string>
     <string name="settings_stabilized_preview_description">Stabilize the viewfinder with the gyroscope; the captured photo, live photo and preview share the same stabilization. Off automatically when the device has optical (OIS) stabilization.</string>
     <string name="settings_oppo_super_stabilization_description">Use OPPO\'s Ultra Steady mode for video recording.</string>

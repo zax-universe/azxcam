@@ -189,6 +189,8 @@ import com.hinnka.mycamera.video.VideoInputMode
 import com.hinnka.mycamera.video.VideoRecordingPath
 import com.hinnka.mycamera.video.VideoStabilizationMode
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
+import com.hinnka.mycamera.gyro.stabilizer.HorizonLockMode
+import com.hinnka.mycamera.utils.DeviceTier
 import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
 import java.io.File
 import java.util.Locale
@@ -361,6 +363,7 @@ fun SettingsScreen(
     val retainCaptureSettings by preferenceValue { it.retainCaptureSettings }
     var videoNrLevel by rememberPreference(UserPreferences::videoNrLevel)
     var gyroEisLevel by rememberPreference(UserPreferences::gyroEisLevel)
+    var horizonLockMode by rememberPreference(UserPreferences::horizonLockMode)
     var videoInputMode by rememberPreference(UserPreferences::videoInputMode)
     var videoEdgeLevel by rememberPreference(UserPreferences::videoEdgeLevel)
     val vendorCaptureSettingsByLens by preferenceValue { it.vendorCaptureSettingsByLens }
@@ -1807,6 +1810,32 @@ fun SettingsScreen(
                             ),
                             currentLevel = userPreferences.gyroEisLevel,
                             onLevelSelected = { gyroEisLevel = it },
+                            enabled = videoSettingsEnabled && userPreferences.gyroVideoEisEnabled,
+                        )
+
+                        QualityLevelSetting(
+                            title = stringResource(R.string.settings_horizon_lock),
+                            description = stringResource(R.string.settings_horizon_lock_description),
+                            levels = buildList {
+                                add(
+                                    HorizonLockMode.OFF to
+                                        stringResource(R.string.settings_horizon_lock_off)
+                                )
+                                add(
+                                    HorizonLockMode.LEVEL to
+                                        stringResource(R.string.settings_horizon_lock_level)
+                                )
+                                // Field feedback: 360° gravity roll is noisy on
+                                // entry-tier devices — only expose it on MID+.
+                                if (DeviceTier.tier != DeviceTier.Tier.ENTRY) {
+                                    add(
+                                        HorizonLockMode.DEGREE_360 to
+                                            stringResource(R.string.settings_horizon_lock_360)
+                                    )
+                                }
+                            },
+                            currentLevel = userPreferences.horizonLockMode,
+                            onLevelSelected = { horizonLockMode = it },
                             enabled = videoSettingsEnabled && userPreferences.gyroVideoEisEnabled,
                         )
 

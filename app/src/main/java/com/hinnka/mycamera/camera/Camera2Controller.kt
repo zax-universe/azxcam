@@ -104,6 +104,9 @@ class Camera2Controller(private val context: Context) {
     companion object {
         private const val TAG = "Camera2Controller"
 
+        /** Frames without an EIS echo before declaring a HAL silent drop (SmoothCam). */
+        private const val HAL_EIS_SILENT_DROP_FRAMES = 45
+
         // 自定义错误代码
         const val ERROR_CAMERA_DISCONNECTED = 1000
         const val ERROR_CAMERA_OPEN_FAILED = 1001
@@ -274,6 +277,9 @@ class Camera2Controller(private val context: Context) {
     // Experimental OEM vendor EIS keys (Settings > Video, default OFF).
     private var vendorEisAppliedKeys: List<VendorEisKeys.AppliedKey> = emptyList()
     private var vendorEisProbeFrames = 0
+
+    /** SmoothCam HAL silent-drop watchdog: consecutive frames without an EIS echo. */
+    private var halEisEchoProbeFrames = 0
     private val vendorEisLoggedDiscoveryIds: MutableSet<String> = mutableSetOf()
 
     private var previewSurface: Surface? = null
@@ -1596,6 +1602,7 @@ class Camera2Controller(private val context: Context) {
                     submitCurrentStabilizationResult(request, result, cameraId, physicalResult, externalLens)
                 }
                 checkVendorEisResult(result)
+                checkHalVideoEisEcho(request, result)
             }
 
             lastCaptureResult = result
@@ -8237,6 +8244,46 @@ class Camera2Controller(private val context: Context) {
     private fun maybeUpdateVendorEisAccepted(value: Boolean) {
         if (_state.value.vendorEisKeyAccepted != value) {
             _state.update { it.copy(vendorEisKeyAccepted = value) }
+        }
+    }
+
+    /**
+     * SmoothCam HAL silent-drop fallback (technique #4): when the app requests
+     * CONTROL_VIDEO_STABILIZATION_MODE=ON/PREVIEW for video but the HAL stops
+     * echoing the mode in CaptureResults for [HAL_EIS_SILENT_DROP_FRAMES]
+     * consecutive frames, the frames are actually unstabilized — flag the
+     * session so the recording gate engages the app-level gyro EIS engine.
+     */
+    private fun checkHalVideoEisEcho(request: CaptureRequest, result: TotalCaptureResult) {
+        val requested = request.get(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE)
+        if (requested == null || requested == CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF) {
+            // No hardware EIS requested (app gyro EIS owns the pipeline here);
+            // the watchdog is meaningless, reset it.
+            halEisEchoProbeFrames = 0
+            if (ContentRepository.getInstance(context).halVideoEisSilentDrop) {
+                ContentRepository.getInstance(context).halVideoEisSilentDrop = false
+            }
+            return
+        }
+        val echoed = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)
+        if (echoed != null && echoed == requested) {
+            halEisEchoProbeFrames = 0
+            if (ContentRepository.getInstance(context).halVideoEisSilentDrop) {
+                ContentRepository.getInstance(context).halVideoEisSilentDrop = false
+                PLog.i(TAG, "HAL video EIS echo recovered; gyro EIS fallback disengaged")
+            }
+            return
+        }
+        halEisEchoProbeFrames++
+        if (halEisEchoProbeFrames >= HAL_EIS_SILENT_DROP_FRAMES &&
+            !ContentRepository.getInstance(context).halVideoEisSilentDrop
+        ) {
+            ContentRepository.getInstance(context).halVideoEisSilentDrop = true
+            PLog.i(
+                TAG,
+                "HAL ignored CONTROL_VIDEO_STABILIZATION_MODE=$requested for " +
+                    "$halEisEchoProbeFrames frames; gyro EIS fallback engaged for this session",
+            )
         }
     }
 

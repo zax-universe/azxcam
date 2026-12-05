@@ -171,6 +171,16 @@ class UserPreferences internal constructor(
     }) { p, v -> p[K.GYRO_EIS_LEVEL] = v.name }
 
     /**
+     * Horizon Lock mode (SmoothCam technique #3). Only meaningful while gyro
+     * EIS is active. Default OFF.
+     */
+    var horizonLockMode by stored({ p ->
+        com.hinnka.mycamera.gyro.stabilizer.HorizonLockMode.entries
+            .firstOrNull { it.name == p[K.HORIZON_LOCK_MODE] }
+            ?: com.hinnka.mycamera.gyro.stabilizer.HorizonLockMode.OFF
+    }) { p, v -> p[K.HORIZON_LOCK_MODE] = v.name }
+
+    /**
      * Fase 2b: stabilized preview for the viewfinder / photo & live photo
      * path. Default OFF (extra frame latency + battery on low-end SoCs);
      * auto-inactive on devices with vendor OIS or vendor preview stabilization.
@@ -1014,6 +1024,7 @@ internal object PreferenceKeys {
     val VIDEO_RECORDING_TREE_URI = stringPreferencesKey("video_recording_tree_uri")
     val VIDEO_STABILIZATION_MODE = stringPreferencesKey("video_stabilization_mode")
     val GYRO_EIS_LEVEL = stringPreferencesKey("gyro_eis_level")
+    val HORIZON_LOCK_MODE = stringPreferencesKey("horizon_lock_mode")
     val VIDEO_ENHANCED_STABILIZATION_ENABLED = booleanPreferencesKey("video_enhanced_stabilization_enabled")
     val VIDEO_ENHANCED_STABILIZATION_STRENGTH = floatPreferencesKey("video_enhanced_stabilization_strength")
     val VIDEO_ENHANCED_STABILIZATION_LOOKAHEAD = intPreferencesKey("video_enhanced_stabilization_lookahead")

@@ -22,6 +22,7 @@ import android.view.Surface
 import androidx.core.app.ActivityCompat
 import com.hinnka.mycamera.lut.RealtimeVideoRenderer
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
+import com.hinnka.mycamera.gyro.stabilizer.HorizonLockMode
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
 import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 import com.hinnka.mycamera.data.ContentRepository
@@ -145,6 +146,7 @@ class VideoRecorder(
     private var requestedEnhancedStabilization = false
     /** Null when gyro EIS must not touch the recorded file (off/gated). */
     private var requestedGyroEisLevel: GyroEisLevel? = null
+    private var requestedHorizonLockMode = HorizonLockMode.OFF
     private var requestedEnhancedStabilizationStrength = DEFAULT_VIDEO_STABILIZATION_STRENGTH
     private var requestedEnhancedStabilizationLookahead = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
     private var cameraInputStarted = false
@@ -404,6 +406,7 @@ class VideoRecorder(
      * and EIS/EIS+ stabilization modes own the pipeline themselves.
      */
     private fun resolveGyroEisLevel(): GyroEisLevel? {
+        requestedHorizonLockMode = HorizonLockMode.OFF
         if (requestedEnhancedStabilization) return null
         return try {
             val prefs = ContentRepository.getInstance(context).userPreferencesRepository.current
@@ -411,13 +414,32 @@ class VideoRecorder(
             if (prefs.videoStabilizationMode == VideoStabilizationMode.EIS ||
                 prefs.videoStabilizationMode == VideoStabilizationMode.ENHANCED
             ) {
-                return null
+                // SmoothCam HAL silent-drop fallback: when the HAL accepted the
+                // EIS request but silently stopped echoing it in CaptureResults,
+                // the frames are actually unstabilized — apply the app-level
+                // gyro engine instead (never for EIS+ which requests OFF).
+                val halSilentDrop = prefs.videoStabilizationMode == VideoStabilizationMode.EIS &&
+                    ContentRepository.getInstance(context).halVideoEisSilentDrop
+                if (!halSilentDrop) return null
+                PLog.i(TAG, "HAL EIS silent drop detected; gyro EIS fallback active for this session")
             }
             if (StabilizationEngine.isVendorOpticalStabilizationAvailable(context)) {
                 PLog.i(TAG, "Gyro EIS for recording disabled: vendor optical stabilization owns the frame")
+                requestedHorizonLockMode = HorizonLockMode.OFF
                 return null
             }
-            prefs.gyroEisLevel
+            requestedHorizonLockMode =
+                if (com.hinnka.mycamera.utils.DeviceTier.tier ==
+                    com.hinnka.mycamera.utils.DeviceTier.Tier.ENTRY &&
+                    prefs.horizonLockMode == HorizonLockMode.DEGREE_360
+                ) {
+                    // Field feedback: 360° gravity roll is too noisy on entry-tier
+                    // devices — downgrade a persisted 360° to the safe LEVEL clamp.
+                    HorizonLockMode.LEVEL
+                } else {
+                    prefs.horizonLockMode
+                }
+            return prefs.gyroEisLevel
         } catch (e: Exception) {
             PLog.w(TAG, "Failed to read gyro EIS recording preferences", e)
             null
@@ -431,6 +453,7 @@ class VideoRecorder(
             try {
                 val sharedEngine = ContentRepository.getInstance(context).gyroEisEngine
                 sharedEngine.setLevel(level)
+                sharedEngine.setHorizonLockMode(requestedHorizonLockMode)
                 GyroEisWarpPass.create(context, sharedEngine)
             } catch (e: Exception) {
                 PLog.w(TAG, "Failed to prepare gyro EIS warp for recording", e)

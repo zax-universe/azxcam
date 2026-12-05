@@ -65,6 +65,16 @@ class ContentRepository private constructor(context: Context) {
     val gyroEisEngine by lazy { com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine.create(appContext) }
 
     /**
+     * HAL silent-drop fallback flag (SmoothCam technique #4). Set by
+     * [com.hinnka.mycamera.camera.Camera2Controller] when it requested
+     * CONTROL_VIDEO_STABILIZATION_MODE=ON but the HAL stopped echoing the mode
+     * in CaptureResults for 45 consecutive frames. While true, the recording
+     * gate falls back to the app-level gyro EIS engine for that session.
+     */
+    @Volatile
+    var halVideoEisSilentDrop: Boolean = false
+
+    /**
      * Freezes the gyro correction currently shown by the stabilized preview
      * (Fase 2b). Null when the app-level EIS is not running (vendor OIS owns
      * stabilization, or the user disabled the feature).
