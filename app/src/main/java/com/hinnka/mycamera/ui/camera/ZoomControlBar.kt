@@ -355,8 +355,9 @@ private fun ZoomWheel(
     val textCache = remember { HashMap<String, TextLayoutResult>() }
     fun layout(text: String, size: TextUnit, shadowed: Boolean, bold: Boolean): TextLayoutResult {
         val key = "$text|$size|$shadowed|$bold"
+        val density = LocalDensity.current
         return textCache.getOrPut(key) {
-            with(LocalDensity.current) {
+            with(density) {
             textMeasurer.measure(
                 text = text,
                 style = TextStyle(
