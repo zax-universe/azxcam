@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -33,7 +34,10 @@ fun Modifier.pressScale(
 ): Modifier = composed {
     val scale = remember { Animatable(1f) }
     var pressJob by remember { mutableStateOf<Job?>(null) }
-    val scope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate) }
+    // rememberCoroutineScope provides the composition's MonotonicFrameClock,
+    // which Animatable.animateTo requires (a bare CoroutineScope crashes with
+    // "A MonotonicFrameClock is not available in this CoroutineContext").
+    val scope = rememberCoroutineScope()
     this.then(
         Modifier
             .pointerInput(pressedScale, durationMillis) {
