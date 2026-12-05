@@ -355,6 +355,7 @@ fun ZoomControlBar(
                         onZoomStopClick(targetStop)
                     },
                     onLensSwitch = onLensSwitch,
+                    zoomRatio = internalZoomRatio,
                     onDialOpen = {
                         beginContinuous()
                         dialVisible = true
@@ -429,6 +430,7 @@ private fun ZoomButtonRow(
     onDialOpen: () -> Unit,
     onDialDragStart: () -> Unit,
     onDialDragEnd: () -> Unit,
+    zoomRatio: Float,
     modifier: Modifier = Modifier
 ) {
     // Row STATIS: hanya halaman aktif yang dirender di dalam window selebar satu
