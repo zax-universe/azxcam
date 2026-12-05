@@ -601,6 +601,12 @@ private fun ZoomDialOverlay(
     val dismissState by rememberUpdatedState(onDismiss)
     val dragStartState by rememberUpdatedState(onDragStart)
     val dragEndState by rememberUpdatedState(onDragEnd)
+    // Gesture state dibaca lewat rememberUpdatedState, BUKAN sebagai key pointerInput:
+    // beginContinuous() mereset customZoomStop → effectiveStops/presets berubah instansi →
+    // jika presets jadi key, pointerInput restart di TENGAH gesture (down event hilang) →
+    // drag dome sering mati sebelum mulai. Dengan key Unit, gesture tak pernah dibatalkan.
+    val safeMinState by rememberUpdatedState(minZoom.coerceAtLeast(0.1f))
+    val safeMaxState by rememberUpdatedState(maxZoom)
     // Preset tick/label: stop device + preset tetap SmoothCam (0.5/1/2/3/5), dibatasi rentang lensa
     val presets = remember(presetStops, minZoom, maxZoom) {
         val safeMin = minZoom.coerceAtLeast(0.1f)
@@ -610,6 +616,7 @@ private fun ZoomDialOverlay(
             .filter { it >= safeMin * 0.98f && it <= safeMax * 1.02f }
             .sorted()
     }
+    val presetsState by rememberUpdatedState(presets)
 
     AnimatedVisibility(
         visible = visible,
@@ -639,7 +646,7 @@ private fun ZoomDialOverlay(
                         if (offset.y < arcCy - r) dismissState()
                     }
                 }
-                .pointerInput(minZoom, maxZoom, presets) {
+                .pointerInput(Unit) {
                     var downY = 0f
                     var closing = false
                     var inDetent = false
@@ -661,11 +668,11 @@ private fun ZoomDialOverlay(
                                 dismissState()
                             } else if (!closing) {
                                 change.consume()
-                                // 对数变焦：zoom *= 2^(dx/145dp→110dp)（geser kanan = zoom naik）
+                                // 对数变焦：zoom *= 2^(dx/110dp)（geser kanan = zoom naik）
                                 val newZoom = (zoomState * 2f.pow(dragAmount.x / pxPerDoubling))
-                                    .coerceIn(minZoom.coerceAtLeast(0.1f), maxZoom)
+                                    .coerceIn(safeMinState, safeMaxState)
                                 // 触觉棘轮：靠近 preset（log 距离 <0.035）时一次触觉，>0.08 重置
-                                val logDist = presets.minOfOrNull { p ->
+                                val logDist = presetsState.minOfOrNull { p ->
                                     abs(ln(newZoom / p) / ln(2f))
                                 } ?: Float.MAX_VALUE
                                 if (logDist < 0.035f && !inDetent) {
@@ -706,8 +713,10 @@ private fun ZoomDialOverlay(
                     val rad = Math.toRadians(angDeg.toDouble())
                     return Offset(cx + r * sin(rad).toFloat(), cy - r * cos(rad).toFloat())
                 }
-                // angle = log2(zoom/current) × 34° → zoom aktif SELALU di puncak (0°)
-                fun angleOf(z: Float): Float = (ln(zoomRatio / z) / ln2) * 34f
+                // angle = log2(z/current) × 34° → zoom aktif SELALU di puncak (0°);
+                // zoom LEBIH BESAR → sudut POSITIF → menghadap KANAN (x = cx + sin·r),
+                // ala iOS/SmoothCam: geser kanan = zoom naik, 2x di kanan 1x, 0.5x di kiri.
+                fun angleOf(z: Float): Float = (ln(z / zoomRatio) / ln2) * 34f
                 fun fadeAlpha(angDeg: Float): Float =
                     1f - ((abs(angDeg) - 42f) / 16f).coerceIn(0f, 1f)
 
@@ -735,7 +744,8 @@ private fun ZoomDialOverlay(
                 val maxSteps = (58f / tickStepDeg).toInt()
                 for (step in -maxSteps..maxSteps) {
                     val ang = step * tickStepDeg
-                    val z = zoomRatio * 2f.pow(-ang / 34f)
+                    // ang positif → sisi KANAN → zoom lebih besar (konsisten dengan angleOf)
+                    val z = zoomRatio * 2f.pow(ang / 34f)
                     if (z < safeMin * 0.98f || z > safeMax * 1.02f) continue
                     val isMajor = presets.any { abs(ln(z / it) / ln2) < 0.045f }
                     if (isMajor) continue
@@ -752,7 +762,7 @@ private fun ZoomDialOverlay(
                 // TICK MAYOR: dekat preset (log-dist < 0.045), digambar setelah minor
                 for (step in -maxSteps..maxSteps) {
                     val ang = step * tickStepDeg
-                    val z = zoomRatio * 2f.pow(-ang / 34f)
+                    val z = zoomRatio * 2f.pow(ang / 34f)
                     if (z < safeMin * 0.98f || z > safeMax * 1.02f) continue
                     if (!presets.any { abs(ln(z / it) / ln2) < 0.045f }) continue
                     val alpha = 235f / 255f * fadeAlpha(ang)
