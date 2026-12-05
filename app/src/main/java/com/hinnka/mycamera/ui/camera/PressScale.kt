@@ -33,6 +33,7 @@ fun Modifier.pressScale(
 ): Modifier = composed {
     val scale = remember { Animatable(1f) }
     var pressJob by remember { mutableStateOf<Job?>(null) }
+    val scope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate) }
     this.then(
         Modifier
             .pointerInput(pressedScale, durationMillis) {
@@ -43,12 +44,12 @@ fun Modifier.pressScale(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressJob?.cancel()
-                    pressJob = launch { scale.animateTo(pressedScale, pressSpec) }
+                    pressJob = scope.launch { scale.animateTo(pressedScale, pressSpec) }
                     // Returns the up change, or null when the gesture is cancelled
                     // (e.g. pointer dragged out or intercepted elsewhere).
                     waitForUpOrCancellation(PointerEventPass.Initial)
                     pressJob?.cancel()
-                    pressJob = launch { scale.animateTo(1f, pressSpec) }
+                    pressJob = scope.launch { scale.animateTo(1f, pressSpec) }
                 }
             }
             .graphicsLayer {

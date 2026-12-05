@@ -1194,7 +1194,7 @@ class PhotoProcessor(
             }
 
             if (onLutLuminanceGainMap != null) {
-                val lutStackResult = reducedInternal { internal ->
+                val lutStackResult = useReducedInternal { internal ->
                     lutImageProcessor.applyLutStackWithLuminanceGain(
                         internal,
                         colorCorrection.baselineLayer,
