@@ -20,7 +20,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.WithTransform
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.hinnka.mycamera.utils.DeviceTier
@@ -106,7 +109,7 @@ fun SplashShutterOverlay(
     val animate = DeviceTier.recommendedUiEffects() != DeviceTier.UiEffects.LIGHT
 
     // Cached paths - allocated once, never per frame. Authored in 88x58 space;
-    // the Canvas scales them via WithTransform, so no per-size re-parse either.
+    // the Canvas scales them via withTransform, so no per-size re-parse either.
     val framePath = remember {
         ShutterPathParser.createPath(FRAME_D).apply { fillType = PathFillType.EvenOdd }
     }
@@ -184,7 +187,7 @@ fun SplashShutterOverlay(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / SHUTTER_W
                 val sy = size.height / SHUTTER_H
-                WithTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
+                withTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
                     // Blades behind the ring; each rotated around its own pivot.
                     bladePaths.forEachIndexed { index, bladePath ->
                         val (pfx, pfy) = BladePivots[index]
@@ -223,7 +226,7 @@ fun SplashShutterOverlay(
 private fun DrawScope.drawShutterPath(path: Path, offsetX: Float = 0f) {
     val sx = size.width / SHUTTER_W
     val sy = size.height / SHUTTER_H
-    WithTransform({
+    withTransform({
         scale(sx, sy, pivot = Offset.Zero)
         translate(x = offsetX, y = 0f)
     }) {
@@ -250,28 +253,28 @@ private object ShutterPathParser {
         fun num(): Float = toks[i++].toFloat()
         while (i < toks.size) {
             when (toks[i++]) {
-                'M' -> { x = num(); y = num(); startX = x; startY = y; path.moveTo(x, y) }
-                'm' -> { x += num(); y += num(); startX = x; startY = y; path.moveTo(x, y) }
-                'L' -> { x = num(); y = num(); path.lineTo(x, y) }
-                'l' -> { x += num(); y += num(); path.lineTo(x, y) }
-                'H' -> { x = num(); path.lineTo(x, y) }
-                'h' -> { x += num(); path.lineTo(x, y) }
-                'V' -> { y = num(); path.lineTo(x, y) }
-                'v' -> { y += num(); path.lineTo(x, y) }
-                'C' -> {
+                "M" -> { x = num(); y = num(); startX = x; startY = y; path.moveTo(x, y) }
+                "m" -> { x += num(); y += num(); startX = x; startY = y; path.moveTo(x, y) }
+                "L" -> { x = num(); y = num(); path.lineTo(x, y) }
+                "l" -> { x += num(); y += num(); path.lineTo(x, y) }
+                "H" -> { x = num(); path.lineTo(x, y) }
+                "h" -> { x += num(); path.lineTo(x, y) }
+                "V" -> { y = num(); path.lineTo(x, y) }
+                "v" -> { y += num(); path.lineTo(x, y) }
+                "C" -> {
                     val a = num(); val b = num(); val c = num(); val e = num()
                     x = num(); y = num(); path.cubicTo(a, b, c, e, x, y)
                 }
-                'c' -> {
+                "c" -> {
                     val a = x + num(); val b = y + num(); val c = x + num(); val e = y + num()
                     x += num(); y += num(); path.cubicTo(a, b, c, e, x, y)
                 }
-                'Q' -> { val a = num(); val b = num(); x = num(); y = num(); path.quadraticBezierTo(a, b, x, y) }
-                'q' -> {
+                "Q" -> { val a = num(); val b = num(); x = num(); y = num(); path.quadraticBezierTo(a, b, x, y) }
+                "q" -> {
                     val a = x + num(); val b = y + num()
                     x += num(); y += num(); path.quadraticBezierTo(a, b, x, y)
                 }
-                'A', 'a' -> {
+                "A", "a" -> {
                     val rel = toks[i - 1] == "a"
                     val rx = num(); val ry = num()
                     num() // x-axis rotation, unused by this artwork
@@ -281,7 +284,7 @@ private object ShutterPathParser {
                     arcTo(path, x, y, rx, ry, laf, sf, nx, ny)
                     x = nx; y = ny
                 }
-                'Z', 'z' -> { path.close(); x = startX; y = startY }
+                "Z", "z" -> { path.close(); x = startX; y = startY }
             }
         }
         return path
