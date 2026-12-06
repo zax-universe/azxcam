@@ -174,7 +174,11 @@ private fun SensorListSection(context: Context) {
                 intArrayOf(Sensor.TYPE_ACCELEROMETER),
         )
         for ((label, types) in sensorTypes) {
-            val sensor = types.firstNotNullOfOrNull { sensorManager?.getDefaultSensor(it) }
+            var sensor: Sensor? = null
+            for (t in types) {
+                sensor = sensorManager?.getDefaultSensor(t)
+                if (sensor != null) break
+            }
             StatusLine(
                 label = label,
                 value = if (sensor != null) {
