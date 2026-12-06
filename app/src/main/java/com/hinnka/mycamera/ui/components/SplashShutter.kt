@@ -228,7 +228,7 @@ private fun DrawScope.drawShutterPath(path: Path, offsetX: Float = 0f) {
     val sy = size.height / SHUTTER_H
     withTransform({
         scale(sx, sy, pivot = Offset.Zero)
-        translate(x = offsetX, y = 0f)
+        translate(left = offsetX, top = 0f)
     }) {
         drawPath(path, ShutterInk)
     }
