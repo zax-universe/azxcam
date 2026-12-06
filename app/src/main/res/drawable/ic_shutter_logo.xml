@@ -1,0 +1,43 @@
+<!--
+  AzxCam shutter-aperture logo (6-blade camera iris).
+  Geometry derived from the MIT-licensed SVG shutter animation
+  "svg-shutter-animation-gsap" by CodePen StudiosNineDigital
+  (https://codepen.io/StudiosNineDigital) - MIT License.
+  Original 88x58 viewBox preserved; drawn white for dark backgrounds.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="88dp"
+    android:height="58dp"
+    android:viewportWidth="88"
+    android:viewportHeight="58">
+    <!-- Outer side handles -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.86,51.24H7.57a4.19,4.19 0,0 1,-4.19 -4.19V11.92a4.19,4.19 0,0 1,4.19 -4.18h11.29a34.07,34.07 0,0 1,3.26 -3.38H7.57A7.58,7.58 0,0 0,0 11.92v35.13a7.58,7.58 0,0 0,7.57 7.57h14.55a34.07,34.07 0,0 1,-3.26 -3.38z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M80.43,4.35H65.88a34.07,34.07 0,0 1,3.26 3.38h11.29a4.19,4.19 0,0 1,4.19 4.19v35.13a4.19,4.19 0,0 1,-4.19 4.19H69.14a34.07,34.07 0,0 1,3.26 3.38h14.55A7.58,7.58 0,0 0,88 47.05V11.92a7.58,7.58 0,0 0,-7.57 -7.57z"/>
+    <!-- Iris frame ring -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M59.17,53.72A29,29 0,1 0,44 58a29.11,29.11 0,0 0,15.17 -4.28zM29.17,50.39a26,26 0,0 1,0 -42.78q0.57,-0.39 1.16,-0.76a26,26 0,0 1,27.26 0q0.59,0.36 1.16,0.76a26,26 0,0 1,0 42.78q-0.57,0.39 -1.16,0.76a26,26 0,0 1,-27.26 0q-0.55,-0.36 -1.12,-0.76z"/>
+    <!-- 6 aperture blades -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44.75,26.06L38,5.89c-6.56,0.67 -15.4,8.91 -16.58,15.43z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41.88,26.85L21,22.64c-2.49,6.7 0,17.25 5.12,22.07z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41.11,29.77L27,45.81c5.87,6.19 15.39,8.45 21.72,6.52z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43.25,31.87L50,52.11c7.17,-1.34 15.09,-8.78 16.52,-15.48z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46.17,31.06L67,35.32c2.62,-7.75 -0.41,-17.75 -5.13,-22.08z"/>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.27,5.4l7.63,22.77 14.2,-16.09A24.3,24.3 0,0 0,39.27 5.4z"/>
+</vector>

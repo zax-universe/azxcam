@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.hinnka.mycamera.ui.components.SplashShutterOverlay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -319,6 +320,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             AzxCamTheme {
+                var splashVisible by remember { androidx.compose.runtime.mutableStateOf(true) }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Color.Black
@@ -356,6 +358,16 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         AppUpdateInstallPrompt()
+
+                        // Splash shutter-aperture intro: overlay on top of the
+                        // camera UI; the camera keeps initialising in parallel
+                        // underneath and the splash clears once ready (max ~2.2s).
+                        if (hasPermissions && splashVisible) {
+                            SplashShutterOverlay(
+                                cameraReady = cameraInitialized && galleryInitialized,
+                                onFinished = { splashVisible = false }
+                            )
+                        }
                     }
                 }
             }

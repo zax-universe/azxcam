@@ -113,7 +113,7 @@ class MyCameraApplication : Application() {
         val shortcutManager = getSystemService(android.content.pm.ShortcutManager::class.java)
         val phantomShortcut = android.content.pm.ShortcutInfo.Builder(this, "phantom_toggle")
             .setShortLabel(getString(if (isActive) R.string.close_ghost_mode else R.string.ghost_mode))
-            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_camera))
+            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_shutter_logo))
             .setIntent(Intent(this, PhantomShortcutActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
             })
