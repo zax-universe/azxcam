@@ -295,9 +295,10 @@ private fun VendorEisSection(context: Context) {
                     .get(CameraCharacteristics.LENS_FACING) ==
                     CameraCharacteristics.LENS_FACING_BACK
             } ?: return@LaunchedEffect
+            val characteristics = manager.getCameraCharacteristics(backId)
             discovery = VendorEisKeys.discover(
                 backId,
-                manager.getCameraCharacteristics(backId),
+                characteristics,
                 recording = false,
             )
         } catch (e: Exception) {
