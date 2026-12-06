@@ -39,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
@@ -68,10 +70,10 @@ fun SensorDiagnosticsScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text("Diagnostik Sensor") },
+                title = { Text(stringResource(R.string.sensor_diagnostics_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
             )
@@ -160,13 +162,16 @@ private fun SensorListSection(context: Context) {
         }
     }
 
-    SectionCard(title = "Sensor terdeteksi") {
+    SectionCard(title = stringResource(R.string.sensor_diag_detected_sensors)) {
         val sensorTypes = listOf(
-            "Gyroscope" to intArrayOf(Sensor.TYPE_GYROSCOPE, Sensor.TYPE_GYROSCOPE_UNCALIBRATED),
-            "Rotation Vector" to intArrayOf(Sensor.TYPE_ROTATION_VECTOR),
-            "Geomagnetic Rotation Vector" to
+            stringResource(R.string.sensor_diag_gyroscope) to
+                intArrayOf(Sensor.TYPE_GYROSCOPE, Sensor.TYPE_GYROSCOPE_UNCALIBRATED),
+            stringResource(R.string.sensor_diag_rotation_vector) to
+                intArrayOf(Sensor.TYPE_ROTATION_VECTOR),
+            stringResource(R.string.sensor_diag_geomagnetic_rotation_vector) to
                 intArrayOf(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR),
-            "Accelerometer" to intArrayOf(Sensor.TYPE_ACCELEROMETER),
+            stringResource(R.string.sensor_diag_accelerometer) to
+                intArrayOf(Sensor.TYPE_ACCELEROMETER),
         )
         for ((label, types) in sensorTypes) {
             val sensor = types.firstNotNullOfOrNull { sensorManager?.getDefaultSensor(it) }
@@ -175,14 +180,14 @@ private fun SensorListSection(context: Context) {
                 value = if (sensor != null) {
                     sensor.name + " (vendor: " + sensor.vendor + ")"
                 } else {
-                    "tidak ada"
+                    stringResource(R.string.sensor_diag_none)
                 },
                 ok = sensor != null,
             )
         }
         StatusLine(
-            label = "Gyro rate terukur",
-            value = measuredGyroHz?.let { "${it.roundToInt()} Hz" } ?: "mengukur...",
+            label = stringResource(R.string.sensor_diag_measured_gyro_rate),
+            value = measuredGyroHz?.let { "${it.roundToInt()} Hz" } ?: stringResource(R.string.sensor_diag_measuring),
             ok = measuredGyroHz?.let { it >= 100f },
         )
     }
@@ -206,9 +211,13 @@ private fun EngineStatusSection(context: Context) {
             stamp++
         }
     }
-    SectionCard(title = "Status Engine EIS (GyroEis)") {
+    SectionCard(title = stringResource(R.string.sensor_diag_engine_status_title)) {
         if (engine == null) {
-            StatusLine(label = "Engine", value = "tidak tersedia", ok = false)
+            StatusLine(
+                label = stringResource(R.string.sensor_diag_engine),
+                value = stringResource(R.string.sensor_diag_engine_unavailable),
+                ok = false,
+            )
             return@SectionCard
         }
         @Suppress("UNUSED_EXPRESSION")
@@ -216,24 +225,37 @@ private fun EngineStatusSection(context: Context) {
         val telemetry = engine.lastTelemetrySnapshot()
         StatusLine(
             label = "Engine",
-            value = if (engine.isRunning) "RUNNING" else "mati",
+            value = if (engine.isRunning) "RUNNING" else stringResource(R.string.sensor_diag_engine_dead),
             ok = engine.isRunning,
         )
-        StatusLine(label = "Tier orientasi", value = engine.orientationTier.name)
-        StatusLine(label = "Sensor aktif", value = engine.primarySensorName)
         StatusLine(
-            label = "Sampling rate",
+            label = stringResource(R.string.sensor_diag_orientation_tier),
+            value = engine.orientationTier.name,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_active_sensor),
+            value = engine.primarySensorName,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_sampling_rate),
             value = engine.measuredRateHz.let { if (it > 0f) "${it.roundToInt()} Hz" else "-" },
             ok = engine.measuredRateHz >= 100f,
         )
-        StatusLine(label = "Crop aktif", value = "%.2fx".format(engine.effectiveCropScale))
         StatusLine(
-            label = "Vendor EIS dual-mode",
-            value = if (engine.vendorEisActive) "aktif (rotasi saja)" else "nonaktif",
+            label = stringResource(R.string.sensor_diag_active_crop),
+            value = "%.2fx".format(engine.effectiveCropScale),
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_vendor_eis_dual),
+            value = if (engine.vendorEisActive) {
+                stringResource(R.string.sensor_diag_vendor_active)
+            } else {
+                stringResource(R.string.sensor_diag_vendor_inactive)
+            },
         )
         if (telemetry != null) {
             StatusLine(
-                label = "Telemetri korreksi (1s)",
+                label = stringResource(R.string.sensor_diag_correction_telemetry_1s),
                 value = "avgShift=%.2f%% avgRot=%.2f° clamped=%d frames=%d".format(
                     telemetry.avgShiftPercent,
                     telemetry.avgRotDeg,
@@ -243,14 +265,18 @@ private fun EngineStatusSection(context: Context) {
                 ok = telemetry.avgShiftPercent > 0.02f,
             )
             StatusLine(
-                label = "Level / tau",
+                label = stringResource(R.string.sensor_diag_level_tau),
                 value = (telemetry.levelName ?: "-") + " tau=%.2fs".format(telemetry.tauBaseS) +
                     " strength=%.2f".format(telemetry.strength),
             )
         } else {
             StatusLine(
-                label = "Telemetri korreksi",
-                value = if (engine.isRunning) "menunggu frame..." else "engine tidak berjalan",
+                label = stringResource(R.string.sensor_diag_correction_telemetry),
+                value = if (engine.isRunning) {
+                stringResource(R.string.sensor_diag_waiting_frames)
+            } else {
+                stringResource(R.string.sensor_diag_engine_not_running)
+            },
                 ok = null,
             )
         }
@@ -278,15 +304,24 @@ private fun VendorEisSection(context: Context) {
             PLog.w("SensorDiagnostics", "vendor EIS discovery failed", e)
         }
     }
-    SectionCard(title = "Vendor EIS (keys HAL)") {
+    SectionCard(title = stringResource(R.string.sensor_diag_vendor_section)) {
         val d = discovery
         if (d == null) {
-            StatusLine(label = "Discovery", value = "memeriksa...", ok = null)
-        } else {
-            StatusLine(label = "Famili vendor", value = d.vendorFamily)
             StatusLine(
-                label = "Keys terdeteksi",
-                value = if (d.detectedNames.isEmpty()) "tidak ada (mode generik)"
+                label = stringResource(R.string.sensor_diag_discovery),
+                value = stringResource(R.string.sensor_diag_checking),
+                ok = null,
+            )
+        } else {
+            StatusLine(
+                label = stringResource(R.string.sensor_diag_vendor_family),
+                value = d.vendorFamily,
+            )
+            StatusLine(
+                label = stringResource(R.string.sensor_diag_detected_keys),
+                value = if (d.detectedNames.isEmpty()) {
+                stringResource(R.string.sensor_diag_keys_none)
+            }
                 else d.detectedNames.joinToString(", "),
                 ok = d.detectedNames.isNotEmpty(),
             )

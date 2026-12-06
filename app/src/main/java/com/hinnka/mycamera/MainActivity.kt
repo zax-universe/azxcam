@@ -94,6 +94,7 @@ import com.hinnka.mycamera.ui.settings.PhantomPipCropScreen
 import com.hinnka.mycamera.ui.settings.SettingsScreen
 import com.hinnka.mycamera.ui.settings.PresetEditorScreen
 import com.hinnka.mycamera.ui.settings.PresetManagementScreen
+import com.hinnka.mycamera.ui.settings.SensorDiagnosticsScreen
 import com.hinnka.mycamera.ui.theme.AzxCamTheme
 import com.hinnka.mycamera.update.AppUpdateManager
 import com.hinnka.mycamera.utils.BuglyHelper
@@ -126,6 +127,7 @@ object Routes {
     const val PUZZLE = "puzzle"
     const val PRESET_EDITOR = "preset_editor?presetId={presetId}"
     const val PRESET_MANAGEMENT = "preset_management"
+    const val SENSOR_DIAGNOSTICS = "sensor_diagnostics"
 
     fun presetEditor(presetId: String? = null): String {
         return if (presetId != null) "preset_editor?presetId=$presetId" else "preset_editor"
@@ -917,6 +919,17 @@ fun NavigationHost(
                     },
                     onPresetManagementClick = {
                         navController.navigate(Routes.PRESET_MANAGEMENT)
+                    },
+                    onSensorDiagnosticsClick = {
+                        navController.navigate(Routes.SENSOR_DIAGNOSTICS)
+                    }
+                )
+            }
+
+            composable(Routes.SENSOR_DIAGNOSTICS) {
+                SensorDiagnosticsScreen(
+                    onBack = {
+                        navController.popBackStack()
                     }
                 )
             }

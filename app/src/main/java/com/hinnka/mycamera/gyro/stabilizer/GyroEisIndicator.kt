@@ -105,7 +105,7 @@ fun GyroEisIndicator(modifier: Modifier = Modifier, captureMode: CaptureMode = C
     // fake "active" chip.
     if (prefsActive && !hasUsableSensorNow) {
         Text(
-            text = "EIS tidak tersedia",
+            text = stringResource(R.string.eis_unavailable),
             fontSize = 10.sp,
             color = Color(0xFFFFB74D),
             modifier = modifier

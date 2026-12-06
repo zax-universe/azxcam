@@ -342,6 +342,7 @@ fun SettingsScreen(
     onFrameManagementClick: () -> Unit,
     onPhantomPipCropClick: () -> Unit,
     onPresetManagementClick: () -> Unit,
+    onSensorDiagnosticsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val preferencesRepository = rememberUserPreferencesRepository()
@@ -3012,6 +3013,17 @@ fun SettingsScreen(
                             title = stringResource(R.string.settings_filter_management),
                             description = stringResource(R.string.settings_filter_management_description),
                             onClick = onFilterManagementClick
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+
+                        NavigationSettingItem(
+                            title = stringResource(R.string.settings_sensor_diagnostics),
+                            description = stringResource(R.string.settings_sensor_diagnostics_description),
+                            onClick = onSensorDiagnosticsClick
                         )
 
                         HorizontalDivider(
