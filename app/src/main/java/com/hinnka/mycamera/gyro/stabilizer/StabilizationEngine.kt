@@ -268,6 +268,17 @@ class StabilizationEngine private constructor(
     private val samples = ArrayDeque<Sample>()
     private val lock = Any()
 
+    // ---- sensor rate measurement (for diagnostics screen + verification) ----
+    private var rateWindowStartNs = 0L
+    private var rateWindowSamples = 0
+
+    @Volatile
+    private var measuredSampleRateHz = 0f
+
+    /** Measured orientation-sample rate (Hz, EMA over 1 s windows); 0 until data flows. */
+    val measuredRateHz: Float
+        get() = measuredSampleRateHz
+
     /** Integrated orientation (yaw = about sensor Y, pitch = about X, roll = about Z). */
     private class Orientation(var yaw: Float, var pitch: Float, var roll: Float)
 
@@ -285,6 +296,29 @@ class StabilizationEngine private constructor(
     private val qPrevSample = FloatArray(4) { i -> if (i == 0) 1f else 0f }
 
     private var lastSampleNs = 0L
+
+    /** Tracks the delivered sensor rate over 1 s windows (diagnostics + verification). */
+    private fun trackSampleRate(tNs: Long) {
+        if (rateWindowStartNs == 0L) {
+            rateWindowStartNs = tNs
+            rateWindowSamples = 1
+            return
+        }
+        rateWindowSamples++
+        val windowNs = tNs - rateWindowStartNs
+        if (windowNs >= 1_000_000_000L) {
+            val hz = rateWindowSamples * 1_000_000_000f / windowNs
+            measuredSampleRateHz = if (measuredSampleRateHz <= 0f) hz
+            else measuredSampleRateHz + (hz - measuredSampleRateHz) * 0.5f
+            PLog.i(
+                TAG,
+                "sensor rate: " + "%.0f Hz".format(measuredSampleRateHz) +
+                    " (tier=$orientationTier sensor=${primarySensorName})",
+            )
+            rateWindowStartNs = tNs
+            rateWindowSamples = 0
+        }
+    }
     private var readoutTimeNs = DEFAULT_READOUT_TIME_NS
     private var horizontalFovRad = Math.toRadians(DEFAULT_HORIZONTAL_FOV_DEG.toDouble()).toFloat()
     private var strength = 1f
@@ -329,6 +363,14 @@ class StabilizationEngine private constructor(
     val hasQuaternionSource: Boolean
         get() = rotationVectorSensor != null
 
+    /** Vendor name of the sensor currently chosen as the primary orientation source. */
+    val primarySensorName: String
+        get() = when (orientationTier) {
+            OrientationTier.QUATERNION -> rotationVectorSensor?.name ?: "none"
+            OrientationTier.GYRO_INTEGRATION -> gyroSensor?.name ?: "none"
+            OrientationTier.GRAVITY_FALLBACK -> accelerometerSensor?.name ?: "none"
+        }
+
     val isRunning: Boolean
         get() = running
 
@@ -357,12 +399,39 @@ class StabilizationEngine private constructor(
     private var magSumRotDeg = 0f
     private var magClampedFrames = 0
 
+    /** Immutable snapshot of the engine's last correction-magnitude telemetry. */
+    data class TelemetrySnapshot(
+        val running: Boolean,
+        val tier: OrientationTier,
+        val sensorName: String,
+        val sampleRateHz: Float,
+        val frames: Int,
+        val avgShiftPercent: Float,
+        val avgRotDeg: Float,
+        val clampedFrames: Int,
+        val cropScale: Float,
+        val strength: Float,
+        val vendorEisActive: Boolean,
+        val tauBaseS: Float,
+        val levelName: String?,
+    )
+
+    @Volatile
+    private var lastTelemetry: TelemetrySnapshot? = null
+
+    /** Last telemetry window (updated once per second while frames are warped). */
+    fun lastTelemetrySnapshot(): TelemetrySnapshot? = lastTelemetry
+
     /** Applies a user-facing stabilization tier (see [GyroEisLevel]). */
     fun setLevel(level: GyroEisLevel) {
         strength = level.strength.coerceIn(0f, 1f)
         cropScale = level.cropScale.coerceIn(1.02f, 1.6f)
         tauBase = level.tauBase.coerceIn(0.06f, 2f)
+        levelName = level.name
     }
+
+    @Volatile
+    private var levelName: String? = null
 
     /**
      * Dual-mode integration (SmoothCam-style): call with true once the
@@ -440,6 +509,7 @@ class StabilizationEngine private constructor(
                 else -> Triple(event.values[0], event.values[1], event.values[2])
             }
             val t = event.timestamp
+            trackSampleRate(t)
             synchronized(lock) {
                 if (lastSampleNs != 0L && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
@@ -459,6 +529,7 @@ class StabilizationEngine private constructor(
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
             val t = event.timestamp
+            trackSampleRate(t)
             synchronized(lock) {
                 SensorManager.getQuaternionFromVector(quatTmp, event.values)
                 normalizeQuat(quatTmp)
@@ -802,6 +873,21 @@ class StabilizationEngine private constructor(
         val elapsed = now - magWindowStartNs
         if (elapsed >= MAGNITUDE_LOG_INTERVAL_NS) {
             val n = magWindowFrames.coerceAtLeast(1)
+            lastTelemetry = TelemetrySnapshot(
+                running = running,
+                tier = orientationTier,
+                sensorName = primarySensorName,
+                sampleRateHz = measuredSampleRateHz,
+                frames = n,
+                avgShiftPercent = magSumShift / n * 100f,
+                avgRotDeg = magSumRotDeg / n,
+                clampedFrames = magClampedFrames,
+                cropScale = effectiveCropScale,
+                strength = strength,
+                vendorEisActive = vendorEisActive,
+                tauBaseS = tauBase,
+                levelName = levelName,
+            )
             PLog.i(
                 "GyroEis",
                 "correction magnitude: frames=$n avgShift=" +
@@ -945,6 +1031,9 @@ class StabilizationEngine private constructor(
             magSumRotDeg = 0f
             magClampedFrames = 0
         }
+        rateWindowStartNs = 0L
+        rateWindowSamples = 0
+        measuredSampleRateHz = 0f
         val registered = try {
             sensorManager.registerListener(listener, primary, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) ||
                 sensorManager.registerListener(listener, primary, SensorManager.SENSOR_DELAY_GAME, sensorHandler)

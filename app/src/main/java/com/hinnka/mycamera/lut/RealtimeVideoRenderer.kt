@@ -247,7 +247,14 @@ class RealtimeVideoRenderer(
             eisSourceFboId = eisTarget.second
             // The engine is shared with the preview; start() is a no-op when it
             // already runs, and we never stop it here.
-            gyroEisWarpPass.start()
+            val gyroStarted = gyroEisWarpPass.start()
+            if (!gyroStarted) {
+                PLog.e(
+                    "GyroEis",
+                    "VIDEO PATH: gyro EIS engine failed to start during renderer init — " +
+                        "recorded video will be UNSTABILIZED despite the enabled preference",
+                )
+            }
         }
         initialized = true
         PLog.i(

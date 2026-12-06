@@ -263,6 +263,13 @@ class VideoRecorder(
         requestedEnhancedStabilizationLookahead =
             normalizeStabilizationLookahead(enhancedStabilizationLookahead)
         requestedGyroEisLevel = resolveGyroEisLevel()
+        PLog.i(
+            "GyroEis",
+            "recording START: gyroEisRequested=${requestedGyroEisLevel != null} " +
+                "level=${requestedGyroEisLevel ?: "none"} " +
+                "engineRunning=${ContentRepository.getInstance(context).gyroEisEngine.isRunning} " +
+                "vendorDual=$requestedVendorEisDualMode horizon=$requestedHorizonLockMode",
+        )
         requestedRecordingPath = recordingPath
         requestedRecordingTreeUri = recordingTreeUri?.takeIf { it.isNotBlank() }
         outputDateTakenMs = System.currentTimeMillis()
@@ -321,6 +328,11 @@ class VideoRecorder(
     }
 
     fun stopRecording() {
+        PLog.i(
+            "GyroEis",
+            "recording STOP: gyroEisRequested=${requestedGyroEisLevel != null} " +
+                "engineStillRunning=${ContentRepository.getInstance(context).gyroEisEngine.isRunning}",
+        )
         if (!isRecording || stopRequested) return
         stopRequested = true
         val completion = finishCallback

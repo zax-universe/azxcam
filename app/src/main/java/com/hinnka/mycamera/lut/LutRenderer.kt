@@ -17,6 +17,10 @@ import com.hinnka.mycamera.camera.PreviewRawFrame
 import com.hinnka.mycamera.camera.PreviewRawFrameChannel
 import com.hinnka.mycamera.camera.PreviewYuvFrameChannel
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisWarpPass
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
+import com.hinnka.mycamera.gyro.stabilizer.HorizonLockMode
+import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
+import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.stabilization.DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
 import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
 import com.hinnka.mycamera.stabilization.StabilizationImageReader
@@ -311,6 +315,15 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
 
     /** Real-time gyro EIS warp pass (Fase 2); null when the toggle is off. */
     var gyroEisWarpPass: GyroEisWarpPass? = null
+
+    // Live Photo realtime warp fallback: the live-photo slot normally receives
+    // the already-warped preview texture (gyroEisWarpPass above). When the
+    // preview warp is not active (stabilized preview off, preview engine failed
+    // to start) the live photo must still be stabilized per frame — same
+    // realtime engine pipeline as video, never a static pose snapshot.
+    private var livePhotoWarpPass: GyroEisWarpPass? = null
+    private var livePhotoWarpLogged = false
+    private var livePhotoWarpConfiguredForRecorder: LivePhotoRecorder? = null
 
     // MVP 变换矩阵（用于 center crop）
     private val mvpMatrix = FloatArray(16)
@@ -1055,6 +1068,96 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         return true
     }
 
+    /**
+     * Realtime per-frame gyro warp dedicated to the Live Photo path. Returns
+     * null when the preview warp already covers the frame (the slot then gets
+     * the warped texture directly) or when stabilization is not wanted/possible.
+     */
+    private fun resolveLivePhotoWarpPass(recorder: LivePhotoRecorder?): GyroEisWarpPass? {
+        if (recorder == null || !recorder.isRecording()) {
+            releaseLivePhotoWarpPass()
+            return null
+        }
+        // Preview warp already applied upstream: slot receives the warped texture.
+        if (gyroEisWarpPass?.isEnabled == true) {
+            releaseLivePhotoWarpPass()
+            return null
+        }
+        livePhotoWarpPass?.let {
+            if (it.isEnabled) return it
+            releaseLivePhotoWarpPass()
+            return null
+        }
+        if (livePhotoWarpLogged) return null
+
+        val repo = try {
+            ContentRepository.getInstance(appContext)
+        } catch (e: Exception) {
+            return null
+        }
+        val engine = repo.gyroEisEngine
+        val prefs = try {
+            repo.userPreferencesRepository.current
+        } catch (e: Exception) {
+            return null
+        }
+        val wantWarp = prefs.stabilizedPreviewEnabled || prefs.gyroVideoEisEnabled
+        if (!wantWarp || !engine.hasGyroSensor ||
+            StabilizationEngine.isVendorOpticalStabilizationAvailable(appContext)
+        ) {
+            livePhotoWarpLogged = true
+            PLog.i(
+                "GyroEis",
+                "LIVE PHOTO: realtime warp not applied " +
+                    "(wantWarp=$wantWarp hasSensor=${engine.hasGyroSensor} " +
+                    "vendorOis=${StabilizationEngine.isVendorOpticalStabilizationAvailable(appContext)})",
+            )
+            return null
+        }
+        val pass = try {
+            engine.setLevel(prefs.gyroEisLevel)
+            engine.setHorizonLockMode(prefs.horizonLockMode)
+            val created = GyroEisWarpPass.create(appContext, engine)
+            val started = created?.start() == true
+            if (!started) {
+                created?.release()
+                null
+            } else {
+                PLog.i(
+                    "GyroEis",
+                    "LIVE PHOTO: realtime per-frame gyro warp ACTIVE " +
+                        "(tier=${engine.orientationTier} crop=${engine.effectiveCropScale})",
+                )
+                created
+            }
+        } catch (e: Throwable) {
+            PLog.e("GyroEis", "LIVE PHOTO: failed to start realtime warp", e)
+            null
+        }
+        livePhotoWarpLogged = true
+        livePhotoWarpPass = pass
+        livePhotoWarpConfiguredForRecorder = recorder
+        return pass
+    }
+
+    private fun releaseLivePhotoWarpPass() {
+        val pass = livePhotoWarpPass ?: return
+        livePhotoWarpPass = null
+        livePhotoWarpConfiguredForRecorder = null
+        try {
+            // Shared engine: stop() is safe while the preview warp is disabled
+            // (the fallback is only created in that state).
+            pass.stop()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "live photo warp stop failed", e)
+        }
+        try {
+            pass.release()
+        } catch (e: Throwable) {
+            PLog.w(TAG, "live photo warp release failed", e)
+        }
+    }
+
     private fun isMainFboReady(width: Int, height: Int): Boolean {
         return fboId != 0 &&
             fboTextureId != 0 &&
@@ -1797,6 +1900,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             if (liveRecorder !== lastLivePhotoRecorderRef) {
                 lastLivePhotoRecorderRef = liveRecorder
                 lastLivePhotoFrameTimestampNs = 0L
+                // New recorder session: allow the live-photo warp fallback to
+                // re-evaluate and retry after a previous failure.
+                releaseLivePhotoWarpPass()
+                livePhotoWarpLogged = false
             }
             if (liveRecorder == null || !liveRecorder.isRecording()) {
                 lastLivePhotoFrameTimestampNs = 0L
@@ -1804,13 +1911,39 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     retireLivePhotoSlots()
                     drainRetiredLivePhotoSlots()
                 }
+                releaseLivePhotoWarpPass()
             } else if (cameraFrameUpdated &&
                 currentFrameTimestampNs > 0L &&
                 currentFrameTimestampNs > lastLivePhotoFrameTimestampNs
             ) {
                 val slot = acquireLivePhotoSlot(currentWidth, currentHeight)
                 if (slot != null) {
-                    drawFboToScreen(slot.fboId, currentWidth, currentHeight, outputTexId)
+                    // Live Photo stabilization: use the preview-warped texture
+                    // when the preview EIS pass is active, otherwise warp this
+                    // frame with the dedicated live-photo realtime pass. The
+                    // frame that reaches the encoder is therefore always the
+                    // per-frame stabilized one while the engine runs.
+                    val liveWarpPass = resolveLivePhotoWarpPass(liveRecorder)
+                    var liveWarpApplied = false
+                    if (liveWarpPass != null) {
+                        liveWarpApplied = try {
+                            liveWarpPass.draw(
+                                sourceTextureId = outputTexId,
+                                width = currentWidth,
+                                height = currentHeight,
+                                frameTimestampNs = currentFrameTimestampNs,
+                                targetFramebuffer = slot.fboId,
+                            )
+                        } catch (e: Throwable) {
+                            PLog.e(TAG, "Live photo gyro warp failed; frame copied unstabilized", e)
+                            drainPendingGlErrors()
+                            false
+                        }
+                        if (!liveWarpApplied) drainPendingGlErrors()
+                    }
+                    if (!liveWarpApplied) {
+                        drawFboToScreen(slot.fboId, currentWidth, currentHeight, outputTexId)
+                    }
                     val sharedDisplay = EGL14.eglGetCurrentDisplay()
                     val sharedContext = EGL14.eglGetCurrentContext()
                     val fenceSync = if (sharedDisplay != EGL14.EGL_NO_DISPLAY) {

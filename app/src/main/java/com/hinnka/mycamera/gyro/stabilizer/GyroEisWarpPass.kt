@@ -156,9 +156,19 @@ void main() {
     val isEnabled: Boolean
         get() = engine.isRunning
 
-    fun start(): Boolean = engine.start()
+    fun start(): Boolean {
+        val ok = engine.start()
+        PLog.i(
+            "GyroEis",
+            "warp pass START -> " + if (ok) "running (tier=${engine.orientationTier}, " +
+                "sensor=${engine.primarySensorName}, crop=${engine.effectiveCropScale})"
+            else "FAILED (no usable orientation sensor or listener rejected)",
+        )
+        return ok
+    }
 
     fun stop() {
+        PLog.i("GyroEis", "warp pass STOP requested (was running=${engine.isRunning})")
         engine.stop()
     }
 
