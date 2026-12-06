@@ -1,8 +1,8 @@
 package com.hinnka.mycamera.ui.settings
 
 import android.content.Context
-import android.hardware.CameraCharacteristics
-import android.hardware.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
