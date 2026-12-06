@@ -87,6 +87,65 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private val mgcEisRenderer = MgcEisRenderer(TAG)
     private val previewTiming = VideoRenderTiming.create("viewfinder")
     private val previewPaceMeter = FramePaceMeter("preview")
+
+    // ===== Adaptive preview quality (anti-jank, output-first policy) =====
+    // The encoder path never waits for preview; when the preview loop cannot keep
+    // 30fps on a MID/ENTRY tier, quality degrades in steps (1: drop the baseline
+    // layer -> single color pass, 2: also drop eye-focus sampling and throttle
+    // preview redraws to ~24fps). Capture/video files always keep the full chain.
+    private var previewDegradeLevel = 0 // 0 normal, 1 single-layer, 2 minimal+throttle
+    private var lastSeenPaceWindow = 0L
+    private var lastThrottledRenderNs = 0L
+    private val PREVIEW_THROTTLE_INTERVAL_NS = 1_000_000_000L / 24L
+
+    // Reused per-frame matrices/rects — zero allocation on the hot draw path.
+    private val previewIdentityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
+    private val previewFullCropRect = floatArrayOf(0f, 0f, 1f, 1f)
+    private val livePhotoRotationMatrix = FloatArray(16)
+
+    // Per-frame uniform caches (identity-keyed): no FloatArray churn per color pass.
+    private var lchCacheParams: com.hinnka.mycamera.model.ColorRecipeParams? = null
+    private var lchCacheResult: LchAdjustmentArrays? = null
+    private var calibrationCacheParams: com.hinnka.mycamera.model.ColorRecipeParams? = null
+    private var calibrationCacheResult: FloatArray? = null
+
+    // getCurrentRecipeParams() is rebuilt once per frame timestamp, not per call.
+    private var cachedRecipeParams: com.hinnka.mycamera.model.ColorRecipeParams? = null
+    private var cachedRecipeParamsFrameTs = -1L
+
+    private fun maybeUpdatePreviewDegradeLevel() {
+        if (previewPaceMeter.windowCount == lastSeenPaceWindow) return
+        lastSeenPaceWindow = previewPaceMeter.windowCount
+        val tier = try {
+            com.hinnka.mycamera.utils.DeviceTier.tier
+        } catch (_: Throwable) {
+            return
+        }
+        if (tier == com.hinnka.mycamera.utils.DeviceTier.Tier.FLAGSHIP) return
+        val fps = previewPaceMeter.currentFps
+        if (fps <= 0f) return
+        when {
+            fps < 24f && previewDegradeLevel < 2 -> {
+                previewDegradeLevel++
+                lastThrottledRenderNs = 0L
+                PLog.w(
+                    TAG,
+                    "Preview auto-degrade -> level=$previewDegradeLevel (measured fps=$fps, tier=$tier)"
+                )
+            }
+            fps >= 28.5f && previewDegradeLevel > 0 -> {
+                previewDegradeLevel--
+                lastThrottledRenderNs = 0L
+                PLog.i(TAG, "Preview degrade level -> $previewDegradeLevel (fps recovered: $fps)")
+            }
+        }
+    }
+
+    /** True when preview redraws must be paced down (level 2): max ~24 preview fps. */
+    private fun shouldThrottlePreviewRender(nowNs: Long): Boolean {
+        return previewDegradeLevel >= 2 &&
+            nowNs - lastThrottledRenderNs < PREVIEW_THROTTLE_INTERVAL_NS
+    }
     private val previewYuvRenderer = PreviewYuvRenderer(TAG, previewTiming)
     private val sharedRgbPreviewRenderer = SharedEisRgbPreviewRenderer(TAG)
     private val focusMagnifier = FocusMagnifierGl(context.resources.displayMetrics.density)
@@ -637,6 +696,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 if (previewStabilizationUseCase == null ||
                     stabilizationCoordinator?.isCurrentCameraSupported != true
                 ) {
+                    // Level 2 degrade: pace preview redraws to ~24fps so the GPU
+                    // keeps servicing the encoder; frameAvailable stays set so the
+                    // next admitted render always picks up the latest frame.
+                    val nowNs = System.nanoTime()
+                    if (shouldThrottlePreviewRender(nowNs)) {
+                        return@setOnFrameAvailableListener
+                    }
+                    lastThrottledRenderNs = nowNs
                     onRequestRender?.invoke()
                 }
             }
@@ -1286,8 +1353,27 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             )
             GLES30.glUniform1f(locations.uGradingBalanceLocation, params.gradingBalance)
             GLES30.glUniform1f(locations.uGradingBlendingLocation, params.gradingBlending)
-            val lch = ColorRecipeGl.lchAdjustments(params)
-            val primaryCalibrationMatrix = CameraRawCalibrationMatrix.build(params)
+            // Identity-keyed caches: params instances are reused per frame, so
+            // these avoid 2 small FloatArray(8) + FloatArray(9) allocations per
+            // color pass per frame on the hot path.
+            val lch = if (lchCacheParams === params && lchCacheResult != null) {
+                lchCacheResult!!
+            } else {
+                ColorRecipeGl.lchAdjustments(params).also {
+                    lchCacheParams = params
+                    lchCacheResult = it
+                }
+            }
+            val primaryCalibrationMatrix = if (calibrationCacheParams === params &&
+                calibrationCacheResult != null
+            ) {
+                calibrationCacheResult!!
+            } else {
+                CameraRawCalibrationMatrix.build(params).also {
+                    calibrationCacheParams = params
+                    calibrationCacheResult = it
+                }
+            }
             ColorRecipeGl.bindLchAdjustments(
                 locations.uLchHueAdjustmentsLocation,
                 locations.uLchChromaAdjustmentsLocation,
@@ -1518,6 +1604,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             lastDrawnCameraFrameTimestampNs = currentFrameTimestampNs
             // Frame pacing meter: fps aktual preview yang dilihat di logcat (tag FramePace).
             previewPaceMeter.onFrame()
+            // Adaptive degrade check (non-flagship): runs only when a new 2s
+            // pace window completes, so it is free on the hot path.
+            maybeUpdatePreviewDegradeLevel()
         }
 
         val liveRecorder = livePhotoRecorder
@@ -1534,8 +1623,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             !(lutEnabled && currentLutConfig != null)
         val filmGrainEnabled = fullPostProcess && filmGrain > 0.001f && !preLogFilmGrainEnabled
         val postProcessEffectEnabled = hdfEnabled || halationEnabled || bloomEnabled || softLightEnabled
-        val eyeFocusSamplingNeeded = onEyeFocusInputAvailable != null && !isEyeFocusBusy
-        val hasBaselineLayer = hasBaselineLayer() && !suppressBaselineLayerForVideoLog
+        // Degrade level >=1 (applied below via hasBaselineLayer): preview drops
+        // the baseline color layer so the whole chain becomes ONE color pass
+        // (creative only). Capture/video unaffected.
+        val eyeFocusSamplingNeeded = onEyeFocusInputAvailable != null &&
+            !isEyeFocusBusy &&
+            previewDegradeLevel < 2
+        val hasBaselineLayer = hasBaselineLayer() && !suppressBaselineLayerForVideoLog &&
+            previewDegradeLevel < 1
         val hasCreativeLayer = hasCreativeLayer()
         val hasDualLayer = hasBaselineLayer && hasCreativeLayer
         uploadPendingCurveTextures()
@@ -1553,8 +1648,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         val needsFbo = requestedFbo && fboId != 0 && fboTextureId != 0
 
         if (needsFbo) {
-            val identityMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-            val fullCropRect = floatArrayOf(0f, 0f, 1f, 1f)
+            val identityMatrix = previewIdentityMatrix
+            val fullCropRect = previewFullCropRect
 
             val currentWidth = viewportWidth
             val currentHeight = viewportHeight
@@ -1739,7 +1834,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     val isSwapped = applyRotation % 180 != 0
                     val targetWidth = if (isSwapped) viewportHeight else viewportWidth
                     val targetHeight = if (isSwapped) viewportWidth else viewportHeight
-                    val rotationMatrix = FloatArray(16)
+                    val rotationMatrix = livePhotoRotationMatrix
                     Matrix.setIdentityM(rotationMatrix, 0)
                     if (applyRotation != 0) {
                         Matrix.translateM(rotationMatrix, 0, 0.5f, 0.5f, 0f)
@@ -4178,6 +4273,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
      * 获取当前色彩配方参数对象
      */
     private fun getCurrentRecipeParams(): com.hinnka.mycamera.model.ColorRecipeParams {
+        // GL-thread-only cache: one build per frame timestamp instead of one
+        // allocation per call (called up to 3x per frame on the hot path).
+        val ts = currentFrameTimestampNs
+        cachedRecipeParams?.let { cached ->
+            if (cachedRecipeParamsFrameTs == ts) return cached
+        }
         return com.hinnka.mycamera.model.ColorRecipeParams(
             lutIntensity = lutIntensity,
             exposure = exposure,
@@ -4254,10 +4355,15 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             gradingHighlightLuminance = gradingHighlightLuminance,
             gradingBalance = gradingBalance,
             gradingBlending = gradingBlending,
-        )
+        ).also {
+            cachedRecipeParams = it
+            cachedRecipeParamsFrameTs = ts
+        }
     }
 
     fun setLchAdjustments(hue: FloatArray, chroma: FloatArray, lightness: FloatArray) {
+        // Invalidate per-frame param caches; setters run off the GL thread.
+        cachedRecipeParamsFrameTs = -1L
         for (i in 0 until LCH_COLOR_BAND_COUNT) {
             lchHueAdjustments[i] = hue.getOrElse(i) { 0f }
             lchChromaAdjustments[i] = chroma.getOrElse(i) { 0f }
@@ -4269,6 +4375,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
      * 从 ColorRecipeParams 统一设置所有渲染参数
      */
     fun setRecipeParams(params: com.hinnka.mycamera.model.ColorRecipeParams) {
+        cachedRecipeParamsFrameTs = -1L
         lutIntensity = params.lutIntensity
         exposure = params.exposure
         contrast = params.contrast

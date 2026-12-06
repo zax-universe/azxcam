@@ -140,6 +140,12 @@ class RealtimeVideoRenderer(
     private var cameraTransformAxesSwapped: Boolean? = null
     private val mgcEisPresentationTransform = MgcEisPresentationTransform()
 
+    // Encoder hot-path uniform caches (see bindRecipeUniforms).
+    private var cachedLchParams: ColorRecipeParams? = null
+    private var cachedLchResult: LchAdjustmentArrays? = null
+    private var cachedCalibrationParams: ColorRecipeParams? = null
+    private var cachedCalibrationResult: FloatArray? = null
+
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var encoderEglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -175,6 +181,16 @@ class RealtimeVideoRenderer(
         check(!initialized) { "Realtime video renderer is already initialized" }
         initializeEgl(encoderSurface)
         check(makeCurrent()) { "Cannot make realtime video EGL context current" }
+        // Output-first policy: the encode path must never be delayed by the
+        // preview chain. Raise this recording GL thread so it outranks UI and
+        // the preview renderer during CPU contention on MID/ENTRY tiers.
+        try {
+            android.os.Process.setThreadPriority(
+                android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY
+            )
+        } catch (e: Throwable) {
+            PLog.w(TAG, "Failed to raise recording GL thread priority", e)
+        }
         initializeGeometry()
         initializeLayerTextures()
         if (layers.size > 1 || postProcessEnabled) {
@@ -833,17 +849,38 @@ class RealtimeVideoRenderer(
         )
         GLES30.glUniform1f(locations.uGradingBalanceLocation, params.gradingBalance)
         GLES30.glUniform1f(locations.uGradingBlendingLocation, params.gradingBlending)
+        // Identity-keyed caches: layer.params instances are stable, so these
+        // avoid 2 small FloatArray allocations per color pass per frame on the
+        // encoder hot path.
+        val lch = if (cachedLchParams === params && cachedLchResult != null) {
+            cachedLchResult!!
+        } else {
+            ColorRecipeGl.lchAdjustments(params).also {
+                cachedLchParams = params
+                cachedLchResult = it
+            }
+        }
+        val calibrationMatrix = if (cachedCalibrationParams === params &&
+            cachedCalibrationResult != null
+        ) {
+            cachedCalibrationResult!!
+        } else {
+            CameraRawCalibrationMatrix.build(params).also {
+                cachedCalibrationParams = params
+                cachedCalibrationResult = it
+            }
+        }
         ColorRecipeGl.bindLchAdjustments(
             locations.uLchHueAdjustmentsLocation,
             locations.uLchChromaAdjustmentsLocation,
             locations.uLchLightnessAdjustmentsLocation,
-            ColorRecipeGl.lchAdjustments(params),
+            lch,
         )
         GLES30.glUniformMatrix3fv(
             locations.uPrimaryCalibrationMatrixLocation,
             1,
             false,
-            CameraRawCalibrationMatrix.build(params),
+            calibrationMatrix,
             0,
         )
     }

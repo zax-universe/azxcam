@@ -105,6 +105,8 @@ void main() {
     private var stripParamsLocation = 0
     private var cropScaleLocation = 0
     private var textureLocation = 0
+    private var aPosLocation = 0
+    private var aStripLocation = 0
 
     @Volatile
     private var activeStripCount: Int = initialStripCount()
@@ -244,6 +246,8 @@ void main() {
         stripParamsLocation = GLES30.glGetUniformLocation(program, "uStripParams")
         cropScaleLocation = GLES30.glGetUniformLocation(program, "uCropScale")
         textureLocation = GLES30.glGetUniformLocation(program, "uTexture")
+        aPosLocation = GLES30.glGetAttribLocation(program, "aPos")
+        aStripLocation = GLES30.glGetAttribLocation(program, "aStrip")
         buildStripMesh()
         return positionBufferId != 0 && positionBufferStripCount == activeStripCount
     }
@@ -393,8 +397,8 @@ void main() {
         GLES30.glUniform1f(cropScaleLocation, engine.effectiveCropScale)
         GLES30.glUniform3fv(stripParamsLocation, activeStripCount, stripParams, 0)
 
-        val aPos = GLES30.glGetAttribLocation(programId, "aPos")
-        val aStrip = GLES30.glGetAttribLocation(programId, "aStrip")
+        val aPos = aPosLocation
+        val aStrip = aStripLocation
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, positionBufferId)
         val stride = FLOATS_PER_VERTEX * 4
         GLES30.glEnableVertexAttribArray(aPos)

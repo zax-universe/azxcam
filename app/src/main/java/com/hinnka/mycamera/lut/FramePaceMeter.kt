@@ -21,6 +21,19 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
     private var windowFrames = 0
     private var lastTimestampNs = 0L
     private var maxFrameGapMs = 0f
+    private var fpsEma = 0f
+
+    /** FPS of the last completed window (logged value), 0 before the first window. */
+    var lastWindowFps: Float = 0f
+        private set
+
+    /** Monotonic counter of completed windows; consumers diff it to detect fresh samples. */
+    var windowCount: Long = 0L
+        private set
+
+    /** EMA of completed window fps; consumer-friendly adaptive-quality input. */
+    var currentFps: Float = 0f
+        private set
 
     /** Call once per rendered/submitted frame. [timestampNs] defaults to wall clock. */
     fun onFrame(timestampNs: Long = System.nanoTime()) {
@@ -37,6 +50,10 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
         val windowNs = timestampNs - windowStartNs
         if (windowNs >= WINDOW_NS) {
             val fps = windowFrames * 1_000_000_000f / windowNs
+            lastWindowFps = fps
+            windowCount++
+            fpsEma = if (fpsEma <= 0f) fps else fpsEma + (fps - fpsEma) * 0.5f
+            currentFps = fpsEma
             val status = when {
                 fps >= targetFps * 0.9f -> "smooth"
                 fps >= targetFps * 0.6f -> "mild-jank"
@@ -59,5 +76,9 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
         windowFrames = 0
         lastTimestampNs = 0L
         maxFrameGapMs = 0f
+        lastWindowFps = 0f
+        currentFps = 0f
+        fpsEma = 0f
+        // windowCount intentionally NOT reset: consumers key off fresh samples only.
     }
 }
