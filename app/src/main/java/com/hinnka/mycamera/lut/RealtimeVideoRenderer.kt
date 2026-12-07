@@ -36,7 +36,7 @@ import kotlin.math.max
 /**
  * Camera2 录像专用实时渲染器。
  *
- * OES 录像使用独立 SurfaceTexture；YUV 录像消费共享 FIFO，EIS+ 消费防抖 YUV。
+ * OES 录像使用独立 SurfaceTexture；YUV 录像消费单帧最新槽（无 FIFO），EIS+ 消费防抖 YUV。
  * 普通 YUV 和防抖 YUV 共用颜色转换器；所有输入在专用 EGL context 中写入 MediaCodec surface，
  * 因而录像帧率不受 GLSurfaceView 调度影响。
  */
@@ -150,6 +150,8 @@ class RealtimeVideoRenderer(
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var encoderEglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
     private val stMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+    // SmoothCam-style encoderPts() monotonicity guard (see encoder.submit below).
+    private var lastEncoderPtsNs = Long.MIN_VALUE
     private var cameraTextureId = 0
     private var cameraSurfaceTexture: SurfaceTexture? = null
     private var cameraSurface: Surface? = null
@@ -426,7 +428,17 @@ class RealtimeVideoRenderer(
         val snapshotPbo = if (onSnapshot != null) beginSnapshotReadback() else 0
         try {
             timing.cpu("encoder.submit") {
-                EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderEglSurface, presentationTimeNs)
+                // SmoothCam encoderPts(): surface encoders misbehave on
+                // non-monotonic input timestamps — force last pts + 1 ms.
+                val encoderPtsNs = if (lastEncoderPtsNs != Long.MIN_VALUE &&
+                    presentationTimeNs <= lastEncoderPtsNs
+                ) {
+                    lastEncoderPtsNs + 1_000_000L
+                } else {
+                    presentationTimeNs
+                }
+                lastEncoderPtsNs = encoderPtsNs
+                EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderEglSurface, encoderPtsNs)
                 if (!EGL14.eglSwapBuffers(eglDisplay, encoderEglSurface)) {
                     throw IllegalStateException(
                         "Realtime video eglSwapBuffers failed: 0x${Integer.toHexString(EGL14.eglGetError())}"
@@ -1268,6 +1280,7 @@ class RealtimeVideoRenderer(
         eglContext = EGL14.EGL_NO_CONTEXT
         eglDisplay = EGL14.EGL_NO_DISPLAY
         initialized = false
+        lastEncoderPtsNs = Long.MIN_VALUE
     }
 }
 

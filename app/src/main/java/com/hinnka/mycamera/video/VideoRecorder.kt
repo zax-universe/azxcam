@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
-import java.util.ArrayDeque
 import java.util.concurrent.Executors
 
 internal data class VideoFrameSnapshot(
@@ -75,13 +74,12 @@ class VideoRecorder(
         private const val I_FRAME_INTERVAL = 1
 
         /**
-         * Max camera YUV leases the recorder may hold while waiting for the render thread.
-         * The queue was unbounded: a render hiccup let leases pile up until the shared
-         * ImageReader hit maxImages, acquireNextImage() then threw, the HAL ran out of
-         * buffers and dropped frames in bursts (visible judder in the file, and preview
-         * froze because it shares the same reader). Oldest-first drop keeps latency bounded.
+         * Legacy YUV input path is a single latest-only slot (no FIFO queue): the
+         * shared ImageReader requires each Image lease to be closed before the next
+         * acquire, so keeping more than one lease alive would exhaust maxImages and
+         * stall the HAL. Default video runs OES (SurfaceTexture, latest-only by
+         * design) and never touches this slot.
          */
-        private const val MAX_PENDING_YUV_FRAMES = 2
         private const val UNSET_TIMESTAMP = Long.MIN_VALUE
         private const val NANOS_PER_SECOND = 1_000_000_000L
         private const val MICROS_PER_SECOND = 1_000_000L
@@ -194,7 +192,7 @@ class VideoRecorder(
     private var lastMuxedVideoPresentationTimeUs = Long.MIN_VALUE
     private var lastMuxedAudioPresentationTimeUs = Long.MIN_VALUE
     private var pendingRealtimeFrameCount = 0
-    private val pendingYuvFrames = ArrayDeque<StabilizationImageReader.AcquiredImage>()
+    private var pendingYuvFrame: StabilizationImageReader.AcquiredImage? = null
     private var pendingSnapshot: ((VideoFrameSnapshot) -> Unit)? = null
     private var renderLoopRunning = false
     private var statsWindowStartMs: Long = 0L
@@ -223,14 +221,15 @@ class VideoRecorder(
                 frame.close()
                 return
             }
-            pendingYuvFrames.addLast(frame)
-            if (pendingYuvFrames.size > MAX_PENDING_YUV_FRAMES) {
-                // Render thread is behind: release the stalest lease back to the reader.
-                // One frame in, one frame out -> pendingRealtimeFrameCount stays correct.
-                pendingYuvFrames.removeFirst().close()
+            // SmoothCam-style zero queue: single latest-only slot. When the render
+            // thread is behind, the stale lease is released and the newest frame
+            // wins — no FIFO backlog, no drop-oldest churn.
+            val stale = pendingYuvFrame
+            pendingYuvFrame = frame
+            if (stale != null) {
+                stale.close()
                 statsIncomingFrames += 1
                 statsDroppedYuvFrames += 1
-                return
             }
             enqueueRealtimeFrameLocked()
         }
@@ -1040,7 +1039,11 @@ class VideoRecorder(
                     return
                 }
                 pendingRealtimeFrameCount -= 1
-                if (requestedInputMode == VideoInputMode.OES || requestedEnhancedStabilization) null else pendingYuvFrames.removeFirst()
+                if (requestedInputMode == VideoInputMode.OES || requestedEnhancedStabilization) null else {
+                    val frame = pendingYuvFrame
+                    pendingYuvFrame = null
+                    frame
+                }
             }
 
             // Ordinary FIFO leases were captured before stop and must be drained. EIS
@@ -1601,8 +1604,8 @@ class VideoRecorder(
             activePauseStartTimeUs = UNSET_TIMESTAMP
         }
         synchronized(realtimeFrameLock) {
-            pendingYuvFrames.forEach { it.close() }
-            pendingYuvFrames.clear()
+            pendingYuvFrame?.close()
+            pendingYuvFrame = null
             pendingRealtimeFrameCount = 0
             pendingSnapshot = null
             renderLoopRunning = false

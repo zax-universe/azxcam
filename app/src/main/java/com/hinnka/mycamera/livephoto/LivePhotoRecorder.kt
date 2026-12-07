@@ -105,6 +105,9 @@ class LivePhotoRecorder(
 
     @Volatile
     private var lastFrameTimestampUs: Long = 0
+    // SmoothCam encoderPts(): forced monotonic encoder input (last pts + 1 ms guard).
+    @Volatile
+    private var lastEncoderPtsUs: Long = Long.MIN_VALUE
     private var livePhotoAcceptedWindowStartMs: Long = 0L
     private var livePhotoAcceptedFrames: Int = 0
     private var lastSharedContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -131,6 +134,7 @@ class LivePhotoRecorder(
         latestEncodedVideoTimestampUs.value = Long.MIN_VALUE
         isRunning = true
         lastFrameTimestampUs = 0
+        lastEncoderPtsUs = Long.MIN_VALUE
         captureMinimumTimestampUs = null
         acceptingTorchFrames = false
         PLog.d(TAG, "Live Photo recording prepared")
@@ -272,7 +276,19 @@ class LivePhotoRecorder(
                                 pending.syncFrameRequested = true
                             }
                         }
-                        lutRenderer?.renderFrame(textureId, matrix, timestampUs, fenceSync = fenceSync)
+                        // SmoothCam encoderPts(): surface encoders misbehave on
+                        // non-monotonic input — force last pts + 1 ms. Only the
+                        // value handed to the encoder is clamped; dedupe/retention
+                        // logic above still uses the raw camera timestamp.
+                        val encoderPtsUs = if (lastEncoderPtsUs != Long.MIN_VALUE &&
+                            timestampUs <= lastEncoderPtsUs
+                        ) {
+                            lastEncoderPtsUs + 1_000L
+                        } else {
+                            timestampUs
+                        }
+                        lastEncoderPtsUs = encoderPtsUs
+                        lutRenderer?.renderFrame(textureId, matrix, encoderPtsUs, fenceSync = fenceSync)
                     } catch (e: Exception) {
                         PLog.e(TAG, "Failed to render Live Photo frame: timestampUs=$timestampUs", e)
                         pendingCaptureStart.get()?.ready?.completeExceptionally(e)
@@ -306,18 +322,49 @@ class LivePhotoRecorder(
             if (h % 2 != 0) h--
 
             // Video Encoder
+            val newVideoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO)
+            val codecInfo = newVideoEncoder.codecInfo
+            val isCbrSupported = codecInfo.getCapabilitiesForType(MIME_TYPE_VIDEO)
+                .encoderCapabilities?.isBitrateModeSupported(
+                    MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+                ) == true
+            val bitrateMode = if (isCbrSupported) {
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+            } else {
+                PLog.w(TAG, "Live Photo: CBR not supported, falling back to VBR")
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+            }
             val videoFormat = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRateHz)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
+                // SmoothCam LivePreRoll parity: low-latency surface encoding.
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode)
             }
 
             // Tetapkan ke field SEBELUM configure/start: jika configure() melempar exception,
             // codec sudah tercatat dan ikut dilepas oleh releaseHardwareLocked().
-            val newVideoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO)
             videoEncoder = newVideoEncoder
-            newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            try {
+                newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            } catch (e: Exception) {
+                if (isCbrSupported) {
+                    // Same fallback shape as VideoRecorder: CBR rejected by the
+                    // device -> retry once with VBR on the reset codec.
+                    PLog.w(TAG, "Live Photo CBR configure failed, retrying with VBR", e)
+                    videoFormat.setInteger(
+                        MediaFormat.KEY_BITRATE_MODE,
+                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                    )
+                    newVideoEncoder.reset()
+                    newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                } else {
+                    throw e
+                }
+            }
             inputSurface = newVideoEncoder.createInputSurface()
             newVideoEncoder.start()
 
