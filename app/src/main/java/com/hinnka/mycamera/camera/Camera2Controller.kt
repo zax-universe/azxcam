@@ -3050,6 +3050,13 @@ class Camera2Controller(private val context: Context) {
         var outputPhysicalCameraId = requestedPhysicalCameraId
         activeOutputPhysicalCameraId = outputPhysicalCameraId
 
+        // Feed the true horizontal FOV (focal mm + sensor physical size) to the gyro-EIS
+        // engine so the warp margin matches the real lens, not the 60° default.
+        runCatching {
+            val fovCharacteristics = getCameraCharacteristicsOrNull(outputPhysicalCameraId.ifEmpty { openCameraId }, "Gyro EIS FOV")
+            ContentRepository.getInstance(context).gyroEisEngine.setFovFromCharacteristics(fovCharacteristics)
+        }
+
         PLog.i(
             TAG,
             "打开相机: selected=$cameraId, open=$openCameraId, targetZoom=$targetZoomRatioByMain, " +
