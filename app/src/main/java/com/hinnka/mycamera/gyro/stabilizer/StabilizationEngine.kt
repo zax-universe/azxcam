@@ -102,7 +102,7 @@ class StabilizationEngine private constructor(
         private const val ADAPTIVE_TAU_MIN_S = 0.06f
 
         /** Adaptive tau responsiveness to the smoothed angular speed. */
-        private const val ADAPTIVE_TAU_SPEED_GAIN = 1.3f
+        private const val ADAPTIVE_TAU_SPEED_GAIN = 2.5f
 
         /**
          * Horizon Lock gravity filter time constant. Field feedback: 0.004 s was
@@ -268,6 +268,16 @@ class StabilizationEngine private constructor(
     private val samples = ArrayDeque<Sample>()
     private val lock = Any()
 
+    /** Gap (measured - smoothed) history so the warp uses the frame's own timestamp, not "now". */
+    private class GapSample(val t: Long, val yaw: Float, val pitch: Float, val roll: Float)
+    private val gapHistory = ArrayDeque<GapSample>()
+    private val gapTmp = Orientation(0f, 0f, 0f)
+
+    private fun pushGap(t: Long, yaw: Float, pitch: Float, roll: Float) {
+        gapHistory.addLast(GapSample(t, yaw, pitch, roll))
+        while (gapHistory.size > MAX_SAMPLES) gapHistory.removeFirst()
+    }
+
     // ---- sensor rate measurement (for diagnostics screen + verification) ----
     private var rateWindowStartNs = 0L
     private var rateWindowSamples = 0
@@ -349,8 +359,8 @@ class StabilizationEngine private constructor(
 
     /** Orientation tier resolved from the available sensor set. */
     val orientationTier: OrientationTier = when {
-        rotationVectorSensor != null -> OrientationTier.QUATERNION
         gyroSensor != null -> OrientationTier.GYRO_INTEGRATION
+        rotationVectorSensor != null -> OrientationTier.QUATERNION
         accelerometerSensor != null -> OrientationTier.GRAVITY_FALLBACK
         else -> OrientationTier.GYRO_INTEGRATION
     }
@@ -514,6 +524,12 @@ class StabilizationEngine private constructor(
                 if (lastSampleNs != 0L && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
                     integrate(dt, wx, wy, wz)
+                    pushGap(
+                        t,
+                        currentOrientation.yaw - smoothedOrientation.yaw,
+                        currentOrientation.pitch - smoothedOrientation.pitch,
+                        currentOrientation.roll - smoothedOrientation.roll,
+                    )
                 }
                 lastSampleNs = t
                 samples.addLast(Sample(t, wx, wy, wz))
@@ -541,7 +557,7 @@ class StabilizationEngine private constructor(
                 if (qPrevSampleValid && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
                     val angle = quatAngleBetween(qPrevSample, qMeasured)
-                    val speed = (2f * angle / dt.coerceAtLeast(1e-6f))
+                    val speed = hypot(hypot(smoothVelQuat[0], smoothVelQuat[1]), smoothVelQuat[2])
                     updateSpeedEma(dt, speed)
                 }
                 System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
@@ -550,6 +566,8 @@ class StabilizationEngine private constructor(
                 if (lastSampleNs != 0L && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
                     criticallyDampQuaternion(dt)
+                    quaternionDeltaEuler(gapTmp)
+                    pushGap(t, gapTmp.yaw, gapTmp.pitch, gapTmp.roll)
                 }
                 lastSampleNs = t
             }
@@ -706,7 +724,10 @@ class StabilizationEngine private constructor(
      * rock (no overshoot, no residual swing) and a pan tracks fast.
      */
     private fun integrate(dt: Float, wx: Float, wy: Float, wz: Float) {
-        val speed = hypot(hypot(wx, wy), wz)
+        // Intent speed = velocity of the smoothed reference (low-passed), NOT the raw
+        // gyro magnitude: raw speed includes the handshake itself and was shrinking
+        // tau exactly when the hand shook, so smoothing collapsed.
+        val speed = hypot(hypot(smoothVel[0], smoothVel[1]), smoothVel[2])
         updateSpeedEma(dt, speed)
         val omega = 1f / adaptiveTau()
 
@@ -785,13 +806,32 @@ class StabilizationEngine private constructor(
     private fun correctionAt(tNs: Long): Orientation {
         val c = Orientation(0f, 0f, 0f)
         synchronized(lock) {
-            when (orientationTier) {
-                OrientationTier.QUATERNION -> {
-                    quaternionDeltaEuler(c)
-                    // Strip interpolation is handled by the caller via tNs
-                    // anchoring; quaternion smoothing is stateful, so the
-                    // delta is evaluated at the latest sensor state.
+            // Interpolate the gap history at the requested time (frame / strip time).
+            if (tNs > 0L && gapHistory.size >= 2) {
+                var prev: GapSample? = null
+                val it = gapHistory.descendingIterator()
+                while (it.hasNext()) {
+                    val g = it.next()
+                    if (g.t <= tNs) {
+                        val next = prev
+                        if (next == null || next.t == g.t) {
+                            c.yaw = g.yaw; c.pitch = g.pitch; c.roll = g.roll
+                        } else {
+                            val a = (tNs - g.t).toFloat() / (next.t - g.t).toFloat()
+                            c.yaw = g.yaw + (next.yaw - g.yaw) * a
+                            c.pitch = g.pitch + (next.pitch - g.pitch) * a
+                            c.roll = g.roll + (next.roll - g.roll) * a
+                        }
+                        return c
+                    }
+                    prev = g
                 }
+                prev?.let { c.yaw = it.yaw; c.pitch = it.pitch; c.roll = it.roll }
+                return c
+            }
+            // Fallback (no timestamp / no history yet): latest state.
+            when (orientationTier) {
+                OrientationTier.QUATERNION -> quaternionDeltaEuler(c)
                 else -> {
                     val s = smoothedOrientation
                     val o = currentOrientation
@@ -926,7 +966,7 @@ class StabilizationEngine private constructor(
         }
         // Clamp to the crop margin so the warp never reveals black borders.
         val effectiveCrop = effectiveCropScale
-        val margin = 1f / effectiveCrop - 1f
+        val margin = 0.5f * (1f - 1f / effectiveCrop)
         val clamped = vendorEisActive.not() &&
             (kotlin.math.abs(dx) > margin || kotlin.math.abs(dy) > margin)
         dx = dx.coerceIn(-margin, margin)
@@ -960,7 +1000,7 @@ class StabilizationEngine private constructor(
         val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
         val out = FloatArray(stripCount * 3)
         val effectiveCrop = effectiveCropScale
-        val margin = 1f / effectiveCrop - 1f
+        val margin = 0.5f * (1f - 1f / effectiveCrop)
         val vendorRotGain = if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f
         var anyClamped = false
         for (i in 0 until stripCount) {
@@ -1012,6 +1052,7 @@ class StabilizationEngine private constructor(
         }
         synchronized(lock) {
             samples.clear()
+            gapHistory.clear()
             currentOrientation = Orientation(0f, 0f, 0f)
             smoothedOrientation = Orientation(0f, 0f, 0f)
             resetQuat(qMeasured)

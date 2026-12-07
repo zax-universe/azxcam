@@ -57,7 +57,7 @@ void main() {
     // Rotate the output position back around the center to find the source point.
     float ca = cos(rot), sa = sin(rot);
     vec2 centered = aPos * 0.5;                 // -0.5..0.5
-    centered *= uCropScale;                     // crop margin: sample a zoomed-in region
+    centered /= uCropScale;                     // zoom in: sample a smaller region
     vec2 rotated = vec2(centered.x * ca - centered.y * sa,
                         centered.x * sa + centered.y * ca);
     // The correction must oppose the measured camera motion: subtract the shift.

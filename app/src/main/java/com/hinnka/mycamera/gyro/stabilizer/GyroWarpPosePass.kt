@@ -37,7 +37,7 @@ void main() {
     vec2 shift = vec2(params.x, params.y);
     float ca = cos(rot), sa = sin(rot);
     vec2 centered = aPos * 0.5;
-    centered *= uCropScale;
+    centered /= uCropScale;
     vec2 rotated = vec2(centered.x * ca - centered.y * sa,
                         centered.x * sa + centered.y * ca);
     vec2 uv = rotated - shift + 0.5;
