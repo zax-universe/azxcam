@@ -1,57 +1,55 @@
-# Photon Camera
+<div align="center">
 
-[English](./README_EN.md) | [简体中文](./README_CN.md) | [日本語](./README_JA.md)
+# AzxCam
 
-[![Google Play](https://img.shields.io/badge/Google%20Play-Get%20it%20on-green?logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=com.hinnka.mycamera)
+**Pro camera app for Android — photo quality of a mirrorless, in your pocket.**
 
-Photon Camera is an open-source Android camera application focused on static photography, designed to simulate the handling and image quality of modern mirrorless digital cameras.
+[![Latest Release](https://img.shields.io/github/v/release/zax-universe/azxcam?include_prereleases&label=download&color=E44D3C&logo=android)](https://github.com/zax-universe/azxcam/releases/latest)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](./LICENSE)
+[![Channel](https://img.shields.io/badge/Telegram-t.me%2Fazxcam-26A5E4?logo=telegram)](https://t.me/azxcam)
+[![Website](https://img.shields.io/badge/web-cam.azx.web.id-E44D3C)](https://cam.azx.web.id)
 
-## 🌟 Key Features
+</div>
 
-### 1. Advanced LUT Support
-* **Multi-format Compatibility**: Supports importing and applying `.cube`, `.png` (Halfs/Fulls), and `.xmp` profile files.
-* **Real-time Preview**: High-performance shaders enable real-time LUT filtering with "What You See Is What You Get" (WYSIWYG).
-* **Custom Imports**: Easily import your own LUT libraries to create a unique color signature.
+## 📥 Download
 
-### 2. Deep Color Recipes
-A professional-grade color adjustment system allowing fine-tuning across multiple dimensions:
-* **Basic Adjustments**: Exposure, Contrast, Highlights, Shadows, Saturation, Temperature, Tint.
-* **Artistic Effects**: Color effects, Vignette, Grain, Fade, Bleach Bypass.
-* **Pro Filters**: Bloom, Dispersion, Noise, Low-pixel aesthetics.
+Grab the latest APK from [**Releases**](https://github.com/zax-universe/azxcam/releases/latest) and install it directly.
+> When Android asks about installing from unknown sources, allow it for your browser/file manager — this is normal for any APK installed outside the Play Store. Play Protect scans every install automatically.
 
-### 3. Motion Photos
-* **Industry Unique**: The only open-source project providing multi-vendor adaptation (Xiaomi, Samsung, Pixel, etc.) for Motion Photos on Android.
-* **Dynamic Moments**: Capture short video clips alongside your still images.
+## 🌟 Features
 
-### 4. High-Speed Burst
-* **Performance Peak**: High-speed burst mode with no limit on the number of frames.
-* **LUT Integration**: Supports applying LUT filters in real-time during burst sequences.
+### 📷 Photography
+- **Photo / Video / Pro / Live Photo** modes
+- **Smart HDR** — multi-frame merge with Mertens fusion
+- **Natural Color Science** — dedicated skin & sky tuning
+- **Night Mode** & Detail Enhancement
 
-### 5. Multi-frame Synthesis & Super Resolution
-* **Quality Enhancement**: Enhances image quality through advanced multi-frame stacking.
-* **Noise Reduction**: Provides effective noise reduction while focusing on preserving natural details.
+### 🎨 Color
+- **Built-in LUT presets** — including the SmoothCam pack, ready out of the box (no import needed)
+- **Import your own** `.cube` / `.png` LUTs
+- **Deep color recipes** — exposure, contrast, highlights/shadows, temperature, bloom, grain, fade and more
+- Pro filters with real-time WYSIWYG preview
 
-### 6. Large Aperture Bokeh
-* **AI-Driven**: Integrates the **midas-v2** depth detection local AI model, optimized for Qualcomm chips.
-* **Precise Depth**: Offers accurate depth sensing for natural background blur transitions (ongoing refinements).
+### 🎥 Stabilization
+- **Gyro-based GPU EIS** (Standard / High) — sensor-fused stabilization with rolling-shutter compensation
+- **Dual-mode**: uses the vendor/OIS pipeline when available, full GPU warp otherwise
+- **Horizon Lock** and adaptive smoothing
 
-### 7. Phantom Mode
-* **Raw Quality**: Directly bridges with the system camera for image capture while applying Photon Camera's LUT engine. This bypasses the typical "bad image quality" and "over-sharpening" issues found in standard third-party camera APIs.
+### 🔍 Zoom & UI
+- **iOS-style zoom wheel** with dome dial — smooth detents from 1× to 30×
+- Gesture-first camera UI built with Jetpack Compose
+- In-app **sensor & performance diagnostics**
 
-### 8. AI Color Simulation
-* **Smart Stylization**: Utilizes **Google Nano Banana 2** technology to analyze reference photos, restore original colors, and extract color profiles to generate custom LUTs.
+## 🛠 Tech
 
-## 🛠️ Technology Stack
-* **UI**: Jetpack Compose
-* **Camera API**: Camera2 API
-* **Min SDK**: Android 11+ (minSdk 30)
+Kotlin · Jetpack Compose · OpenGL ES 3.1 · Camera2 · NNAPI/LiteRT · C++ JNI
 
-## 🤝 Contribution & Feedback
-Contributions of any kind are welcome! If you have questions or suggestions, please open an Issue.
+## 💬 Community
+
+- 🌐 Website: [cam.azx.web.id](https://cam.azx.web.id)
+- 📣 Telegram: [t.me/azxcam](https://t.me/azxcam)
 
 ## 📄 License
-Except for third-party components, models, fonts, LUTs, and other assets that carry their own license notices in this repository, Photon Camera source code is licensed under the [Apache License 2.0](./LICENSE).
 
-## Contact
-
-Telegram: https://t.me/photoncameraapp
+AzxCam is based on the open-source **[PhotonCamera](https://github.com/eszdman/PhotonCamera)** project (continued by [bjzhou](https://github.com/bjzhou/PhotonCamera)).
+Licensed under **GPL-3.0** — see [LICENSE](./LICENSE).
