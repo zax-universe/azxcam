@@ -266,6 +266,8 @@
     <string name="built_in">Bawaan</string>
     <string name="lut_category_digital">Digital</string>
     <string name="lut_category_film">Film</string>
+    <string name="lut_category_smoothcam">SmoothCam</string>
+    <string name="lut_category_log">Log</string>
     <string name="custom">Kustom</string>
     <string name="input_curve">Kurva Input</string>
     

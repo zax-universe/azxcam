@@ -260,6 +260,76 @@
       "path": "log/log_restore_llog.plut",
       "category": "Log",
       "isVip": false
+    },
+    {
+      "id": "smoothcam_water_hd",
+      "name": {
+        "en": "Water HD",
+        "zh": "水蓝高清"
+      },
+      "path": "smoothcam/water_hd.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_vid_jhk4",
+      "name": {
+        "en": "VID JHK4",
+        "zh": "VID JHK4"
+      },
+      "path": "smoothcam/vid_jhk4.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_kodacrome_64",
+      "name": {
+        "en": "Kodacrome 64",
+        "zh": "柯达克罗姆64"
+      },
+      "path": "smoothcam/kodacrome_64.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_long_beach_morning",
+      "name": {
+        "en": "Long Beach Morning",
+        "zh": "长滩清晨"
+      },
+      "path": "smoothcam/long_beach_morning.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_clean_gv",
+      "name": {
+        "en": "Clean GV",
+        "zh": "清透GV"
+      },
+      "path": "smoothcam/clean_gv.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_bm4",
+      "name": {
+        "en": "BM4",
+        "zh": "BM4"
+      },
+      "path": "smoothcam/bm4.cube",
+      "category": "SmoothCam",
+      "isVip": false
+    },
+    {
+      "id": "smoothcam_blue_hd",
+      "name": {
+        "en": "Blue HD",
+        "zh": "蓝色高清"
+      },
+      "path": "smoothcam/blue_hd.cube",
+      "category": "SmoothCam",
+      "isVip": false
     }
   ]
 }

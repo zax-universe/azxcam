@@ -50,6 +50,7 @@ import com.hinnka.mycamera.lut.BaselineColorCorrectionTarget
 import com.hinnka.mycamera.lut.DIGITAL_LUT_CATEGORY
 import com.hinnka.mycamera.lut.FILM_LUT_CATEGORY
 import com.hinnka.mycamera.lut.LutInfo
+import com.hinnka.mycamera.lut.SMOOTHCAM_LUT_CATEGORY
 import com.hinnka.mycamera.lut.builtInLutCategories
 import com.hinnka.mycamera.lut.inLutCategory
 import com.hinnka.mycamera.lut.orderedLutCategoryTitles
@@ -66,6 +67,8 @@ enum class LutSelectorPresentation { Horizontal, Expanded }
 internal fun lutCategoryTitle(category: String): String = when (category) {
     DIGITAL_LUT_CATEGORY -> stringResource(R.string.lut_category_digital)
     FILM_LUT_CATEGORY -> stringResource(R.string.lut_category_film)
+    "Log" -> stringResource(R.string.lut_category_log)
+    SMOOTHCAM_LUT_CATEGORY -> stringResource(R.string.lut_category_smoothcam)
     else -> category
 }
 

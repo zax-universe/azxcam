@@ -2,7 +2,9 @@ package com.hinnka.mycamera.lut
 
 internal const val DIGITAL_LUT_CATEGORY = "Digital"
 internal const val FILM_LUT_CATEGORY = "Film"
-internal val builtInLutCategories = listOf(DIGITAL_LUT_CATEGORY, FILM_LUT_CATEGORY, "Log")
+internal const val SMOOTHCAM_LUT_CATEGORY = "SmoothCam"
+internal val builtInLutCategories =
+    listOf(DIGITAL_LUT_CATEGORY, FILM_LUT_CATEGORY, "Log", SMOOTHCAM_LUT_CATEGORY)
 
 internal fun withDefaultBuiltInLutCategoryOrder(
     categoryOrder: List<String>,

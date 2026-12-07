@@ -777,6 +777,8 @@
     <string name="built_in">Built-in</string>
     <string name="lut_category_digital">Digital</string>
     <string name="lut_category_film">Film</string>
+    <string name="lut_category_smoothcam">SmoothCam</string>
+    <string name="lut_category_log">Log</string>
     <string name="custom">Custom</string>
     <string name="uncategorized">Uncategorized</string>
     <string name="input_curve">Input Curve</string>
