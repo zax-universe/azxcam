@@ -413,6 +413,13 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     /** Real-time gyro EIS warp pass (Fase 2); null when the toggle is off. */
     var gyroEisWarpPass: GyroEisWarpPass? = null
 
+    // Self-heal: the shared engine can be stopped out from under the pass
+    // (historically by an unconditional stop() on a non-owning pass). Retry
+    // starting it at most once per frame, with a >= 2 s backoff between
+    // attempts, and never block/abort rendering on failure.
+    private var gyroEisSelfHealLastAttemptMs = 0L
+    private var gyroEisSelfHealBackoffMs = 2000L
+
     // Live Photo realtime warp fallback: the live-photo slot normally receives
     // the already-warped preview texture (gyroEisWarpPass above). When the
     // preview warp is not active (stabilized preview off, preview engine failed
@@ -1236,18 +1243,65 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         return pass
     }
 
+    /**
+     * Self-heal for the shared gyro EIS engine: if the preview warp pass exists
+     * but the engine is not running while EIS is still enabled, retry
+     * pass.start() with a >= 2 s elapsedRealtime backoff, at most one attempt
+     * per frame. Never blocks or aborts rendering: on failure the frame simply
+     * renders without warp, as usual.
+     */
+    private fun attemptGyroEisSelfHeal(): Boolean {
+        val pass = gyroEisWarpPass ?: return false
+        if (pass.isEnabled) {
+            gyroEisSelfHealLastAttemptMs = 0L
+            return false
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - gyroEisSelfHealLastAttemptMs < gyroEisSelfHealBackoffMs) return false
+        gyroEisSelfHealLastAttemptMs = nowMs
+        val repo = try {
+            ContentRepository.getInstance(appContext)
+        } catch (e: Exception) {
+            return false
+        }
+        val prefs = try {
+            repo.userPreferencesRepository.current
+        } catch (e: Exception) {
+            return false
+        }
+        val wantWarp = prefs.stabilizedPreviewEnabled || prefs.gyroVideoEisEnabled
+        val engine = repo.gyroEisEngine
+        if (!wantWarp || !engine.hasGyroSensor ||
+            StabilizationEngine.isVendorOpticalStabilizationAvailable(appContext)
+        ) {
+            return false
+        }
+        return try {
+            engine.setLevel(prefs.gyroEisLevel)
+            engine.setHorizonLockMode(prefs.horizonLockMode)
+            val started = pass.start()
+            PLog.i(
+                "GyroEis",
+                "SELF-HEAL: shared gyro EIS engine was stopped with warp pass still " +
+                    "attached; restart attempt -> " + if (started) "running again" else "FAILED (continuing without warp)",
+            )
+            started
+        } catch (e: Throwable) {
+            PLog.w(TAG, "GyroEis self-heal start failed; continuing without warp", e)
+            false
+        }
+    }
+
     private fun releaseLivePhotoWarpPass() {
         val pass = livePhotoWarpPass ?: return
         livePhotoWarpPass = null
         livePhotoWarpConfiguredForRecorder = null
         try {
-            // Shared engine: stop() is safe while the preview warp is disabled
-            // (the fallback is only created in that state).
-            pass.stop()
-        } catch (e: Throwable) {
-            PLog.w(TAG, "live photo warp stop failed", e)
-        }
-        try {
+            // Shared engine: never stop() here — the pass is frequently built on the
+            // shared ContentRepository.gyroEisEngine (ownsEngine=false) and this runs
+            // every frame while no live photo is recording; stop() would kill the
+            // engine for the preview warp too. release() is sufficient for a pass
+            // that does not own its engine.
             pass.release()
         } catch (e: Throwable) {
             PLog.w(TAG, "live photo warp release failed", e)
@@ -1971,6 +2025,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             // Live Photo direct-warp slot: when set this frame, the preview warp
             // already rendered straight into this slot FBO (no extra composites).
             var livePhotoDirectWarpSlot: LivePhotoFrameSlot? = null
+            // At most one non-blocking self-heal attempt per frame (2 s backoff).
+            attemptGyroEisSelfHeal()
             val warpPass = gyroEisWarpPass
             var warpDirectToScreen = false
             if (warpPass?.isEnabled == true) {

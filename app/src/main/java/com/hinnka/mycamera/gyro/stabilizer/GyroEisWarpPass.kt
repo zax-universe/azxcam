@@ -167,8 +167,16 @@ void main() {
     }
 
     fun stop() {
-        PLog.i("GyroEis", "warp pass STOP requested (was running=${engine.isRunning})")
-        engine.stop()
+        if (ownsEngine) {
+            PLog.i("GyroEis", "warp pass STOP requested (was running=${engine.isRunning})")
+            engine.stop()
+        } else {
+            PLog.i(
+                "GyroEis",
+                "warp pass STOP requested on shared engine (ownsEngine=false); " +
+                    "leaving engine running (was running=${engine.isRunning})",
+            )
+        }
     }
 
     fun release() {
