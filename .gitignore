@@ -28,3 +28,4 @@ __pycache__
 /scripts/ffdnet_denoise_tflite/out
 /tools/dcp_lut/output.kotlin/
 .kotlin/
+app/src/main/cpp/libjpeg-turbo/build/
