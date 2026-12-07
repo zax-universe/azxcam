@@ -13,6 +13,8 @@ import com.hinnka.mycamera.utils.PLog
 import java.util.ArrayDeque
 import kotlin.math.PI
 import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -28,11 +30,14 @@ import kotlin.math.tan
  *  - [OrientationTier.QUATERNION]: a TYPE_ROTATION_VECTOR (15) or
  *    TYPE_GEOMAGNETIC_ROTATION_VECTOR (11) sensor provides the orientation
  *    directly as a quaternion (SensorManager.getQuaternionFromVector); no
- *    integration drift. The reference is tracked with a critically damped
- *    (ζ=1.0) spring on the gap rotation vector — never overshoots.
- *  - [OrientationTier.GYRO_INTEGRATION]: small-angle Euler integration of the
- *    gyroscope (previous behavior); smoothing is a critically damped (ζ=1.0)
- *    second-order spring, never overshooting.
+ *    integration drift. The reference is an adaptive first-order exponential
+ *    low-pass on the quaternion (SmoothCam updateSmoothingAndStore).
+ *  - [OrientationTier.GYRO_INTEGRATION]: the gyroscope is fused Mahony-style
+ *    with the accelerometer (SmoothCam SoftEis handleGyroSample): a
+ *    gravity-direction cross-product correction (adaptive kp: horizon ON
+ *    2.1/0.95, OFF 0.6/0.1) plus a bias estimator (alpha = min(0.05, dt/1.5),
+ *    clamp ±0.08 rad/s) is added to omega before small-angle quaternion
+ *    integration. Smoothing is the same first-order exponential low-pass.
  *  - [OrientationTier.GRAVITY_FALLBACK]: accelerometer gravity only (roll and
  *    pitch observable, yaw unobservable) when neither a rotation vector nor a
  *    gyroscope exists.
@@ -101,15 +106,14 @@ class StabilizationEngine private constructor(
         /** Minimum adaptive smoothing time constant (fast-pan floor). */
         private const val ADAPTIVE_TAU_MIN_S = 0.06f
 
-        /** Adaptive tau responsiveness to the smoothed angular speed. */
-        private const val ADAPTIVE_TAU_SPEED_GAIN = 2.5f
+        /** Adaptive tau responsiveness to the smoothed-reference speed (SmoothCam 1.3). */
+        private const val ADAPTIVE_TAU_SPEED_GAIN = 1.3f
 
         /**
-         * Horizon Lock gravity filter time constant. Field feedback: 0.004 s was
-         * too jerky — slowed to 0.01 s so the roll correction never fights the
-         * yaw/pitch warp.
+         * Horizon Lock gravity filter time constant (SmoothCam SoftEis uses a very
+         * fast 0.004 s roll filter; the roll channel is then fully replaced).
          */
-        private const val HORIZON_ROLL_TAU_S = 0.01f
+        private const val HORIZON_ROLL_TAU_S = 0.004f
 
         /**
          * Conservative gravity-quality gate (field feedback): the accelerometer
@@ -124,11 +128,41 @@ class StabilizationEngine private constructor(
         private const val GRAVITY_MS2 = 9.81f
 
         /**
-         * Smooth-blend between the horizon roll correction and the main warp
-         * (lerp 0.5): only half of the gravity roll is applied so the horizon
-         * channel never fights the yaw/pitch correction.
+         * Horizon Lock roll: SmoothCam SoftEis applies the gravity roll at FULL
+         * strength (no blending) — its limits are geometric (limZ from crop) so
+         * the roll channel never fights the yaw/pitch warp.
          */
-        private const val HORIZON_ROLL_BLEND = 0.5f
+        private const val HORIZON_ROLL_BLEND = 1.0f
+
+        // ---- Mahony-style gravity fusion (SmoothCam SoftEis handleGyroSample) ----
+
+        /** Accel norm band (m/s^2) in which the accelerometer is trusted as gravity. */
+        private const val FUSION_ACCEL_NORM_MIN = 7.5f
+        private const val FUSION_ACCEL_NORM_MAX = 12.2f
+
+        /** Quasi-static detection: |omega| <= 1.4 rad/s and |norm - g| <= 1.4. */
+        private const val FUSION_QUASI_STATIC_OMEGA = 1.4f
+        private const val FUSION_QUASI_STATIC_NORM_DEV = 1.4f
+
+        /** Adaptive Mahony kp gains: horizon ON 2.1/0.95, horizon OFF 0.6/0.1. */
+        private const val FUSION_KP_STATIC_HORIZON = 2.1f
+        private const val FUSION_KP_DYNAMIC_HORIZON = 0.95f
+        private const val FUSION_KP_STATIC = 0.6f
+        private const val FUSION_KP_DYNAMIC = 0.1f
+
+        /** Bias estimator: update only when |omega| < 0.08 rad/s, clamp +-0.08 rad/s. */
+        private const val BIAS_UPDATE_OMEGA_MAX = 0.08f
+        private const val BIAS_CLAMP_RAD_S = 0.08f
+        private const val BIAS_ALPHA_MAX = 0.05f
+
+        /** SmoothCam dt clamp for gyro integration (rejects stalls larger than 50 ms). */
+        private const val INTEGRATION_DT_MAX_S = 0.05f
+
+        /** Geometric correction margin factor (SmoothCam: (atan margin) * 0.8). */
+        private const val GEOMETRIC_MARGIN_FACTOR = 0.8f
+
+        /** Binary-search iterations for the smooth gain shrink at the crop margin. */
+        private const val BISECTION_ITERATIONS = 9
 
         /**
          * Full correction (SmoothCam SoftEis applies 100% of the measured
@@ -262,7 +296,8 @@ class StabilizationEngine private constructor(
 
     private val accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-    private val sensorThread = HandlerThread("GyroStabilizerThread").apply { start() }
+    // SmoothCam registers its sensor listeners on a HandlerThread at priority -8.
+    private val sensorThread = HandlerThread("GyroStabilizerThread", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val sensorHandler = Handler(sensorThread.looper)
 
     /** Number of orientation samples received since start(); replaces the unused Sample deque. */
@@ -346,11 +381,26 @@ class StabilizationEngine private constructor(
     /** EMA of the angular speed magnitude (rad/s) driving the adaptive tau. */
     private var speedEma = 0f
 
-    /** Critically damped spring velocity for the Euler smoothing tiers. */
-    private val smoothVel = FloatArray(3)
+    /** Fused gyro-tier orientation quaternion (body->world, w,x,y,z). */
+    private val qGyro = FloatArray(4) { i -> if (i == 0) 1f else 0f }
 
-    /** Critically damped spring velocity for the quaternion smoothing tier. */
-    private var smoothVelQuat = FloatArray(3)
+    // ---- Mahony-style gravity fusion state (zero-allocation, preallocated) ----
+
+    /** Last accelerometer sample (device frame) usable as gravity reference. */
+    private var accelX = 0f
+    private var accelY = 0f
+    private var accelZ = 0f
+    private var accelValid = false
+
+    /** Estimated gyro bias (rad/s), per axis, clamped to +-0.08. */
+    private val gyroBias = FloatArray(3)
+
+    /** Scratch arrays for the quaternion math (no allocation on the hot path). */
+    private val quatTmpA = FloatArray(4)
+    private val quatTmpB = FloatArray(4)
+
+    /** True once the fused quaternion has been seeded (gravity seed or first gyro sample). */
+    private var gyroSeedValid = false
 
     private var horizonLockMode = HorizonLockMode.OFF
     private var lastAccelNs = 0L
@@ -399,6 +449,33 @@ class StabilizationEngine private constructor(
         if (degrees in 10f..150f) {
             horizontalFovRad = Math.toRadians(degrees.toDouble()).toFloat()
         }
+    }
+
+    /**
+     * Horizontal FOV (degrees) computed from the active lens intrinsics:
+     * LENS_INFO_AVAILABLE_FOCAL_LENGTHS (mm) + SENSOR_INFO_PHYSICAL_SIZE (mm),
+     * fov = 2 * atan(sensorWidth / (2 * focal)). Null when the characteristics
+     * do not carry enough information. NOTE: the caller (camera-open path, e.g.
+     * Camera2Controller — outside this file) must invoke
+     * [setFovFromCharacteristics] on lens switch/zoom so the warp scale follows
+     * the real lens; otherwise the default 60° is wrong per-lens.
+     */
+    fun horizontalFovDegreesFromCharacteristics(characteristics: CameraCharacteristics?): Float? {
+        if (characteristics == null) return null
+        val focalMm = characteristics.get(
+            CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS
+        )?.firstOrNull() ?: return null
+        val size = characteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+            ?: return null
+        if (focalMm <= 0f || size.width <= 0f) return null
+        val rad = 2f * atan(size.width / (2f * focalMm))
+        val deg = Math.toDegrees(rad.toDouble()).toFloat()
+        return deg.takeIf { it in 10f..150f }
+    }
+
+    /** Convenience: apply the intrinsics-derived FOV (no-op when unavailable). */
+    fun setFovFromCharacteristics(characteristics: CameraCharacteristics?) {
+        horizontalFovDegreesFromCharacteristics(characteristics)?.let { setHorizontalFovDegrees(it) }
     }
 
     fun setStrength(value: Float) {
@@ -518,6 +595,11 @@ class StabilizationEngine private constructor(
             val wy = if (subtractBias) v[1] - v[4] else v[1]
             val wz = if (subtractBias) v[2] - v[5] else v[2]
             val t = event.timestamp
+            // SmoothCam sanity check: reject non-finite or implausible samples.
+            val speed = hypot(hypot(wx, wy), wz)
+            if (!wx.isFinite() || !wy.isFinite() || !wz.isFinite() || speed > 25f) {
+                return
+            }
             trackSampleRate(t)
             synchronized(lock) {
                 if (lastSampleNs != 0L && t > lastSampleNs) {
@@ -551,19 +633,16 @@ class StabilizationEngine private constructor(
                 if (dotQuat(qMeasured, quatTmp) < 0f) negateQuat(quatTmp)
                 System.arraycopy(quatTmp, 0, qMeasured, 0, 4)
 
-                // Angular speed for the adaptive tau (rad/s).
-                if (qPrevSampleValid && t > lastSampleNs) {
-                    val dt = (t - lastSampleNs) * 1e-9f
-                    val angle = quatAngleBetween(qPrevSample, qMeasured)
-                    val speed = hypot(hypot(smoothVelQuat[0], smoothVelQuat[1]), smoothVelQuat[2])
-                    updateSpeedEma(dt, speed)
-                }
+                // Angular speed for the adaptive tau is taken from the smoothed
+                // reference step itself (see lowPassQuaternion), not from the
+                // raw sensor delta: raw speed includes the handshake and was
+                // collapsing tau exactly when the hand shook.
                 System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
                 qPrevSampleValid = true
 
                 if (lastSampleNs != 0L && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
-                    criticallyDampQuaternion(dt)
+                    lowPassQuaternion(dt)
                     quaternionDeltaEuler(gapTmp)
                     pushGap(t, gapTmp.yaw, gapTmp.pitch, gapTmp.roll)
                 }
@@ -591,6 +670,15 @@ class StabilizationEngine private constructor(
                     o.roll = atan2(-ax, az)
                 }
                 val norm = hypot(hypot(ax, ay), az).coerceAtLeast(1e-6f)
+                // Publish the latest accel sample to the Mahony fusion (the gyro
+                // integration reuses it at every gyro sample — no lock juggling).
+                accelX = ax; accelY = ay; accelZ = az
+                accelValid = norm in FUSION_ACCEL_NORM_MIN..FUSION_ACCEL_NORM_MAX
+                // SmoothCam seedOrientationFromGravity: before the first gyro
+                // sample, seed the fused orientation (pitch/roll) from gravity.
+                if (orientationTier == OrientationTier.GYRO_INTEGRATION && !gyroSeedValid) {
+                    seedFromGravity(ax, ay, az)
+                }
                 // Conservative gravity-quality gate (field feedback): accept roll
                 // updates only when |accel| sits in the 0.98–1.02 g band (a pure
                 // gravity reading), with a narrow ramp outside it. The horizontal
@@ -607,11 +695,10 @@ class StabilizationEngine private constructor(
                 val dt = if (lastAccelNs != 0L && t > lastAccelNs) (t - lastAccelNs) * 1e-9f else 0f
                 if (dt > 0f) {
                     if (orientationTier == OrientationTier.GRAVITY_FALLBACK) {
-                        // Critically damped smoothing (ζ=1.0), same as gyro tier.
-                        val omega = 1f / adaptiveTau()
+                        // First-order exp low-pass, same as the gyro tier.
                         val s = smoothedOrientation
                         val o = currentOrientation
-                        springAxes(s, o, omega, dt)
+                        lowPassAxes(s, o, dt)
                     }
                     if (horizonGate > 0f) {
                         // Fast gravity roll filter (tau 0.01 s), weighted by the gate.
@@ -652,21 +739,21 @@ class StabilizationEngine private constructor(
     }
 
     /**
-     * Quaternion-tier critically damped smoothing: the gap between qSmoothed
-     * and qMeasured (axis-angle rotation vector) is driven to zero by a ζ=1.0
-     * spring, and the spring step is applied as an incremental rotation.
-     * Same no-overshoot guarantee as the Euler tiers.
+     * Quaternion-tier smoothing: SmoothCam SoftEis low-pass (first-order
+     * exponential) on the quaternion, NOT a spring:
+     *   alpha = 1 - exp(-dt / tau),  tau = max(0.06, tauBase * exp(-speedEma * gain))
+     * The smoothed reference moves by alpha of the gap per sample; the speedEma
+     * is taken from the smoothed reference step (already-smoothed speed, not
+     * the raw gyro handshake).
      */
-    private fun criticallyDampQuaternion(dt: Float) {
-        val omega = 1f / adaptiveTau()
+    private fun lowPassQuaternion(dt: Float) {
         // Gap: qSmoothed^-1 ⊗ qMeasured as a rotation vector.
         val w = qSmoothed[0]; val x = qSmoothed[1]; val y = qSmoothed[2]; val z = qSmoothed[3]
-        val iw = w; val ix = -x; val iy = -y; val iz = -z
         val mx = qMeasured[0]; val my = qMeasured[1]; val mz = qMeasured[2]; val mzz = qMeasured[3]
-        val dw = iw * mx - ix * my - iy * mz - iz * mzz
-        val dx = iw * my + ix * mx + iy * mzz - iz * mz
-        val dy = iw * mz - ix * mzz + iy * mx + iz * my
-        val dz = iw * mzz + ix * mz - iy * my + iz * mx
+        val dw = w * mx + x * my + y * mz + z * mzz
+        val dx = w * my - x * mx - y * mzz + z * mz
+        val dy = w * mz + x * mzz - y * mx + z * my
+        val dz = w * mzz - x * mz + y * my + z * mx
         // Rotation vector of the gap: angle = 2*atan2(|vector|, w), axis = vector/|vector|.
         val gapNorm = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
         val angle = 2f * atan2(gapNorm, dw)
@@ -674,80 +761,185 @@ class StabilizationEngine private constructor(
         val gy = if (gapNorm > 1e-9f) dy / gapNorm * angle else 0f
         val gz = if (gapNorm > 1e-9f) dz / gapNorm * angle else 0f
 
-        var v0 = smoothVelQuat[0]; var v1 = smoothVelQuat[1]; var v2 = smoothVelQuat[2]
-        v0 += (gx * omega * omega - 2f * omega * v0) * dt
-        v1 += (gy * omega * omega - 2f * omega * v1) * dt
-        v2 += (gz * omega * omega - 2f * omega * v2) * dt
-        val s0 = v0 * dt; val s1 = v1 * dt; val s2 = v2 * dt
-        smoothVelQuat[0] = v0; smoothVelQuat[1] = v1; smoothVelQuat[2] = v2
+        // SmoothCam: in 360° horizon mode the reference locks harder
+        // (tau >= 0.5 s) and reacts slower to speed (0.65) so the leveling
+        // channel never fights an intentional fast pan.
+        val tau = adaptiveTau()
+        val alpha = 1f - exp(-dt / tau)
+        val s0 = gx * alpha; val s1 = gy * alpha; val s2 = gz * alpha
 
-        // Apply the spring step as an incremental rotation: qSmoothed = exp(step/2) ⊗ qSmoothed.
+        // Apply the step as an incremental rotation: qSmoothed = exp(step/2) ⊗ qSmoothed.
         val stepNorm = kotlin.math.sqrt(s0 * s0 + s1 * s1 + s2 * s2)
         if (stepNorm > 1e-12f) {
             val half = stepNorm * 0.5f
             val hw = cos(half)
             val hs = sin(half) / stepNorm
             val rx = s0 * hs; val ry = s1 * hs; val rz = s2 * hs
-            // Quaternion multiply (hw, rx, ry, rz) ⊗ qSmoothed.
             val nw = hw * w - rx * x - ry * y - rz * z
             val nx = hw * x + rx * w + ry * z - rz * y
             val ny = hw * y - rx * z + ry * w + rz * x
             val nz = hw * z + rx * y - ry * x + rz * w
             qSmoothed[0] = nw; qSmoothed[1] = nx; qSmoothed[2] = ny; qSmoothed[3] = nz
             normalizeQuat(qSmoothed)
+            // speedEma from the smoothed-reference step (rad/s).
+            if (dt > 0f) updateSpeedEma(dt, stepNorm / dt)
         }
     }
 
     /**
-     * One critically damped spring step (damping ratio ζ = 1.0, no overshoot).
-     * Replaces the pure first-order low-pass whose phase lag caused the slow
-     * "pendulum" swing observed in the field: the lagging correction overshot
-     * the target and swung back. A critically damped second-order filter
-     * reaches the target as fast as possible without ever passing it.
+     * First-order exponential low-pass on the Euler axes (SmoothCam
+     * updateSmoothingAndStore). The reference speed feeding the adaptive tau is
+     * the speed of the already-smoothed reference (|delta| / dt), never the raw
+     * gyro magnitude.
      */
-    private val springOut = FloatArray(2)
-
-    /** One spring step written to [springOut] as (position, velocity); no Pair/boxing. */
-    private fun springStep(pos: Float, vel: Float, err: Float, omega: Float, dt: Float) {
-        val nv = vel + (err * omega * omega - 2f * omega * vel) * dt
-        springOut[0] = pos + nv * dt
-        springOut[1] = nv
-    }
-
-    private fun springAxes(s: Orientation, o: Orientation, omega: Float, dt: Float) {
-        springStep(s.yaw, smoothVel[0], o.yaw - s.yaw, omega, dt)
-        s.yaw = springOut[0]; smoothVel[0] = springOut[1]
-        springStep(s.pitch, smoothVel[1], o.pitch - s.pitch, omega, dt)
-        s.pitch = springOut[0]; smoothVel[1] = springOut[1]
-        springStep(s.roll, smoothVel[2], o.roll - s.roll, omega, dt)
-        s.roll = springOut[0]; smoothVel[2] = springOut[1]
-    }
-
-    /**
-     * Integrates one gyro step into the measured and critically damped smoothed
-     * orientation (Euler tiers). The adaptive tau sets the spring natural
-     * frequency; damping ratio is always 1.0, so a still hand converges to a
-     * rock (no overshoot, no residual swing) and a pan tracks fast.
-     */
-    private fun integrate(dt: Float, wx: Float, wy: Float, wz: Float) {
-        // Intent speed = velocity of the smoothed reference (low-passed), NOT the raw
-        // gyro magnitude: raw speed includes the handshake itself and was shrinking
-        // tau exactly when the hand shook, so smoothing collapsed.
-        val speed = hypot(hypot(smoothVel[0], smoothVel[1]), smoothVel[2])
-        updateSpeedEma(dt, speed)
-        val omega = 1f / adaptiveTau()
-
-        val o = currentOrientation
-        o.yaw += wy * dt
-        o.pitch += wx * dt
-        o.roll += wz * dt
-
-        val s = smoothedOrientation
-        springAxes(s, o, omega, dt)
+    private fun lowPassAxes(s: Orientation, o: Orientation, dt: Float) {
+        val dYaw = wrapPi(o.yaw - s.yaw)
+        val dPitch = wrapPi(o.pitch - s.pitch)
+        val dRoll = wrapPi(o.roll - s.roll)
+        if (dt > 0f) {
+            updateSpeedEma(dt, hypot(hypot(dYaw, dPitch), dRoll) / dt)
+        }
+        val alpha = 1f - exp(-dt / adaptiveTau())
+        s.yaw = wrapPi(s.yaw + dYaw * alpha)
+        s.pitch = wrapPi(s.pitch + dPitch * alpha)
+        s.roll = wrapPi(s.roll + dRoll * alpha)
         if (s.yaw.isNaN() || s.pitch.isNaN() || s.roll.isNaN()) {
             s.yaw = o.yaw; s.pitch = o.pitch; s.roll = o.roll
-            smoothVel[0] = 0f; smoothVel[1] = 0f; smoothVel[2] = 0f
         }
+    }
+
+    /** Quaternion multiply out = a ⊗ b (preallocated arrays; no allocation). */
+    private fun quatMul(out: FloatArray, a: FloatArray, b: FloatArray) {
+        val aw = a[0]; val ax = a[1]; val ay = a[2]; val az = a[3]
+        val bw = b[0]; val bx = b[1]; val by = b[2]; val bz = b[3]
+        out[0] = aw * bw - ax * bx - ay * by - az * bz
+        out[1] = aw * bx + ax * bw + ay * bz - az * by
+        out[2] = aw * by - ax * bz + ay * bw + az * bx
+        out[3] = aw * bz + ax * by - ay * bx + az * bw
+    }
+
+    /**
+     * Gravity direction predicted from the fused quaternion, written into
+     * [out3] (body frame; (0,0,1) at identity, matching the accelerometer's
+     * flat-on-table reading of +9.81 in z).
+     */
+    private fun gravityFromQuat(q: FloatArray, out3: FloatArray) {
+        // g_body = q* ⊗ (0,0,1) ⊗ q; expanded inline (no allocation).
+        val w = q[0]; val x = q[1]; val y = q[2]; val z = q[3]
+        // t = q* ⊗ (0,0,0,1): t = (z, -y, x, w).
+        val tw = z; val tx = -y; val ty = x; val tz = w
+        // out = t ⊗ q (vector part into out3).
+        val ow = tw * w - tx * x - ty * y - tz * z
+        val ox = tw * x + tx * w + ty * z - tz * y
+        val oy = tw * y - tx * z + ty * w + tz * x
+        val oz = tw * z + tx * y - ty * x + tz * w
+        out3[0] = ox
+        out3[1] = oy
+        out3[2] = oz
+        if (ow.isNaN() || ox.isNaN() || oy.isNaN() || oz.isNaN()) {
+            out3[0] = 0f; out3[1] = 0f; out3[2] = 1f
+        }
+    }
+
+    /** Euler (pitch about X, yaw about Y, roll about Z) from the fused quaternion. */
+    private fun eulerFromQuat(q: FloatArray, out: Orientation) {
+        val w = q[0]; val x = q[1]; val y = q[2]; val z = q[3]
+        out.pitch = atan2(2f * (w * x + y * z), 1f - 2f * (x * x + y * y))
+        val sinp = 2f * (w * y - z * x)
+        out.yaw = if (kotlin.math.abs(sinp) >= 1f)
+            kotlin.math.sign(sinp) * (PI.toFloat() / 2f)
+        else asin(sinp)
+        out.roll = atan2(2f * (w * z + x * y), 1f - 2f * (y * y + z * z))
+    }
+
+    /** SmoothCam seedOrientationFromGravity: seed pitch/roll (yaw unobservable) before gyro. */
+    private fun seedFromGravity(ax: Float, ay: Float, az: Float) {
+        val norm = hypot(hypot(ax, ay), az)
+        if (norm < 1e-3f || !norm.isFinite()) return
+        val pitch = atan2(ay, az)
+        val roll = atan2(-ax, az)
+        // Build q = qz(roll) ⊗ qy(0) ⊗ qx(pitch).
+        val hp = pitch * 0.5f
+        val hr = roll * 0.5f
+        val qx = quatTmpA
+        qx[0] = cos(hp); qx[1] = sin(hp); qx[2] = 0f; qx[3] = 0f
+        val qz = quatTmpB
+        qz[0] = cos(hr); qz[1] = 0f; qz[2] = 0f; qz[3] = sin(hr)
+        quatMul(qGyro, qz, qx)
+        normalizeQuat(qGyro)
+        gyroSeedValid = true
+    }
+
+    /**
+     * Integrates one gyro step (SmoothCam SoftEis handleGyroSample):
+     *  - Mahony-style gravity correction: cross(measured gravity, predicted
+     *    gravity from the fused quaternion) added to omega with an adaptive
+     *    kp (horizon ON 2.1 quasi-static / 0.95 dynamic; OFF 0.6 / 0.1);
+     *  - gyro bias estimator (alpha = min(0.05, dt/1.5), clamp +-0.08 rad/s),
+     *    updated only while |omega| < 0.08 rad/s;
+     *  - small-angle Euler quaternion integration, dt clamped to 50 ms;
+     *  - the smoothed reference is a first-order exponential low-pass.
+     */
+    private fun integrate(dtRaw: Float, wxRaw: Float, wyRaw: Float, wzRaw: Float) {
+        val dt = dtRaw.coerceIn(0f, INTEGRATION_DT_MAX_S)
+        if (dt <= 0f) return
+
+        var wx = wxRaw
+        var wy = wyRaw
+        var wz = wzRaw
+        val speedRaw = hypot(hypot(wx, wy), wz)
+
+        if (accelValid && gyroSeedValid) {
+            gravityFromQuat(qGyro, quatTmpA) // quatTmpA <- predicted gravity (body)
+            val inv = 1f / hypot(hypot(accelX, accelY), accelZ)
+            val ax = accelX * inv; val ay = accelY * inv; val az = accelZ * inv
+            val gx = quatTmpA[0]; val gy = quatTmpA[1]; val gz = quatTmpA[2]
+            // e = a × g_pred (MahonyAHRS convention).
+            val ex = ay * gz - az * gy
+            val ey = az * gx - ax * gz
+            val ez = ax * gy - ay * gx
+            val normDev = kotlin.math.abs(hypot(hypot(accelX, accelY), accelZ) - GRAVITY_MS2)
+            val quasiStatic = speedRaw <= FUSION_QUASI_STATIC_OMEGA &&
+                normDev <= FUSION_QUASI_STATIC_NORM_DEV
+            val horizonOn = horizonLockMode != HorizonLockMode.OFF
+            val kp = when {
+                horizonOn && quasiStatic -> FUSION_KP_STATIC_HORIZON
+                horizonOn -> FUSION_KP_DYNAMIC_HORIZON
+                quasiStatic -> FUSION_KP_STATIC
+                else -> FUSION_KP_DYNAMIC
+            }
+            if (speedRaw < BIAS_UPDATE_OMEGA_MAX) {
+                val a = min(BIAS_ALPHA_MAX, dt / 1.5f)
+                for (i in 0..2) {
+                    val e = when (i) { 0 -> ex; 1 -> ey; else -> ez }
+                    val b = (gyroBias[i] + a * e).coerceIn(-BIAS_CLAMP_RAD_S, BIAS_CLAMP_RAD_S)
+                    gyroBias[i] = b
+                }
+            }
+            wx += kp * ex + gyroBias[0]
+            wy += kp * ey + gyroBias[1]
+            wz += kp * ez + gyroBias[2]
+        }
+
+        // Small-angle Euler quaternion integration: q += 0.5 * (q ⊗ (0, ω)) * dt.
+        val w = qGyro[0]; val x = qGyro[1]; val y = qGyro[2]; val z = qGyro[3]
+        val hw = -x * wx - y * wy - z * wz
+        val hx = w * wx + y * wz - z * wy
+        val hy = w * wy - x * wz + z * wx
+        val hz = w * wz + x * wy - y * wx
+        val nw = w + 0.5f * hw * dt
+        val nx = x + 0.5f * hx * dt
+        val ny = y + 0.5f * hy * dt
+        val nz = z + 0.5f * hz * dt
+        qGyro[0] = nw; qGyro[1] = nx; qGyro[2] = ny; qGyro[3] = nz
+        if (nw.isNaN() || nx.isNaN() || ny.isNaN() || nz.isNaN()) {
+            qGyro[0] = 1f; qGyro[1] = 0f; qGyro[2] = 0f; qGyro[3] = 0f
+        }
+        normalizeQuat(qGyro)
+        gyroSeedValid = true
+
+        eulerFromQuat(qGyro, currentOrientation)
+        lowPassAxes(smoothedOrientation, currentOrientation, dt)
     }
 
     // ---------- quaternion helpers ----------
@@ -844,6 +1036,41 @@ class StabilizationEngine private constructor(
                 }
             }
         }
+    }
+
+    /**
+     * SmoothCam geometric per-axis correction margin, in normalized frame units:
+     *   lim = (atan(halfFov) - atan(halfFov * crop)) * 0.8, mapped through the
+     * same rotation->shift conversion used by [shiftX]/[shiftY].
+     */
+    private fun geometricMargin(crop: Float): Float {
+        val hf = horizontalFovRad / 2f
+        val limRad = (atan(hf) - atan(hf * crop)) * GEOMETRIC_MARGIN_FACTOR
+        return (limRad / (2f * tan(hf))).coerceIn(0.005f, 0.5f)
+    }
+
+    /**
+     * SmoothCam margin handling: instead of a hard clamp (which snaps to the
+     * border on strong shake), shrink the correction gain with a 9-iteration
+     * binary search until all crop corners stay inside the frame. dx/dy and the
+     * rotation are scaled together, so the correction decays smoothly and never
+     * snaps. Returns the gain in [0, 1] (1 = no reduction needed).
+     */
+    private fun gainShrink(dx: Float, dy: Float, rot: Float, margin: Float): Float {
+        // Small-angle rotation displaces a corner by |rot| * half-extent (0.5 in
+        // normalized units on both axes).
+        val rotDisp = kotlin.math.abs(rot) * 0.5f
+        fun feasible(g: Float): Boolean =
+            kotlin.math.abs(dx) * g + rotDisp * g <= margin &&
+                kotlin.math.abs(dy) * g + rotDisp * g <= margin
+        if (feasible(1f)) return 1f
+        var lo = 0f
+        var hi = 1f
+        repeat(BISECTION_ITERATIONS) {
+            val mid = (lo + hi) * 0.5f
+            if (feasible(mid)) lo = mid else hi = mid
+        }
+        return lo
     }
 
     /**
@@ -962,7 +1189,7 @@ class StabilizationEngine private constructor(
         correctionInto(queryNs, corr)
         var dx = shiftX(corr)
         var dy = shiftY(corr)
-        val rotation = rotationCorrection(corr) * strength
+        var rotation = rotationCorrection(corr) * strength
         dx *= strength
         dy *= strength
         // Dual-mode: vendor EIS owns translation — keep rotation/horizon only.
@@ -970,20 +1197,23 @@ class StabilizationEngine private constructor(
             dx = 0f
             dy = 0f
         }
-        // Clamp to the crop margin so the warp never reveals black borders.
-        val effectiveCrop = effectiveCropScale
-        val margin = 0.5f * (1f - 1f / effectiveCrop)
-        val clamped = vendorEisActive.not() &&
-            (kotlin.math.abs(dx) > margin || kotlin.math.abs(dy) > margin)
-        dx = dx.coerceIn(-margin, margin)
-        dy = dy.coerceIn(-margin, margin)
+        // SmoothCam margin: binary-search gain shrink, never a hard clamp.
+        val margin = geometricMargin(effectiveCropScale)
+        var clamped = false
+        if (!vendorEisActive) {
+            val g = gainShrink(dx, dy, rotation, margin)
+            if (g < 1f) clamped = true
+            dx *= g
+            dy *= g
+            rotation *= g
+        }
         recordMagnitude(frameTimestampNs, dx, dy, rotation, clamped)
         return FrameTransform(
             frameTimestampNs = frameTimestampNs,
             dx = dx,
             dy = dy,
             rotation = rotation * (if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f),
-            scale = effectiveCrop,
+            scale = effectiveCropScale,
         )
     }
 
@@ -1014,8 +1244,7 @@ class StabilizationEngine private constructor(
         }
         val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
         val corr = Orientation(0f, 0f, 0f)
-        val effectiveCrop = effectiveCropScale
-        val margin = 0.5f * (1f - 1f / effectiveCrop)
+        val margin = geometricMargin(effectiveCropScale)
         val vendorRotGain = if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f
         var anyClamped = false
         for (i in 0 until stripCount) {
@@ -1026,20 +1255,24 @@ class StabilizationEngine private constructor(
             correctionInto(rowNs, corr)
             var dx = shiftX(corr)
             var dy = shiftY(corr)
+            var rot = rotationCorrection(corr) * strength * vendorRotGain
             dx *= strength
             dy *= strength
             if (vendorEisActive) {
                 // Dual-mode: vendor EIS owns translation; rotation only.
                 dx = 0f
                 dy = 0f
-            } else if (kotlin.math.abs(dx) > margin || kotlin.math.abs(dy) > margin) {
-                anyClamped = true
+            } else {
+                // SmoothCam margin: binary-search gain shrink, never a hard clamp.
+                val g = gainShrink(dx, dy, rot, margin)
+                if (g < 1f) anyClamped = true
+                dx *= g
+                dy *= g
+                rot *= g
             }
-            dx = dx.coerceIn(-margin, margin)
-            dy = dy.coerceIn(-margin, margin)
             out[i * 3] = dx
             out[i * 3 + 1] = dy
-            out[i * 3 + 2] = rotationCorrection(corr) * strength * vendorRotGain
+            out[i * 3 + 2] = rot
         }
         recordMagnitude(frameTimestampNs, out[0], out[1], out[2], anyClamped)
         return true
@@ -1073,11 +1306,12 @@ class StabilizationEngine private constructor(
             smoothedOrientation = Orientation(0f, 0f, 0f)
             resetQuat(qMeasured)
             resetQuat(qSmoothed)
-            resetQuat(qPrevSample)
+            resetQuat(qGyro)
             qPrevSampleValid = false
             speedEma = 0f
-            smoothVel[0] = 0f; smoothVel[1] = 0f; smoothVel[2] = 0f
-            smoothVelQuat[0] = 0f; smoothVelQuat[1] = 0f; smoothVelQuat[2] = 0f
+            accelValid = false
+            gyroSeedValid = false
+            gyroBias[0] = 0f; gyroBias[1] = 0f; gyroBias[2] = 0f
             horizonRollFiltered = 0f
             horizonGate = 0f
             lastSampleNs = 0L
@@ -1105,9 +1339,13 @@ class StabilizationEngine private constructor(
         // Horizon Lock needs gravity even on the quaternion/gyro tiers; the
         // tier-3 fallback reuses its listener as the primary source, so skip
         // the second registration there.
-        if (orientationTier != OrientationTier.GRAVITY_FALLBACK &&
-            synchronized(lock) { horizonLockMode != HorizonLockMode.OFF }
-        ) {
+        // The Mahony gravity fusion needs the accelerometer on the gyro tier
+        // (always registered), and horizon lock needs it on the quaternion
+        // tier; the tier-3 fallback reuses its listener as the primary source.
+        val needsAccel = orientationTier == OrientationTier.GYRO_INTEGRATION ||
+            (orientationTier != OrientationTier.GRAVITY_FALLBACK &&
+                synchronized(lock) { horizonLockMode != HorizonLockMode.OFF })
+        if (needsAccel) {
             accelerometerSensor?.let {
                 try {
                     sensorManager.registerListener(accelListener, it, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
