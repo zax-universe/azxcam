@@ -236,6 +236,11 @@ private fun EngineStatusSection(context: Context) {
             ok = engine.isRunning,
         )
         StatusLine(
+            label = "Engine off reason",
+            value = engine.offReason ?: if (engine.isRunning) "-" else "not started",
+            ok = null,
+        )
+        StatusLine(
             label = stringResource(R.string.sensor_diag_orientation_tier),
             value = engine.orientationTier.name,
         )

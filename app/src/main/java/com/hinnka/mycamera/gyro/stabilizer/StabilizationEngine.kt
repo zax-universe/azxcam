@@ -405,6 +405,24 @@ class StabilizationEngine private constructor(
     private var horizonLockMode = HorizonLockMode.OFF
     private var lastAccelNs = 0L
 
+    /**
+     * True when the engine's primary orientation source is the accelerometer
+     * (gravity only) even though the tier says otherwise — set by start()'s
+     * fallback chain when neither the gyro nor a rotation vector could be
+     * registered. The accel listener then drives the Euler orientation and
+     * the gyro integration stays idle.
+     */
+    @Volatile
+    private var usingGravityFallback = false
+
+    /** Count of gyro samples rejected by the sanity check (diagnostics, GyroEis). */
+    private var rejectedSampleCount = 0
+
+    /** Human-readable reason the engine is off / degraded (shown in diagnostics, tag GyroEis). */
+    @Volatile
+    var offReason: String? = null
+        private set
+
     /** Gravity-derived, gated, fast-filtered roll (radians) used by Horizon Lock. */
     private var horizonRollFiltered = 0f
 
@@ -598,6 +616,16 @@ class StabilizationEngine private constructor(
             // SmoothCam sanity check: reject non-finite or implausible samples.
             val speed = hypot(hypot(wx, wy), wz)
             if (!wx.isFinite() || !wy.isFinite() || !wz.isFinite() || speed > 25f) {
+                // Never silently: a virtual/vendor gyro that constantly emits
+                // implausible samples is invisible without this counter.
+                rejectedSampleCount++
+                if (rejectedSampleCount == 1 || rejectedSampleCount % 500 == 0) {
+                    PLog.w(
+                        "GyroEis",
+                        "sanity check: rejected gyro sample #$rejectedSampleCount " +
+                            "(speed=$speed rad/s, finite=${wx.isFinite() && wy.isFinite() && wz.isFinite()})",
+                    )
+                }
                 return
             }
             trackSampleRate(t)
@@ -663,7 +691,7 @@ class StabilizationEngine private constructor(
             val t = event.timestamp
             synchronized(lock) {
                 // Tier-3 fallback: orientation from gravity alone (yaw unobservable).
-                if (orientationTier == OrientationTier.GRAVITY_FALLBACK) {
+                if (usingGravityFallback) {
                     val o = currentOrientation
                     o.yaw = 0f
                     o.pitch = atan2(ay, az)
@@ -694,7 +722,7 @@ class StabilizationEngine private constructor(
                 horizonGate = magnitudeGate * horizontalGate
                 val dt = if (lastAccelNs != 0L && t > lastAccelNs) (t - lastAccelNs) * 1e-9f else 0f
                 if (dt > 0f) {
-                    if (orientationTier == OrientationTier.GRAVITY_FALLBACK) {
+                    if (usingGravityFallback) {
                         // First-order exp low-pass, same as the gyro tier.
                         val s = smoothedOrientation
                         val o = currentOrientation
@@ -1283,22 +1311,131 @@ class StabilizationEngine private constructor(
         return if (frameTimestampNs in 1..lastSampleNs) frameTimestampNs else lastSampleNs
     }
 
+    /** One registration candidate for the orientation source (in fallback order). */
+    private class Candidate(
+        val sensor: Sensor,
+        val listener: SensorEventListener,
+        val label: String,
+        /** True when this candidate drives orientation from gravity alone (yaw unobservable). */
+        val gravityOnly: Boolean,
+    )
+
+    /**
+     * Fallback candidates in priority order for the current tier. The engine
+     * must ALWAYS start when any orientation source exists: a rejected accel
+     * registration only disables the gravity fusion (gyro-only mode), never
+     * the engine itself.
+     */
+    private fun fallbackCandidates(): List<Candidate> {
+        val candidates = ArrayList<Candidate>(3)
+        val gyro = gyroSensor
+        val rv = rotationVectorSensor
+        val accel = accelerometerSensor
+        when (orientationTier) {
+            OrientationTier.GYRO_INTEGRATION -> {
+                if (gyro != null) candidates.add(Candidate(gyro, gyroListener, "gyro", false))
+                if (rv != null) candidates.add(Candidate(rv, rotationListener, "rotation-vector", false))
+            }
+            OrientationTier.QUATERNION -> {
+                if (rv != null) candidates.add(Candidate(rv, rotationListener, "rotation-vector", false))
+                if (gyro != null) candidates.add(Candidate(gyro, gyroListener, "gyro", false))
+            }
+            OrientationTier.GRAVITY_FALLBACK -> {
+                if (accel != null) candidates.add(Candidate(accel, accelListener, "accelerometer", true))
+            }
+        }
+        // Last resort on the gyro/quaternion tiers: gravity-only orientation.
+        // Better than a dead stabilizer — roll/pitch are still corrected.
+        if (orientationTier != OrientationTier.GRAVITY_FALLBACK && accel != null) {
+            candidates.add(Candidate(accel, accelListener, "accelerometer (gravity-only fallback)", true))
+        }
+        return candidates
+    }
+
+    /** Registers [candidate] at decreasing delivery rates; returns true on success. */
+    private fun tryRegister(candidate: Candidate): Boolean {
+        for (rate in intArrayOf(
+            SensorManager.SENSOR_DELAY_FASTEST,
+            SensorManager.SENSOR_DELAY_GAME,
+            SensorManager.SENSOR_DELAY_NORMAL,
+        )) {
+            val ok = try {
+                sensorManager.registerListener(candidate.listener, candidate.sensor, rate, sensorHandler)
+            } catch (e: Exception) {
+                PLog.w("GyroEis", "registerListener threw (${candidate.label}, rate=$rate)", e)
+                false
+            }
+            if (ok) return true
+        }
+        return false
+    }
+
+    /** 3 s stall watchdog: if the registered sensor delivers nothing, try the next candidate. */
+    private val stallWatchdog = Runnable {
+        if (!running) return@Runnable
+        val n = synchronized(lock) { sampleCount }
+        if (n > 0) return@Runnable
+        val failed = activeCandidateIndex
+        PLog.w(
+            "GyroEis",
+            "watchdog: no orientation samples 3 s after start " +
+                "(candidate #${failed + 1}); trying fallback",
+        )
+        offReason = "stall watchdog: sensor #${failed + 1} delivered no samples; falling back"
+        unregisterCandidate(failed)
+        val next = registerFrom(failed + 1)
+        if (next >= 0) {
+            PLog.i("GyroEis", "watchdog: switched to candidate #${next + 1} (${candidates[next].label})")
+            sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
+        } else {
+            running = false
+            offReason = "watchdog: no sensor delivered samples; engine stopped"
+            PLog.w("GyroEis", "watchdog: all candidates failed; engine off")
+        }
+    }
+
+    private val WATCHDOG_DELAY_MS = 3_000L
+
+    private fun unregisterCandidate(index: Int) {
+        if (index < 0 || index >= candidates.size) return
+        val c = candidates[index]
+        try {
+            sensorManager.unregisterListener(c.listener, c.sensor)
+        } catch (e: Exception) {
+            PLog.w("GyroEis", "unregisterListener failed for ${c.label}", e)
+        }
+    }
+
+    /** Registers the first working candidate from [fromIndex]; returns its index or -1. */
+    private fun registerFrom(fromIndex: Int): Int {
+        for (i in fromIndex until candidates.size) {
+            val c = candidates[i]
+            if (tryRegister(c)) {
+                activeCandidateIndex = i
+                usingGravityFallback = c.gravityOnly
+                return i
+            }
+            PLog.w("GyroEis", "listener rejected for ${c.label} (${c.sensor.name}); trying next candidate")
+        }
+        activeCandidateIndex = -1
+        return -1
+    }
+
+    private var candidates: List<Candidate> = emptyList()
+    @Volatile private var activeCandidateIndex = -1
+
     /** Starts orientation sampling. Returns false when no usable sensor exists. */
     fun start(): Boolean {
         if (running) return true
-        val primary = when (orientationTier) {
-            OrientationTier.QUATERNION -> rotationVectorSensor
-            OrientationTier.GYRO_INTEGRATION -> gyroSensor
-            OrientationTier.GRAVITY_FALLBACK -> accelerometerSensor
-        } ?: run {
-            PLog.w(TAG, "No orientation sensor; real-time EIS unavailable")
+        offReason = null
+        rejectedSampleCount = 0
+        val candidates = fallbackCandidates()
+        if (candidates.isEmpty()) {
+            offReason = "no orientation sensor (gyro/rotation-vector/accelerometer all missing)"
+            PLog.w("GyroEis", "start failed: $offReason")
             return false
         }
-        val listener = when (orientationTier) {
-            OrientationTier.QUATERNION -> rotationListener
-            OrientationTier.GYRO_INTEGRATION -> gyroListener
-            OrientationTier.GRAVITY_FALLBACK -> accelListener
-        }
+        this.candidates = candidates
         synchronized(lock) {
             sampleCount = 0
             gapHead = 0; gapCount = 0
@@ -1325,37 +1462,54 @@ class StabilizationEngine private constructor(
         rateWindowStartNs = 0L
         rateWindowSamples = 0
         measuredSampleRateHz = 0f
-        val registered = try {
-            sensorManager.registerListener(listener, primary, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) ||
-                sensorManager.registerListener(listener, primary, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
-        } catch (e: Exception) {
-            PLog.w(TAG, "registerListener threw for gyro EIS", e)
-            false
-        }
-        if (!registered) {
-            PLog.w(TAG, "Failed to register orientation listener for EIS")
+        val chosen = registerFrom(0)
+        if (chosen < 0) {
+            offReason = "registerListener rejected by every candidate sensor " +
+                candidates.joinToString { it.label }
+            PLog.w("GyroEis", "start failed: $offReason")
             return false
         }
-        // Horizon Lock needs gravity even on the quaternion/gyro tiers; the
-        // tier-3 fallback reuses its listener as the primary source, so skip
-        // the second registration there.
+        val primary = candidates[chosen]
         // The Mahony gravity fusion needs the accelerometer on the gyro tier
-        // (always registered), and horizon lock needs it on the quaternion
-        // tier; the tier-3 fallback reuses its listener as the primary source.
-        val needsAccel = orientationTier == OrientationTier.GYRO_INTEGRATION ||
-            (orientationTier != OrientationTier.GRAVITY_FALLBACK &&
-                synchronized(lock) { horizonLockMode != HorizonLockMode.OFF })
-        if (needsAccel) {
-            accelerometerSensor?.let {
-                try {
-                    sensorManager.registerListener(accelListener, it, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
-                } catch (e: Exception) {
-                    PLog.w(TAG, "Failed to register horizon-lock accelerometer", e)
-                }
+        // (always registered when present), and horizon lock needs it on the
+        // quaternion tier. Accelerometer failure is NEVER fatal: the engine
+        // keeps running gyro-only (accelValid stays false, fusion disabled).
+        val primaryIsAccel = primary.listener === accelListener
+        val needsAccel = !primaryIsAccel &&
+            (orientationTier == OrientationTier.GYRO_INTEGRATION ||
+                (orientationTier != OrientationTier.GRAVITY_FALLBACK &&
+                    synchronized(lock) { horizonLockMode != HorizonLockMode.OFF }))
+        if (needsAccel && accelerometerSensor != null) {
+            val accelOk = try {
+                sensorManager.registerListener(
+                    accelListener,
+                    accelerometerSensor,
+                    SensorManager.SENSOR_DELAY_GAME,
+                    sensorHandler,
+                )
+            } catch (e: Exception) {
+                PLog.w("GyroEis", "registerListener threw for the fusion accelerometer", e)
+                false
             }
+            if (!accelOk) {
+                PLog.w(
+                    "GyroEis",
+                    "accelerometer listener rejected (${accelerometerSensor.name}); " +
+                        "continuing GYRO-ONLY (gravity fusion + horizon lock disabled)",
+                )
+            }
+        } else if (needsAccel && accelerometerSensor == null) {
+            PLog.w("GyroEis", "no accelerometer on this device; continuing GYRO-ONLY (no gravity fusion)")
         }
         running = true
-        PLog.i(TAG, "Real-time gyro EIS started (tier=$orientationTier, quaternion=${hasQuaternionSource})")
+        sensorHandler.removeCallbacks(stallWatchdog)
+        sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
+        PLog.i(
+            "GyroEis",
+            "Real-time gyro EIS started (tier=$orientationTier, candidate #${chosen + 1}=" +
+                "${primary.label}, sensor=${primary.sensor.name}, quaternion=${hasQuaternionSource}, " +
+                "gravityFusion=${!primaryIsAccel && accelerometerSensor != null})",
+        )
         return true
     }
 
@@ -1364,8 +1518,10 @@ class StabilizationEngine private constructor(
     }
 
     fun stop() {
+        sensorHandler.removeCallbacks(stallWatchdog)
         if (!running) return
         running = false
+        offReason = "stopped via stop()"
         sensorManager.unregisterListener(gyroListener)
         sensorManager.unregisterListener(rotationListener)
         // Keep the accel listener registered only while Horizon Lock is active;
