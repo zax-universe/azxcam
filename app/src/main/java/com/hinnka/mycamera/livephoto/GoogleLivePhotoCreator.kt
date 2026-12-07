@@ -27,25 +27,27 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
             // 1. Generate XMP Metadata
             val xmpData = buildMotionPhotoXmp(videoLength, presentationTimestampUs)
 
-            FileOutputStream(outputPath).use { output ->
-                FileInputStream(jpegPath).use { jpegInput ->
-                    // 2. Inject XMP and write JPEG content
-                    if (!injectXmpToStream(jpegInput, output, xmpData)) {
-                        PLog.e(TAG, "Failed to inject XMP")
-                        return false
+            return atomicWriteOutput(outputPath) { target ->
+                FileOutputStream(target).use { output ->
+                    FileInputStream(jpegPath).use { jpegInput ->
+                        // 2. Inject XMP and write JPEG content
+                        if (!injectXmpToStream(jpegInput, output, xmpData)) {
+                            PLog.e(TAG, "Failed to inject XMP")
+                            return@atomicWriteOutput false
+                        }
                     }
-                }
 
-                // 3. Append MP4 video
-                FileInputStream(videoPath).use { videoInput ->
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    while (videoInput.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
+                    // 3. Append MP4 video
+                    FileInputStream(videoPath).use { videoInput ->
+                        val buffer = ByteArray(8192)
+                        var bytesRead: Int
+                        while (videoInput.read(buffer).also { bytesRead = it } != -1) {
+                            output.write(buffer, 0, bytesRead)
+                        }
                     }
                 }
+                true
             }
-            return true
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to create Google Motion Photo", e)
             return false

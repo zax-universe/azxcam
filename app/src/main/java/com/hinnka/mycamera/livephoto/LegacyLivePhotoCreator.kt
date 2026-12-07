@@ -25,29 +25,31 @@ class LegacyLivePhotoCreator : LivePhotoCreator {
         try {
             val videoLength = File(videoPath).length()
             
-            FileOutputStream(outputPath).use { fos ->
-                val bos = BufferedOutputStream(fos)
-                val dos = DataOutputStream(bos)
-                
-                // 1. Copy image
-                FileInputStream(jpegPath).use { fis ->
-                    fis.copyTo(dos)
-                }
+            return atomicWriteOutput(outputPath) { target ->
+                FileOutputStream(target).use { fos ->
+                    val bos = BufferedOutputStream(fos)
+                    val dos = DataOutputStream(bos)
 
-                // 2. Copy video
-                FileInputStream(videoPath).use { fis ->
-                    fis.copyTo(dos)
-                }
+                    // 1. Copy image
+                    FileInputStream(jpegPath).use { fis ->
+                        fis.copyTo(dos)
+                    }
 
-                // 3. Append Marker
-                val markerstr1 = "500:1046"
-                val markerStr2 = "LIVE_$videoLength"
-                val paddedMarker = markerstr1.padEnd(20) + markerStr2.padEnd(20)
-                dos.write(paddedMarker.toByteArray(StandardCharsets.UTF_8))
-                
-                dos.flush()
+                    // 2. Copy video
+                    FileInputStream(videoPath).use { fis ->
+                        fis.copyTo(dos)
+                    }
+
+                    // 3. Append Marker
+                    val markerstr1 = "500:1046"
+                    val markerStr2 = "LIVE_$videoLength"
+                    val paddedMarker = markerstr1.padEnd(20) + markerStr2.padEnd(20)
+                    dos.write(paddedMarker.toByteArray(StandardCharsets.UTF_8))
+
+                    dos.flush()
+                }
+                true
             }
-            return true
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to create Legacy Live Photo", e)
             return false

@@ -33,3 +33,18 @@
     native <methods>;
 }
 
+# --- Ditambahkan oleh audit batch 4 --------------------------------------------------------------
+
+# Gson/Kotlin reflection: R8 mengganti nama field -> JSON preset/pengaturan yang tersimpan tidak
+# terbaca lagi (gagal diam-diam, data hilang). WAJIB diverifikasi: grep -rn "Gson\|fromJson" app/src
+# lalu tambahkan paket model lain yang diserialisasi lewat refleksi.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keepclassmembers class com.hinnka.mycamera.model.** { <fields>; }
+
+# Bugly (flavor default/samsung/meitu/dev) -- aturan resmi dari dokumentasi Bugly.
+-dontwarn com.tencent.bugly.**
+-keep public class com.tencent.bugly.** { *; }
+
+# JNI callback native -> Java: kelas/method yang di-lookup lewat FindClass/GetMethodID/GetFieldID di
+# app/src/main/cpp TIDAK terlihat oleh R8. Cek: grep -rn "FindClass\|GetMethodID\|GetFieldID" app/src/main/cpp
+# dan tambahkan -keep untuk tiap kelas yang muncul (selain DngRawData di atas).

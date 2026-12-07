@@ -25,7 +25,7 @@ class VivoLivePhotoCreator(private val context: Context) : LivePhotoCreator {
 
         try {
             // Write JPEG with Vivo metadata
-            writeVivoFile(jpegPath, File(outputPath), timestamp)
+            if (!atomicWriteOutput(outputPath) { writeVivoFile(jpegPath, it, timestamp); true }) return false
 
             if (File(videoPath).exists()) {
                 // For Vivo, we need two separate output files: output.jpg and output.mp4
@@ -37,7 +37,12 @@ class VivoLivePhotoCreator(private val context: Context) : LivePhotoCreator {
                     "$outputPath.mp4"
                 }
                 // Write Video with Vivo metadata
-                writeVivoFile(videoPath, File(videoOutputPath), timestamp)
+                if (!atomicWriteOutput(videoOutputPath) { writeVivoFile(videoPath, it, timestamp); true }) {
+                    // Pasangan JPEG tanpa MP4 bukan live photo yang valid. Jangan hapus bila output
+                    // menimpa JPEG sumber (in-place) -- itu foto asli pengguna.
+                    if (File(outputPath).canonicalPath != File(jpegPath).canonicalPath) File(outputPath).delete()
+                    return false
+                }
             }
 
             PLog.d(TAG, "Vivo Live Photo created: $outputPath")

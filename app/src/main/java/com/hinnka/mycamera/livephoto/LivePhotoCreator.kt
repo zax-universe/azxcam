@@ -1,5 +1,7 @@
 package com.hinnka.mycamera.livephoto
 
+import java.io.File
+
 /**
  * Interface for Live Photo creators for different device manufacturers.
  */
@@ -18,4 +20,25 @@ interface LivePhotoCreator {
         outputPath: String,
         presentationTimestampUs: Long = 0
     ): Boolean
+}
+
+/**
+ * Menulis output ke file sementara lalu me-rename ke [outputPath] hanya jika [write] sukses.
+ *
+ * Sebelumnya semua Creator langsung membuka FileOutputStream(outputPath): kegagalan di tengah
+ * (JPEG invalid, XMP > 64 KB, disk penuh) meninggalkan file parsial yang tampak seperti foto
+ * valid di galeri, dan bila outputPath == jpegPath (Oppo mendukung ini via salinan sementara)
+ * JPEG asli pengguna sudah ter-truncate sebelum kegagalan terdeteksi.
+ */
+internal inline fun atomicWriteOutput(outputPath: String, write: (File) -> Boolean): Boolean {
+    val target = File(outputPath)
+    val tmp = File(target.parentFile, target.name + ".tmp")
+    var committed = false
+    try {
+        if (!write(tmp)) return false
+        committed = tmp.renameTo(target)
+        return committed
+    } finally {
+        if (!committed) tmp.delete()
+    }
 }

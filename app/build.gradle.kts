@@ -14,7 +14,14 @@ android {
         applicationId = "id.azx.azxcam"
         minSdk = 30
         targetSdk = 36
-        versionCode = 175
+        // versionCode otomatis per build CI (harus selalu naik di Play Console):
+        //   1) VERSION_CODE eksplisit dari pipeline (paling aman; mis. `git rev-list --count HEAD`), atau
+        //   2) 175 + GITHUB_RUN_NUMBER / BUILD_NUMBER (175 = versionCode terakhir yang sudah dirilis),
+        //   3) 175 untuk build lokal.
+        val baseVersionCode = 175
+        val explicitVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()
+        val ciRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: System.getenv("BUILD_NUMBER"))?.toIntOrNull()
+        versionCode = explicitVersionCode ?: ciRunNumber?.let { baseVersionCode + it } ?: baseVersionCode
         versionName = "1.0.0-alpha1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -40,12 +47,16 @@ android {
             keyPassword = "android"
         }
         create("release") {
-            val storeFileProp = project.findProperty("RELEASE_STORE_FILE") as? String
+            // CI: environment variable (KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
+            // Lokal: tetap bisa lewat gradle.properties (RELEASE_STORE_FILE, dst.) seperti sebelumnya.
+            fun secret(env: String, prop: String): String? =
+                System.getenv(env)?.takeIf { it.isNotBlank() } ?: (project.findProperty(prop) as? String)
+            val storeFileProp = secret("KEYSTORE_PATH", "RELEASE_STORE_FILE")
             if (storeFileProp != null) {
                 storeFile = file(storeFileProp)
-                storePassword = project.findProperty("RELEASE_STORE_PASSWORD") as? String
-                keyAlias = project.findProperty("RELEASE_KEY_ALIAS") as? String
-                keyPassword = project.findProperty("RELEASE_KEY_PASSWORD") as? String
+                storePassword = secret("KEYSTORE_PASSWORD", "RELEASE_STORE_PASSWORD")
+                keyAlias = secret("KEY_ALIAS", "RELEASE_KEY_ALIAS")
+                keyPassword = secret("KEY_PASSWORD", "RELEASE_KEY_PASSWORD") ?: storePassword
             }
         }
     }
@@ -59,7 +70,16 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // Tanpa keystore, signingConfig "release" kosong dan assembleRelease gagal dengan error
+            // yang membingungkan; lebih baik hasilkan APK unsigned + peringatan jelas.
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            } else {
+                logger.warn("Release signing: KEYSTORE_PATH/KEYSTORE_PASSWORD tidak di-set -> APK release TIDAK ditandatangani")
+            }
+            // Simbol native (JNI libmy-native-lib) untuk stack trace crash di Play Console.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
 
@@ -87,6 +107,17 @@ android {
         create("meitu") {
             dimension = "channel"
             applicationId = "com.meitu.meiyancamera"
+        }
+    }
+
+    // Guard: varian release untuk Play (flavor default/google) HARUS tetap id.azx.azxcam.
+    // Flavor dev/samsung/meitu memang memakai applicationId lain dan jangan dipublikasikan ke Play.
+    check(defaultConfig.applicationId == "id.azx.azxcam") {
+        "defaultConfig.applicationId harus id.azx.azxcam, ditemukan: ${defaultConfig.applicationId}"
+    }
+    listOf("default", "google").forEach { flavorName ->
+        check(productFlavors.getByName(flavorName).applicationId == null) {
+            "Flavor '$flavorName' tidak boleh meng-override applicationId"
         }
     }
 

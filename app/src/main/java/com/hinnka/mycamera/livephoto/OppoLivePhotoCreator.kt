@@ -51,18 +51,19 @@ class OppoLivePhotoCreator : LivePhotoCreator {
             val preparedJpeg = prepareJpegWithOppoUserComment(jpegFile, outputFile)
             preparedJpegFile = preparedJpeg
 
-            FileOutputStream(outputPath).use { output ->
-                FileInputStream(preparedJpeg).use { jpegInput ->
-                    if (!injectXmpSegment(jpegInput, output, xmpData)) {
-                        return false
+            atomicWriteOutput(outputPath) { target ->
+                FileOutputStream(target).use { output ->
+                    FileInputStream(preparedJpeg).use { jpegInput ->
+                        if (!injectXmpSegment(jpegInput, output, xmpData)) {
+                            return@atomicWriteOutput false
+                        }
+                    }
+                    FileInputStream(videoFile).use { videoInput ->
+                        videoInput.copyTo(output)
                     }
                 }
-                FileInputStream(videoFile).use { videoInput ->
-                    videoInput.copyTo(output)
-                }
+                true
             }
-
-            true
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to create Oppo Live Photo", e)
             false
@@ -93,12 +94,19 @@ class OppoLivePhotoCreator : LivePhotoCreator {
         presentationTimestampUs: Long
     ): File? {
         val tempVideoFile = createSiblingTempFile(outputFile, "oppo_motion_video_", ".mp4")
-        return if (OppoMotionVideoExtender.appendLivePhotoExtension(
+        val extended = try {
+            OppoMotionVideoExtender.appendLivePhotoExtension(
                 sourceVideo = sourceVideoFile,
                 outputVideo = tempVideoFile,
                 coverFramePtsUs = presentationTimestampUs
             )
-        ) {
+        } catch (e: Exception) {
+            // oppoVideoFile di create() baru terisi setelah fungsi ini return, jadi temp file
+            // akan yatim jika extender melempar exception.
+            tempVideoFile.delete()
+            throw e
+        }
+        return if (extended) {
             tempVideoFile
         } else {
             tempVideoFile.delete()

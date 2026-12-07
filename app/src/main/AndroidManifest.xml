@@ -22,6 +22,17 @@
     <uses-feature
             android:name="android.hardware.camera.autofocus"
             android:required="false" />
+    <!-- Izin implisit: tanpa required="false", Play menyaring perangkat tanpa GPS/mikrofon
+         padahal keduanya fitur opsional (geotag EXIF, audio live photo/video). -->
+    <uses-feature
+            android:name="android.hardware.location"
+            android:required="false" />
+    <uses-feature
+            android:name="android.hardware.location.gps"
+            android:required="false" />
+    <uses-feature
+            android:name="android.hardware.microphone"
+            android:required="false" />
 
     <application
             android:name=".MyCameraApplication"

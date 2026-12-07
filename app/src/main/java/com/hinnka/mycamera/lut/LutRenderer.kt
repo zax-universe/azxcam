@@ -31,7 +31,6 @@ import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.video.VideoLogProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -701,7 +700,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     var videoLogProfile: VideoLogProfile = VideoLogProfile.OFF
 
     // 预览帧捕获请求仅在 GL 线程中写入和消费。
-    private val pendingPreviewCaptureRequests = ArrayDeque<PreviewCaptureRequest>()
+    // Diisi dari thread pemanggil mana pun, dikosongkan di thread GL -> harus thread-safe
+    // (ArrayDeque Kotlin tidak aman untuk addLast & removeFirst bersamaan).
+    private val pendingPreviewCaptureRequests = ConcurrentLinkedQueue<PreviewCaptureRequest>()
     private var captureWidth = 512
     private var captureHeight = 512
     private var captureAspectRatio = 0f
@@ -3713,7 +3714,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     ) {
         captureMaxLongEdge = maxLongEdge.coerceAtLeast(1)
         updateCaptureSize()
-        pendingPreviewCaptureRequests.addLast(
+        pendingPreviewCaptureRequests.add(
             PreviewCaptureRequest(
                 width = captureWidth,
                 height = captureHeight,
@@ -3726,14 +3727,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     internal fun captureOriginalPreviewFrame(onCaptured: (Bitmap, RawThumbnailSnapshot?) -> Unit) {
         captureMaxLongEdge = DEFAULT_PREVIEW_CAPTURE_MAX_LONG_EDGE
         updateCaptureSize()
-        pendingPreviewCaptureRequests.addLast(
+        pendingPreviewCaptureRequests.add(
             PreviewCaptureRequest(captureWidth, captureHeight, PreviewCaptureSource.Original, onCaptured, captureRawSnapshot = true)
         )
     }
 
     fun captureRenderedPreviewFrame(onCaptured: (Bitmap) -> Unit) {
         if (viewportWidth <= 0 || viewportHeight <= 0) return
-        pendingPreviewCaptureRequests.addLast(
+        pendingPreviewCaptureRequests.add(
             PreviewCaptureRequest(
                 width = viewportWidth,
                 height = viewportHeight,
@@ -3749,8 +3750,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         finalDisplayHeight: Int,
         compositeFinalDisplay: Boolean
     ) {
-        while (pendingPreviewCaptureRequests.isNotEmpty()) {
-            val request = pendingPreviewCaptureRequests.removeFirst()
+        while (true) {
+            val request = pendingPreviewCaptureRequests.poll() ?: break
             when (request.source) {
                 PreviewCaptureSource.Original -> captureOriginalPreviewFrameInternal(request)
 
@@ -3777,6 +3778,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         compositeWithHdf: Boolean = false,
         suppressColorLayers: Boolean = false
     ) {
+        var pboMapped = false
         try {
             val targetWidth = request.width
             val targetHeight = request.height
@@ -3835,13 +3837,17 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             ) as? ByteBuffer
 
             if (mappedBuffer == null) {
-                GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+                // Sebelumnya return tanpa log & tanpa memulihkan FBO/viewport, dan onCaptured tidak
+                // pernah dipanggil (pemanggil menunggu tanpa kabar).
+                PLog.e(TAG, "Preview capture: glMapBufferRange returned null (${targetWidth}x$targetHeight)")
                 return
             }
+            pboMapped = true
 
             val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
             bitmap.copyPixelsFromBuffer(mappedBuffer)
             GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+            pboMapped = false
 
             // 翻转 Y 轴并返回
             val matrix = android.graphics.Matrix()
@@ -3859,7 +3865,17 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
 
         } catch (e: Exception) {
-            PLog.e(TAG, "Failed to capture preview frame", e)
+            PLog.e(TAG, "Failed to capture preview frame; onCaptured not delivered", e)
+        } catch (e: OutOfMemoryError) {
+            // Bitmap 2x (createBitmap + flip) dialokasi di thread GL; OOM tak boleh mematikan thread render.
+            PLog.e(TAG, "Failed to capture preview frame: out of memory", e)
+        } finally {
+            // Pada jalur error, PIXEL_PACK_BUFFER bisa masih ter-map/ter-bind dan FBO capture masih aktif
+            // -> frame preview berikutnya menggambar ke target yang salah.
+            if (pboMapped) GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         }
     }
 

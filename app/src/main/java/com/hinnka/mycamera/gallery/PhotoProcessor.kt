@@ -98,6 +98,18 @@ class PhotoProcessor(
      */
     private fun applyDetailEnhance(bitmap: Bitmap, iso: Int): Bitmap {
         if (bitmap.config == Bitmap.Config.HARDWARE) return bitmap
+        // Pass ini butuh ~16 byte/piksel di heap (IntArray + ShortArray*4 + IntArray). Pada 50 MP itu
+        // >800 MB; OOM di alokasi array (di luar try di bawah) sebelumnya membatalkan SELURUH
+        // pemrosesan foto padahal pass ini hanya peningkatan opsional -> fail-open.
+        return try {
+            applyDetailEnhanceInternal(bitmap, iso)
+        } catch (e: OutOfMemoryError) {
+            PLog.w("PhotoProcessor", "Detail enhance skipped: out of memory for ${bitmap.width}x${bitmap.height}")
+            bitmap
+        }
+    }
+
+    private fun applyDetailEnhanceInternal(bitmap: Bitmap, iso: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
         val px = w * h
@@ -114,7 +126,10 @@ class PhotoProcessor(
         try {
             PerIsoDenoise.apply(half, w, h, iso)
             AdaptiveSharpening.apply(half, w, h, iso)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            // Sebelumnya `catch (_: Throwable)` tanpa log: foto tersimpan tanpa detail enhance
+            // dan tidak ada jejak sama sekali kenapa.
+            PLog.w("PhotoProcessor", "Detail enhance failed (iso=$iso); using un-enhanced bitmap: ${e.message}")
             return bitmap
         }
         val out = IntArray(px)
@@ -191,6 +206,9 @@ class PhotoProcessor(
                 val tmp = File(dir, "${entry.image.name}.tmp")
                 try {
                     tmp.outputStream().use { denoised.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                } catch (e: Throwable) {
+                    tmp.delete() // jangan tinggalkan *.tmp yatim di direktori denoise
+                    throw e
                 } finally {
                     denoised.recycle()
                 }
@@ -1169,8 +1187,20 @@ class PhotoProcessor(
                     (result.height * 0.5f).toInt().coerceAtLeast(1),
                     true,
                 )
-                val out = try { block(small) } finally { if (small !== result) small.recycle() }
-                return out
+                var produced: T? = null
+                try {
+                    val value = block(small)
+                    produced = value
+                    return value
+                } finally {
+                    // LutImageProcessor.applyLut* dapat mengembalikan bitmap input yang sama
+                    // (mis. EGL gagal init -> `return bitmap`). Jika `small` ikut dikembalikan,
+                    // me-recycle-nya membuat restoreFull() memakai bitmap yang sudah recycled
+                    // (IllegalStateException) dan foto gagal diproses.
+                    val returned = (produced as? Bitmap)
+                        ?: (produced as? com.hinnka.mycamera.lut.LutStackRenderResult)?.bitmap
+                    if (small !== result && returned !== small) small.recycle()
+                }
             }
             fun restoreFull(out: Bitmap): Bitmap {
                 if (out.width == result.width && out.height == result.height) return out

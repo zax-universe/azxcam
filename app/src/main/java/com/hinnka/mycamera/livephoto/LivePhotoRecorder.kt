@@ -42,6 +42,7 @@ class LivePhotoRecorder(
         private const val VIDEO_BITRATE = 8_000_000
         private const val I_FRAME_INTERVAL = 1
         private const val CAPTURE_START_TIMEOUT_MS = 2_000L
+        private const val ENCODER_INIT_RETRY_BACKOFF_MS = 2_000L
 
         private const val MIME_TYPE_AUDIO = MediaFormat.MIMETYPE_AUDIO_AAC
         private const val AUDIO_SAMPLE_RATE = 44100
@@ -109,6 +110,7 @@ class LivePhotoRecorder(
     private var lastHeight: Int = 0
     @Volatile
     private var pendingRelease = false
+    private var nextEncoderInitAttemptMs = 0L // Only accessed on renderDispatcher under hardwareMutex.
 
     /**
      * 更新实时编码器的配置（如 LUT 或色彩配方）
@@ -210,12 +212,23 @@ class LivePhotoRecorder(
                     if (!isRunning) return@withLock
 
                     // 延迟初始化编码器
-                    if (videoEncoder == null && sharedContext != EGL14.EGL_NO_CONTEXT) {
-                        initEncoder(width, height, lutConfig, params, sharedContext, sharedDisplay)
-                        lastSharedContext = sharedContext
-                        lastWidth = width
-                        lastHeight = height
-                        pendingRelease = false
+                    if (videoEncoder == null && sharedContext != EGL14.EGL_NO_CONTEXT &&
+                        android.os.SystemClock.elapsedRealtime() >= nextEncoderInitAttemptMs
+                    ) {
+                        try {
+                            initEncoder(width, height, lutConfig, params, sharedContext, sharedDisplay)
+                            lastSharedContext = sharedContext
+                            lastWidth = width
+                            lastHeight = height
+                            pendingRelease = false
+                        } catch (e: Exception) {
+                            // Sebelumnya hanya di-log: encoder/AudioRecord yang sudah terlanjur dibuat
+                            // bocor (mic tetap aktif) dan frame berikutnya jalan tanpa renderer.
+                            PLog.e(TAG, "Failed to init encoders; releasing partial resources", e)
+                            nextEncoderInitAttemptMs =
+                                android.os.SystemClock.elapsedRealtime() + ENCODER_INIT_RETRY_BACKOFF_MS
+                            releaseHardwareLocked()
+                        }
                     }
 
                     if (!isRunning) return@withLock
@@ -239,9 +252,11 @@ class LivePhotoRecorder(
                 releasePendingFrame()
             }
         }
-        if (job.isCancelled) {
-            releasePendingFrame()
-        }
+        // Jika coroutine dibatalkan SEBELUM sempat berjalan (scope dibatalkan / executor menolak
+        // task), blok try/finally di dalamnya tidak pernah dieksekusi -> EGLSync bocor dan slot
+        // texture LutRenderer tetap `inUse` selamanya (setelah 3 kali, live photo berhenti diam-diam).
+        // releasePendingFrame() idempoten (CAS), jadi aman dipanggil juga pada jalur normal.
+        job.invokeOnCompletion { releasePendingFrame() }
     }
 
     private fun initEncoder(
@@ -252,7 +267,7 @@ class LivePhotoRecorder(
         sharedContext: EGLContext,
         sharedDisplay: EGLDisplay
     ) {
-        try {
+        run {
             var w = width
             var h = height
 
@@ -268,23 +283,23 @@ class LivePhotoRecorder(
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
             }
 
-            videoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO).apply {
-                configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                inputSurface = createInputSurface()
-                start()
-            }
+            // Tetapkan ke field SEBELUM configure/start: jika configure() melempar exception,
+            // codec sudah tercatat dan ikut dilepas oleh releaseHardwareLocked().
+            val newVideoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO)
+            videoEncoder = newVideoEncoder
+            newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            inputSurface = newVideoEncoder.createInputSurface()
+            newVideoEncoder.start()
 
             // Audio Record & Encoder
             initAudio()
 
-            lutRenderer = HardwareLutVideoRenderer(w, h, lutConfig, params).apply {
-                initialize(inputSurface!!, sharedContext, sharedDisplay)
-            }
+            val newRenderer = HardwareLutVideoRenderer(w, h, lutConfig, params)
+            lutRenderer = newRenderer // dicatat dulu agar release() tetap membersihkan jika initialize() gagal
+            newRenderer.initialize(inputSurface!!, sharedContext, sharedDisplay)
 
             startDraining()
             PLog.d(TAG, "Encoders initialized: ${w}x${h}")
-        } catch (e: Exception) {
-            PLog.e(TAG, "Failed to init encoders", e)
         }
     }
 
@@ -304,34 +319,40 @@ class LivePhotoRecorder(
             ) {
                 return
             }
-            audioRecord = AudioRecord(
+            val record = AudioRecord(
                 MediaRecorder.AudioSource.CAMCORDER,
                 AUDIO_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
                 bufferSize * 2
-            ).apply {
-                if (state == AudioRecord.STATE_INITIALIZED) {
-                    startRecording()
-                } else {
-                    PLog.e(TAG, "AudioRecord state not initialized")
-                    return
-                }
+            )
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                PLog.e(TAG, "AudioRecord state not initialized")
+                record.release() // sebelumnya bocor: objek tidak pernah di-release
+                return
             }
+            audioRecord = record // dicatat dulu: jika startRecording() melempar, catch di bawah melepasnya
+            record.startRecording()
 
             val format = MediaFormat.createAudioFormat(MIME_TYPE_AUDIO, AUDIO_SAMPLE_RATE, AUDIO_CHANNEL_COUNT).apply {
                 setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             }
 
-            audioEncoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO).apply {
-                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                start()
-            }
+            val newAudioEncoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO)
+            audioEncoder = newAudioEncoder
+            newAudioEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            newAudioEncoder.start()
 
             startAudioRecordingLoop()
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to init audio", e)
+            // Video tetap jalan tanpa audio, tapi mic & codec audio tidak boleh tertinggal aktif.
+            runCatching { audioRecord?.stop() }
+            runCatching { audioRecord?.release() }
+            audioRecord = null
+            runCatching { audioEncoder?.release() }
+            audioEncoder = null
         }
     }
 
@@ -518,6 +539,8 @@ class LivePhotoRecorder(
         val startTimeUs = centerTs - bufferDurationMs * 1000
         val endTimeUs = centerTs + postCaptureDurationMs * 1000
         scope.launch {
+            var videoFile: File? = null
+            var delivered = false
             try {
                 PLog.i(TAG, "Waiting for Live Photo post-roll: center=$centerTs, end=$endTimeUs, " +
                     "preview=$lastFrameTimestampUs, encoded=${latestEncodedVideoTimestampUs.value}, " +
@@ -606,22 +629,29 @@ class LivePhotoRecorder(
                     "Selected range: [$finalVideoStartTs, $finalVideoEndTs], duration: ${(finalVideoEndTs - finalVideoStartTs) / 1000}ms"
                 )
 
-                val videoFile = File(context.cacheDir, "livephoto_${java.util.UUID.randomUUID()}.mp4")
+                val outFile = File(context.cacheDir, "livephoto_${java.util.UUID.randomUUID()}.mp4")
+                videoFile = outFile
 
                 // 封装 MP4
-                muxVideo(videoFile, muxVideoSamples, muxAudioSamples)
+                muxVideo(outFile, muxVideoSamples, muxAudioSamples)
 
                 // 计算拍照时刻在视频中的相对时间戳
                 val presentationTimestampUs = centerTs - finalVideoStartTs
 
-                onCaptured(videoFile, presentationTimestampUs)
+                // Tandai sebelum memanggil callback: jika callback melempar exception, catch di bawah
+                // TIDAK boleh memanggil onCaptured kedua kalinya dengan File("error").
+                delivered = true
+                onCaptured(outFile, presentationTimestampUs)
 
             } catch (e: Exception) {
                 PLog.e(TAG, "Failed to finish Live Photo capture: center=$centerTs, end=$endTimeUs, " +
                     "preview=$lastFrameTimestampUs, encoded=${latestEncodedVideoTimestampUs.value}, " +
                     "retainedStart=$captureStartTimestampUs, running=$isRunning, " +
-                    "draining=${videoDrainJob?.isActive}", e)
-                onCaptured(File("error"), 0L)
+                    "draining=${videoDrainJob?.isActive}, delivered=$delivered", e)
+                if (!delivered) {
+                    videoFile?.delete() // file mp4 parsial di cacheDir tidak boleh menumpuk
+                    onCaptured(File("error"), 0L)
+                }
             } finally {
                 captureStartTimestampUs?.let(::releaseCaptureRetention)
                 if (captureMinimumTimestampUs == captureStartTimestampUs) {
@@ -725,34 +755,39 @@ class LivePhotoRecorder(
     ) {
         val vFormat = synchronized(this) { videoFormat }
         val aFormat = synchronized(this) { audioFormat }
-        if (vFormat == null) {
-            PLog.e(TAG, "Cannot mux video: videoFormat is null")
-            return
-        }
+        // Sebelumnya hanya return diam-diam -> pemanggil mengirim path file yang tidak pernah dibuat.
+        checkNotNull(vFormat) { "Cannot mux video: videoFormat is null" }
         val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val videoTrackIndex = muxer.addTrack(vFormat)
-        val audioTrackIndex = if (aFormat != null && audioSamples.isNotEmpty()) muxer.addTrack(aFormat) else -1
-        muxer.start()
+        var started = false
+        try {
+            val videoTrackIndex = muxer.addTrack(vFormat)
+            val audioTrackIndex = if (aFormat != null && audioSamples.isNotEmpty()) muxer.addTrack(aFormat) else -1
+            muxer.start()
+            started = true
 
-        val baseTimeUs = videoSamples.first().info.presentationTimeUs
-        videoSamples.forEach { sample ->
-            val info = MediaCodec.BufferInfo()
-            info.set(0, sample.info.size, sample.info.presentationTimeUs - baseTimeUs, sample.info.flags)
-            val buffer = ByteBuffer.wrap(sample.data)
-            muxer.writeSampleData(videoTrackIndex, buffer, info)
-        }
-
-        if (audioTrackIndex != -1) {
-            audioSamples.forEach { sample ->
+            val baseTimeUs = videoSamples.first().info.presentationTimeUs
+            videoSamples.forEach { sample ->
                 val info = MediaCodec.BufferInfo()
                 info.set(0, sample.info.size, sample.info.presentationTimeUs - baseTimeUs, sample.info.flags)
                 val buffer = ByteBuffer.wrap(sample.data)
-                muxer.writeSampleData(audioTrackIndex, buffer, info)
+                muxer.writeSampleData(videoTrackIndex, buffer, info)
             }
-        }
 
-        muxer.stop()
-        muxer.release()
+            if (audioTrackIndex != -1) {
+                audioSamples.forEach { sample ->
+                    val info = MediaCodec.BufferInfo()
+                    info.set(0, sample.info.size, sample.info.presentationTimeUs - baseTimeUs, sample.info.flags)
+                    val buffer = ByteBuffer.wrap(sample.data)
+                    muxer.writeSampleData(audioTrackIndex, buffer, info)
+                }
+            }
+            muxer.stop()
+            started = false
+        } finally {
+            // Tanpa ini, exception di writeSampleData membocorkan MediaMuxer + file descriptor.
+            if (started) runCatching { muxer.stop() }
+            runCatching { muxer.release() }
+        }
         PLog.d(TAG, "Muxed ${videoSamples.size} video and ${audioSamples.size} audio samples to ${outputFile.name}")
     }
 
@@ -765,6 +800,23 @@ class LivePhotoRecorder(
             hardwareMutex.withLock {
                 releaseHardwareLocked()
             }
+        }
+    }
+
+    /**
+     * Pelepasan PERMANEN (mis. saat controller di-release dan tidak dipakai lagi).
+     * `release()` hanya membebaskan encoder; [scope] dan [renderDispatcher] (thread non-daemon)
+     * tetap hidup selamanya jika shutdown() tidak dipanggil.
+     */
+    fun shutdown() {
+        synchronized(videoSamplesLock) { isRunning = false }
+        circularVideoRecorder.stopRecording()
+        circularAudioRecorder.stopRecording()
+        scope.launch(renderDispatcher) {
+            hardwareMutex.withLock { releaseHardwareLocked() }
+        }.invokeOnCompletion {
+            scope.cancel()
+            renderDispatcher.close()
         }
     }
 
