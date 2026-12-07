@@ -145,12 +145,11 @@ void main() {
         STRIP_COUNT
     }
 
-    private fun initialEfficiencyMode(): Boolean = try {
-        com.hinnka.mycamera.utils.DeviceTier.tier !=
-            com.hinnka.mycamera.utils.DeviceTier.Tier.FLAGSHIP
-    } catch (_: Throwable) {
-        true
-    }
+    // Default OFF. Skipping the warp swaps a 1.3x-zoomed frame for an unzoomed plain blit, so
+    // when fps hovered around 24 the picture "pumped" in and out of zoom every ~2 s window
+    // (and skipping lowered load -> fps recovered -> warp resumed -> repeat). The pass costs
+    // the same with zeroed strips, so there is nothing to gain from skipping.
+    private fun initialEfficiencyMode(): Boolean = false
 
     /** True when the engine reports no gyroscope; the pass then stays idle. */
     val isEnabled: Boolean
@@ -357,11 +356,14 @@ void main() {
                 updatePacing(nowElapsedNs, skipped = true)
                 return false
             }
-            val strips = engine.computeStripTransforms(frameTimestampNs, activeStripCount) ?: run {
-                updatePacing(nowElapsedNs, skipped = true)
-                return false
+            val strips = engine.computeStripTransforms(frameTimestampNs, activeStripCount)
+            if (strips != null) {
+                System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
+            } else {
+                // No orientation sample yet: still draw (identity shift, same crop) so the
+                // framing never changes between the first frames and the stabilized ones.
+                java.util.Arrays.fill(stripParams, 0f)
             }
-            System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
         } catch (e: Throwable) {
             PLog.e(TAG, "Gyro EIS warp prep failed; caller will fall back", e)
             updatePacing(nowElapsedNs, skipped = true)

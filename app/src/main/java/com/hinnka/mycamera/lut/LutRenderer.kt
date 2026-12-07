@@ -96,11 +96,24 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     // The encoder path never waits for preview; when the preview loop cannot keep
     // 30fps on a MID/ENTRY tier, quality degrades in steps (1: drop the baseline
     // layer -> single color pass, 2: also drop eye-focus sampling and throttle
-    // preview redraws to ~24fps). Capture/video files always keep the full chain.
+    // preview redraws; NOTE the 1/24 s gate really yields ~15 fps with a 30 fps camera). Capture/video files always keep the full chain.
+    private val DEGRADE_WARMUP_WINDOWS = 3
+    private val DEGRADE_PROBE_MIN_WINDOWS = 5
+    private val DEGRADE_PROBE_MAX_WINDOWS = 40
     private var previewDegradeLevel = 0 // 0 normal, 1 single-layer, 2 minimal+throttle
     private var lastSeenPaceWindow = 0L
     private var lastThrottledRenderNs = 0L
     private val PREVIEW_THROTTLE_INTERVAL_NS = 1_000_000_000L / 24L
+
+    // Degrade hysteresis. Level 2 throttles redraws; because camera frames arrive every
+    // 33.3 ms, a 41.7 ms (1/24 s) gate admits only every 2nd frame (~15 fps) and the
+    // measured fps can then never reach the 28.5 fps recovery threshold -> the level was
+    // a terminal state. Recovery is now by timed probing with exponential backoff, and the
+    // first windows after start-up (shader compile, FBO alloc) are ignored.
+    private var paceWindowsSeen = 0
+    private var windowsSinceDegradeChange = 0
+    private var degradeProbeIntervalWindows = 5
+    private var degradeProbeActive = false
 
     // Reused per-frame matrices/rects — zero allocation on the hot draw path.
     private val previewIdentityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
@@ -120,6 +133,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private fun maybeUpdatePreviewDegradeLevel() {
         if (previewPaceMeter.windowCount == lastSeenPaceWindow) return
         lastSeenPaceWindow = previewPaceMeter.windowCount
+        paceWindowsSeen++
+        windowsSinceDegradeChange++
+        // Warm-up: first 3 windows (6 s) include pipeline start-up cost, not steady state.
+        if (paceWindowsSeen <= DEGRADE_WARMUP_WINDOWS) return
         val tier = try {
             com.hinnka.mycamera.utils.DeviceTier.tier
         } catch (_: Throwable) {
@@ -130,23 +147,46 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         if (fps <= 0f) return
         when {
             fps < 24f && previewDegradeLevel < 2 -> {
+                // A failed probe doubles the wait before the next recovery attempt.
+                if (degradeProbeActive) {
+                    degradeProbeIntervalWindows =
+                        (degradeProbeIntervalWindows * 2).coerceAtMost(DEGRADE_PROBE_MAX_WINDOWS)
+                    degradeProbeActive = false
+                }
                 previewDegradeLevel++
+                windowsSinceDegradeChange = 0
                 lastThrottledRenderNs = 0L
                 PLog.w(
                     TAG,
                     "Preview auto-degrade -> level=$previewDegradeLevel (measured fps=$fps, tier=$tier)"
                 )
             }
-            fps >= 28.5f && previewDegradeLevel > 0 -> {
+            previewDegradeLevel > 0 && fps >= 28.5f -> {
                 previewDegradeLevel--
+                windowsSinceDegradeChange = 0
+                degradeProbeActive = false
+                degradeProbeIntervalWindows = DEGRADE_PROBE_MIN_WINDOWS
                 lastThrottledRenderNs = 0L
                 PLog.i(TAG, "Preview degrade level -> $previewDegradeLevel (fps recovered: $fps)")
+            }
+            previewDegradeLevel > 0 && windowsSinceDegradeChange >= degradeProbeIntervalWindows -> {
+                // Probe: step one level back up and watch the next window. Needed because at
+                // level 2 the throttle itself caps the measured fps below the recovery bar.
+                previewDegradeLevel--
+                windowsSinceDegradeChange = 0
+                degradeProbeActive = true
+                lastThrottledRenderNs = 0L
+                PLog.i(TAG, "Preview degrade probe -> level=$previewDegradeLevel (next probe in ${degradeProbeIntervalWindows * 2}s worst case)")
             }
         }
     }
 
     /** True when preview redraws must be paced down (level 2): max ~24 preview fps. */
     private fun shouldThrottlePreviewRender(nowNs: Long): Boolean {
+        // Live Photo frames are cut from this very render loop: dropping every 2nd camera
+        // frame here halves the frame rate of the saved clip (and makes it uneven), so never
+        // throttle while the Live Photo recorder is running.
+        if (livePhotoRecorder?.isRecording() == true) return false
         return previewDegradeLevel >= 2 &&
             nowNs - lastThrottledRenderNs < PREVIEW_THROTTLE_INTERVAL_NS
     }

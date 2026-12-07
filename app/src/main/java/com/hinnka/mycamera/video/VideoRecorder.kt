@@ -73,6 +73,15 @@ class VideoRecorder(
         private const val AUDIO_MONO_BITRATE = 96_000
         private const val AUDIO_STEREO_BITRATE = 192_000
         private const val I_FRAME_INTERVAL = 1
+
+        /**
+         * Max camera YUV leases the recorder may hold while waiting for the render thread.
+         * The queue was unbounded: a render hiccup let leases pile up until the shared
+         * ImageReader hit maxImages, acquireNextImage() then threw, the HAL ran out of
+         * buffers and dropped frames in bursts (visible judder in the file, and preview
+         * froze because it shares the same reader). Oldest-first drop keeps latency bounded.
+         */
+        private const val MAX_PENDING_YUV_FRAMES = 2
         private const val UNSET_TIMESTAMP = Long.MIN_VALUE
         private const val NANOS_PER_SECOND = 1_000_000_000L
         private const val MICROS_PER_SECOND = 1_000_000L
@@ -192,6 +201,7 @@ class VideoRecorder(
     private var statsIncomingFrames: Int = 0
     private var statsAcceptedFrames: Int = 0
     private var statsRenderedFrames: Int = 0
+    private var statsDroppedYuvFrames: Int = 0
     private var statsRenderTimeTotalMs: Long = 0L
     private var statsRenderTimeMaxMs: Long = 0L
 
@@ -214,6 +224,14 @@ class VideoRecorder(
                 return
             }
             pendingYuvFrames.addLast(frame)
+            if (pendingYuvFrames.size > MAX_PENDING_YUV_FRAMES) {
+                // Render thread is behind: release the stalest lease back to the reader.
+                // One frame in, one frame out -> pendingRealtimeFrameCount stays correct.
+                pendingYuvFrames.removeFirst().close()
+                statsIncomingFrames += 1
+                statsDroppedYuvFrames += 1
+                return
+            }
             enqueueRealtimeFrameLocked()
         }
     }
@@ -281,6 +299,7 @@ class VideoRecorder(
         statsIncomingFrames = 0
         statsAcceptedFrames = 0
         statsRenderedFrames = 0
+        statsDroppedYuvFrames = 0
         statsRenderTimeTotalMs = 0L
         statsRenderTimeMaxMs = 0L
         stopRequested = false
@@ -1110,6 +1129,7 @@ class VideoRecorder(
             TAG,
             "Video encoder stats: requested=${requestedFps}, incomingFps=${"%.1f".format(incomingFps)}, " +
                 "acceptedFps=${"%.1f".format(acceptedFps)}, renderedFps=${"%.1f".format(renderedFps)}, " +
+                "droppedYuv=$statsDroppedYuvFrames, " +
                 "pendingFrames=$pendingRealtimeFrameCount, avgRenderMs=${"%.1f".format(avgRenderMs)}, " +
                 "maxRenderMs=$statsRenderTimeMaxMs"
         )
@@ -1118,6 +1138,7 @@ class VideoRecorder(
         statsIncomingFrames = 0
         statsAcceptedFrames = 0
         statsRenderedFrames = 0
+        statsDroppedYuvFrames = 0
         statsRenderTimeTotalMs = 0L
         statsRenderTimeMaxMs = 0L
     }

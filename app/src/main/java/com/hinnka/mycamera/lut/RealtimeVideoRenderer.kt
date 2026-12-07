@@ -407,7 +407,11 @@ class RealtimeVideoRenderer(
                         sourceTextureId = eisSourceTextureId,
                         width = encoderOutputSize.width,
                         height = encoderOutputSize.height,
-                        frameTimestampNs = timestampNs,
+                        // Sensor events are elapsedRealtime-based; presentationTimeNs is the camera
+                        // timestamp mapped to that base (identical when the source is REALTIME,
+                        // corrected when it is UNKNOWN). The raw camera timestamp silently fell
+                        // back to "latest sample" on non-REALTIME sources.
+                        frameTimestampNs = presentationTimeNs,
                     ) == true
                     if (!warped) {
                         // No gyro data (yet): fall back to a plain blit so the
