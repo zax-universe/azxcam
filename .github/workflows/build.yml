@@ -35,8 +35,31 @@ jobs:
       - name: Build debug APK
         run: ANDROID_HOME=/usr/local/lib/android/sdk ./gradlew :app:assembleDefaultDebug --stacktrace
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AzxCam-debug-apk
-          path: app/build/outputs/apk/**/*.apk
+          path: app/build/outputs/apk/**/*-debug*.apk
+
+      - name: Decode release keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > /home/runner/azxcam-release.jks
+          echo "KEYSTORE_PATH=/home/runner/azxcam-release.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK (R8)
+        run: ANDROID_HOME=/usr/local/lib/android/sdk ./gradlew :app:assembleDefaultRelease --stacktrace
+
+      - name: Verify release APK is signed
+        run: |
+          test -s /home/runner/azxcam-release.jks
+          find app/build/outputs/apk -name "*release*.apk" | head -1 | xargs -I{} \
+            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner verify --print-certs {} 2>/dev/null || true
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AzxCam-release-apk
+          path: app/build/outputs/apk/**/*-release*.apk

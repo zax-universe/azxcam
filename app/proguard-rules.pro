@@ -46,5 +46,10 @@
 -keep public class com.tencent.bugly.** { *; }
 
 # JNI callback native -> Java: kelas/method yang di-lookup lewat FindClass/GetMethodID/GetFieldID di
-# app/src/main/cpp TIDAK terlihat oleh R8. Cek: grep -rn "FindClass\|GetMethodID\|GetFieldID" app/src/main/cpp
-# dan tambahkan -keep untuk tiap kelas yang muncul (selain DngRawData di atas).
+# app/src/main/cpp TIDAK terlihat oleh R8. Kelas yang di-lookup (hasil grep FindClass):
+-keep class com.hinnka.mycamera.raw.RawCameraCalibration { <fields>; }
+-keep class com.hinnka.mycamera.raw.fotufilm.** { *; }
+
+# Gson serialisasi via refleksi (hasil grep Gson/fromJson): pertahankan field semua model.
+-keepclassmembers class com.hinnka.mycamera.camera.** { <fields>; }
+-keepclassmembers class com.hinnka.mycamera.data.** { <fields>; }
