@@ -102,9 +102,11 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private val DEGRADE_PROBE_MAX_WINDOWS = 40
     private var previewDegradeLevel = 0 // 0 normal, 1 single-layer, 2 minimal+throttle
     private var lastSeenPaceWindow = 0L
-    private var lastThrottledRenderNs = 0L
-    // 1/30 s: admits every second camera frame at 30 fps (~15 fps was the old
-    // 1/24 s gate's accidental output). Level 2 also probes recovery upward.
+    @Volatile private var lastThrottledRenderNs = 0L
+    // 1/30 s: admits every second camera frame at 30 fps (~15 fps preview floor).
+    // Applied centrally in requestRenderCoalesced(), not per listener, so every
+    // render driver (frame available, YUV/raw channels, stabilization session,
+    // shared RGB, pending-result self-requests) is paced, not just the OES one.
     private val PREVIEW_THROTTLE_INTERVAL_NS = 1_000_000_000L / 30L
 
     // Degrade hysteresis. Level 2 throttles redraws to every 2nd camera frame
@@ -131,7 +133,27 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     // camera frame.
     private val renderRequestQueued = AtomicBoolean(false)
 
+    /**
+     * Single choke point for every preview redraw request.
+     *
+     * Degrade level 2 paces the whole preview loop here (max 1 draw per
+     * 1/30 s). It used to live only in the OES frame-available listener, so
+     * render drivers that do not go through that listener — the delayed
+     * stabilization session (photo preview EIS, the path used on mid-tier
+     * devices), the shared RGB consumer, the YUV/RAW channels and the
+     * pending-result self-requests — rendered unthrottled. Level 2 was then a
+     * no-op that kept the GPU saturated (7 fps, ~400 ms gaps) and could never
+     * measure a recovering fps.
+     *
+     * Live Photo is exempt: the saved clip is cut from this very loop, and
+     * halving its frame rate is worse than the jank.
+     */
     private fun requestRenderCoalesced() {
+        if (previewDegradeLevel >= 2 && livePhotoRecorder?.isRecording() != true) {
+            val nowNs = System.nanoTime()
+            if (nowNs - lastThrottledRenderNs < PREVIEW_THROTTLE_INTERVAL_NS) return
+            lastThrottledRenderNs = nowNs
+        }
         if (!renderRequestQueued.compareAndSet(false, true)) return
         onRequestRender?.invoke()
     }
@@ -195,7 +217,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     "Preview auto-degrade -> level=$previewDegradeLevel (measured fps=$fps, tier=$tier)"
                 )
             }
-            previewDegradeLevel > 0 && fps >= 28.5f -> {
+            previewDegradeLevel > 0 && fps >= degradeRecoveryFps() -> {
                 previewDegradeLevel--
                 windowsSinceDegradeChange = 0
                 degradeProbeActive = false
@@ -216,15 +238,15 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    /** True when preview redraws must be paced down (level 2): max ~15 preview fps (every 2nd camera frame at 30 fps). */
-    private fun shouldThrottlePreviewRender(nowNs: Long): Boolean {
-        // Live Photo frames are cut from this very render loop: dropping every 2nd camera
-        // frame here halves the frame rate of the saved clip (and makes it uneven), so never
-        // throttle while the Live Photo recorder is running.
-        if (livePhotoRecorder?.isRecording() == true) return false
-        return previewDegradeLevel >= 2 &&
-            nowNs - lastThrottledRenderNs < PREVIEW_THROTTLE_INTERVAL_NS
-    }
+    /**
+     * Recovery fps threshold per degrade level. Level 2's own 1/30 s gate caps
+     * measured fps at ~15 even on a healthy GPU, so requiring 28.5 fps there
+     * made level 2 a terminal state; a healthy level-2 window reads ~13-15 fps
+     * and steps straight down to level 1 (from where the 28.5 fps bar and the
+     * probe carry it back to 0).
+     */
+    private fun degradeRecoveryFps(): Float = if (previewDegradeLevel >= 2) 13f else 28.5f
+
     private val previewYuvRenderer = PreviewYuvRenderer(TAG, previewTiming)
     private val sharedRgbPreviewRenderer = SharedEisRgbPreviewRenderer(TAG)
     private val focusMagnifier = FocusMagnifierGl(context.resources.displayMetrics.density)
@@ -785,17 +807,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             setDefaultBufferSize(previewWidth, previewHeight)
             setOnFrameAvailableListener {
                 frameAvailable.set(true)
+                // Pacing for level 2 is centralized in requestRenderCoalesced();
+                // frameAvailable stays set so the next admitted render always
+                // picks up the latest frame.
                 if (previewStabilizationUseCase == null ||
                     stabilizationCoordinator?.isCurrentCameraSupported != true
                 ) {
-                    // Level 2 degrade: pace preview redraws to ~15fps (every 2nd camera frame) so the GPU
-                    // keeps servicing the encoder; frameAvailable stays set so the
-                    // next admitted render always picks up the latest frame.
-                    val nowNs = System.nanoTime()
-                    if (shouldThrottlePreviewRender(nowNs)) {
-                        return@setOnFrameAvailableListener
-                    }
-                    lastThrottledRenderNs = nowNs
                     requestRenderCoalesced()
                 }
             }
