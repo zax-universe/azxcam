@@ -586,5 +586,17 @@
     <string name="sensor_diag_vendor_family">Famili vendor</string>
     <string name="sensor_diag_detected_keys">Keys terdeteksi</string>
     <string name="sensor_diag_keys_none">tidak ada (mode generik)</string>
+    <string name="sensor_diag_perf_section">Performa (langsung)</string>
+    <string name="sensor_diag_perf_preview_fps">fps preview</string>
+    <string name="sensor_diag_perf_preview_gap">Gap frame maksimum</string>
+    <string name="sensor_diag_perf_degrade">Level kualitas preview</string>
+    <string name="sensor_diag_perf_degrade_level">level %1$d (0 = penuh)</string>
+    <string name="sensor_diag_perf_live_photo">Live photo</string>
+    <string name="sensor_diag_perf_recording">MEREKAM</string>
+    <string name="sensor_diag_perf_idle">idle</string>
+    <string name="sensor_diag_perf_warp_path">Jalur warp</string>
+    <string name="sensor_diag_perf_submit_fps">fps frame live photo</string>
+    <string name="sensor_diag_perf_encoder_fps">fps encoder</string>
+    <string name="sensor_diag_perf_dropped">Frame dibuang</string>
     <string name="eis_unavailable">EIS tidak tersedia</string>
 </resources>

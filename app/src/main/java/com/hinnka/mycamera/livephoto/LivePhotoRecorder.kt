@@ -105,6 +105,8 @@ class LivePhotoRecorder(
 
     @Volatile
     private var lastFrameTimestampUs: Long = 0
+    private var livePhotoAcceptedWindowStartMs: Long = 0L
+    private var livePhotoAcceptedFrames: Int = 0
     private var lastSharedContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var lastWidth: Int = 0
     private var lastHeight: Int = 0
@@ -185,11 +187,32 @@ class LivePhotoRecorder(
             timestampUs < (captureMinimumTimestampUs ?: Long.MIN_VALUE) ||
             (lastFrameTimestampUs > 0L && timestampUs <= lastFrameTimestampUs)
         ) {
+            if (isRunning) {
+                // Diagnostik: frame masuk ditolak (duplikat / di luar jendela
+                // capture) — tampil sebagai dropped di layar diagnostik.
+                com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoDroppedFrames += 1
+            }
             releasePendingFrame()
             return
         }
 
         lastFrameTimestampUs = timestampUs
+        // Diagnostik: fps frame yang diterima encoder Live Photo (jendela 1s).
+        run {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (livePhotoAcceptedWindowStartMs == 0L) {
+                livePhotoAcceptedWindowStartMs = nowMs
+                livePhotoAcceptedFrames = 0
+            }
+            livePhotoAcceptedFrames++
+            val elapsedMs = nowMs - livePhotoAcceptedWindowStartMs
+            if (elapsedMs >= 1000L) {
+                com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoEncoderFps =
+                    livePhotoAcceptedFrames * 1000f / elapsedMs.toFloat()
+                livePhotoAcceptedWindowStartMs = nowMs
+                livePhotoAcceptedFrames = 0
+            }
+        }
 
         val matrix = transformMatrix.clone()
         val job = scope.launch(renderDispatcher) {

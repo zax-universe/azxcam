@@ -90,6 +90,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private val mgcEisRenderer = MgcEisRenderer(TAG)
     private val previewTiming = VideoRenderTiming.create("viewfinder")
     private val previewPaceMeter = FramePaceMeter("preview")
+    private val livePhotoSubmitPaceMeter = FramePaceMeter("livePhotoSubmit")
 
     // ===== Adaptive preview quality (anti-jank, output-first policy) =====
     // The encoder path never waits for preview; when the preview loop cannot keep
@@ -132,6 +133,11 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private fun maybeUpdatePreviewDegradeLevel() {
         if (previewPaceMeter.windowCount == lastSeenPaceWindow) return
         lastSeenPaceWindow = previewPaceMeter.windowCount
+        // In-app performance diagnostics (zero cost: once per 2 s window, all tiers).
+        PerformanceDiagnostics.previewFps = previewPaceMeter.currentFps
+        PerformanceDiagnostics.previewMaxGapMs = previewPaceMeter.lastWindowMaxGapMs
+        PerformanceDiagnostics.previewDegradeLevel = previewDegradeLevel
+        PerformanceDiagnostics.livePhotoSubmitFps = livePhotoSubmitPaceMeter.currentFps
         paceWindowsSeen++
         windowsSinceDegradeChange++
         // Warm-up: first 3 windows (6 s) include pipeline start-up cost, not steady state.
@@ -696,6 +702,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private var nextLivePhotoSlotIndex = 0
     private var lastLivePhotoFrameTimestampNs = 0L
     private var lastLivePhotoRecorderRef: LivePhotoRecorder? = null
+    @Volatile
+    private var lastPublishedLivePhotoRecording = false
     @Volatile
     var videoLogProfile: VideoLogProfile = VideoLogProfile.OFF
 
@@ -1293,6 +1301,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Returns an acquired-but-unused slot back to the pool (GL thread only). */
+    private fun releaseLivePhotoSlot(slot: LivePhotoFrameSlot) {
+        slot.inUse.set(false)
+        if (slot.retired) retiredLivePhotoSlots.add(slot)
+    }
+
     private fun hasBaselineLayer(): Boolean {
         return (baselineLutEnabled && currentBaselineLutConfig != null) ||
             baselineColorRecipeEnabled ||
@@ -1888,6 +1902,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             // composite plus the FBO→screen copy pass — 2 fullscreen composites
             // instead of 3 on weak GPUs. Otherwise the warped texture stays the
             // single source for screen, FinalDisplay capture and Live Photo.
+            // Live Photo direct-warp slot: when set this frame, the preview warp
+            // already rendered straight into this slot FBO (no extra composites).
+            var livePhotoDirectWarpSlot: LivePhotoFrameSlot? = null
             val warpPass = gyroEisWarpPass
             var warpDirectToScreen = false
             if (warpPass?.isEnabled == true) {
@@ -1917,21 +1934,73 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     }
                 }
                 if (!warpDirectToScreen) {
-                    val warpedTexture = try {
-                        renderGyroEisWarp(
-                            warpPass = warpPass,
-                            sourceTextureId = currentTexId,
-                            width = currentWidth,
-                            height = currentHeight,
-                            frameTimestampNs = currentFrameTimestampNs,
-                        )
-                    } catch (e: Throwable) {
-                        PLog.e(TAG, "Gyro EIS warp failed; falling back to unstabilized preview", e)
-                        drainPendingGlErrors()
-                        0
+                    // Live Photo recording: draw the warp STRAIGHT into the
+                    // live-photo slot FBO. The slot then holds the warped frame
+                    // for the recorder AND is the single texture presented to the
+                    // screen — this removes the intermediate warp FBO composite
+                    // AND the warped->slot copy composite (2 fewer fullscreen
+                    // composites per frame while a Live Photo is recording).
+                    // Quality is unchanged: the encoder still receives the
+                    // per-frame warped frame, just without extra GPU passes.
+                    var warpedToSlot = false
+                    if (liveRecorder != null && liveRecorder.isRecording() &&
+                        cameraFrameUpdated &&
+                        currentFrameTimestampNs > 0L &&
+                        currentFrameTimestampNs > lastLivePhotoFrameTimestampNs &&
+                        (isAutoFocus || !focusPeakingEnabled)
+                    ) {
+                        val slot = acquireLivePhotoSlot(currentWidth, currentHeight)
+                        if (slot != null) {
+                            PerformanceDiagnostics.livePhotoWarpPath = "direct-to-slot"
+                            warpedToSlot = try {
+                                warpPass.draw(
+                                    sourceTextureId = currentTexId,
+                                    width = currentWidth,
+                                    height = currentHeight,
+                                    frameTimestampNs = currentFrameTimestampNs,
+                                    targetFramebuffer = slot.fboId,
+                                )
+                            } catch (e: Throwable) {
+                                PLog.e(
+                                    TAG,
+                                    "Gyro EIS direct warp to live-photo slot failed; falling back to FBO path",
+                                    e,
+                                )
+                                false
+                            }
+                            if (warpedToSlot) {
+                                livePhotoDirectWarpSlot = slot
+                                // The slot texture is now the finished frame:
+                                // present it directly instead of copying again.
+                                currentTexId = slot.textureId
+                            } else {
+                                drainPendingGlErrors()
+                                PerformanceDiagnostics.livePhotoWarpPath = "fbo-copy"
+                                releaseLivePhotoSlot(slot)
+                            }
+                        } else {
+                            PerformanceDiagnostics.livePhotoWarpPath = "fbo-copy"
+                        }
+                    } else if (liveRecorder?.isRecording() == true) {
+                        PerformanceDiagnostics.livePhotoWarpPath = "fbo-copy"
                     }
-                    if (warpedTexture != 0) {
-                        currentTexId = warpedTexture
+                    if (!warpedToSlot) {
+                        val warpedTexture = try {
+                            renderGyroEisWarp(
+                                warpPass = warpPass,
+                                sourceTextureId = currentTexId,
+                                width = currentWidth,
+                                height = currentHeight,
+                                frameTimestampNs = currentFrameTimestampNs,
+                            )
+                        } catch (e: Throwable) {
+                            PLog.e(TAG, "Gyro EIS warp failed; falling back to unstabilized preview", e)
+                            drainPendingGlErrors()
+                            0
+                        }
+                        if (warpedTexture != 0) {
+                            currentTexId = warpedTexture
+                        }
                     }
                 }
             }
@@ -1949,6 +2018,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             }
             if (liveRecorder == null || !liveRecorder.isRecording()) {
                 lastLivePhotoFrameTimestampNs = 0L
+                PerformanceDiagnostics.livePhotoRecording = false
+                PerformanceDiagnostics.livePhotoWarpPath = "-"
+                lastPublishedLivePhotoRecording = false
                 if (liveRecorder == null) {
                     retireLivePhotoSlots()
                     drainRetiredLivePhotoSlots()
@@ -1958,34 +2030,44 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 currentFrameTimestampNs > 0L &&
                 currentFrameTimestampNs > lastLivePhotoFrameTimestampNs
             ) {
-                val slot = acquireLivePhotoSlot(currentWidth, currentHeight)
+                val slot = livePhotoDirectWarpSlot ?: acquireLivePhotoSlot(currentWidth, currentHeight)
                 if (slot != null) {
+                    if (!lastPublishedLivePhotoRecording) {
+                        PerformanceDiagnostics.livePhotoDroppedFrames = 0
+                        PerformanceDiagnostics.livePhotoEncoderFps = 0f
+                    }
+                    lastPublishedLivePhotoRecording = true
+                    PerformanceDiagnostics.livePhotoRecording = true
                     // Live Photo stabilization: use the preview-warped texture
                     // when the preview EIS pass is active, otherwise warp this
                     // frame with the dedicated live-photo realtime pass. The
                     // frame that reaches the encoder is therefore always the
                     // per-frame stabilized one while the engine runs.
-                    val liveWarpPass = resolveLivePhotoWarpPass(liveRecorder)
-                    var liveWarpApplied = false
-                    if (liveWarpPass != null) {
-                        liveWarpApplied = try {
-                            liveWarpPass.draw(
-                                sourceTextureId = outputTexId,
-                                width = currentWidth,
-                                height = currentHeight,
-                                frameTimestampNs = currentFrameTimestampNs,
-                                targetFramebuffer = slot.fboId,
-                            )
-                        } catch (e: Throwable) {
-                            PLog.e(TAG, "Live photo gyro warp failed; frame copied unstabilized", e)
-                            drainPendingGlErrors()
-                            false
+                    if (slot !== livePhotoDirectWarpSlot) {
+                        val liveWarpPass = resolveLivePhotoWarpPass(liveRecorder)
+                        var liveWarpApplied = false
+                        if (liveWarpPass != null) {
+                            liveWarpApplied = try {
+                                liveWarpPass.draw(
+                                    sourceTextureId = outputTexId,
+                                    width = currentWidth,
+                                    height = currentHeight,
+                                    frameTimestampNs = currentFrameTimestampNs,
+                                    targetFramebuffer = slot.fboId,
+                                )
+                            } catch (e: Throwable) {
+                                PLog.e(TAG, "Live photo gyro warp failed; frame copied unstabilized", e)
+                                drainPendingGlErrors()
+                                false
+                            }
+                            if (!liveWarpApplied) drainPendingGlErrors()
                         }
-                        if (!liveWarpApplied) drainPendingGlErrors()
+                        if (!liveWarpApplied) {
+                            drawFboToScreen(slot.fboId, currentWidth, currentHeight, outputTexId)
+                        }
                     }
-                    if (!liveWarpApplied) {
-                        drawFboToScreen(slot.fboId, currentWidth, currentHeight, outputTexId)
-                    }
+                    // else: the preview warp pass already drew straight into this
+                    // slot FBO this frame — no extra composite needed.
                     val sharedDisplay = EGL14.eglGetCurrentDisplay()
                     val sharedContext = EGL14.eglGetCurrentContext()
                     val fenceSync = if (sharedDisplay != EGL14.EGL_NO_DISPLAY) {
@@ -2004,6 +2086,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                         GLES30.glFinish()
                     }
                     lastLivePhotoFrameTimestampNs = currentFrameTimestampNs
+                    livePhotoSubmitPaceMeter.onFrame()
 
                     val applyRotation = getApplyRotation()
                     val isSwapped = applyRotation % 180 != 0
@@ -2035,6 +2118,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                         },
                     )
                 }
+                livePhotoDirectWarpSlot = null
             }
 
             // 峰值对焦仅作用于预览，不进入录制

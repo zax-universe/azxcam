@@ -47,6 +47,7 @@ import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
+import com.hinnka.mycamera.lut.PerformanceDiagnostics
 import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -90,6 +91,8 @@ fun SensorDiagnosticsScreen(
             SensorListSection(context)
             SectionDivider()
             EngineStatusSection(context)
+            SectionDivider()
+            PerformanceSection()
             SectionDivider()
             VendorEisSection(context)
         }
@@ -284,6 +287,72 @@ private fun EngineStatusSection(context: Context) {
                 ok = null,
             )
         }
+    }
+}
+
+@Composable
+private fun PerformanceSection() {
+    // Poll once per second. Values are published by LutRenderer (preview/live
+    // photo render path) and LivePhotoRecorder (encoder) into a volatile
+    // snapshot object — reading here costs nothing and there is no overhead
+    // in normal camera use because the screen is only open manually.
+    var stamp by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            stamp++
+        }
+    }
+    SectionCard(title = stringResource(R.string.sensor_diag_perf_section)) {
+        @Suppress("UNUSED_EXPRESSION")
+        stamp // recomposition trigger
+        val d = PerformanceDiagnostics
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_preview_fps),
+            value = if (d.previewFps > 0f) "%.1f fps".format(d.previewFps) else "-",
+            ok = d.previewFps >= 24f,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_preview_gap),
+            value = if (d.previewMaxGapMs > 0f) "%.1f ms".format(d.previewMaxGapMs) else "-",
+            ok = d.previewMaxGapMs <= 0f || d.previewMaxGapMs <= 50f,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_degrade),
+            value = stringResource(
+                R.string.sensor_diag_perf_degrade_level,
+                d.previewDegradeLevel,
+            ),
+        )
+        SectionDivider()
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_live_photo),
+            value = if (d.livePhotoRecording) {
+                stringResource(R.string.sensor_diag_perf_recording)
+            } else {
+                stringResource(R.string.sensor_diag_perf_idle)
+            },
+            ok = null,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_warp_path),
+            value = d.livePhotoWarpPath,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_submit_fps),
+            value = if (d.livePhotoSubmitFps > 0f) "%.1f fps".format(d.livePhotoSubmitFps) else "-",
+            ok = !d.livePhotoRecording || d.livePhotoSubmitFps >= 24f,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_encoder_fps),
+            value = if (d.livePhotoEncoderFps > 0f) "%.1f fps".format(d.livePhotoEncoderFps) else "-",
+            ok = !d.livePhotoRecording || d.livePhotoEncoderFps >= 24f,
+        )
+        StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_dropped),
+            value = d.livePhotoDroppedFrames.toString(),
+            ok = d.livePhotoDroppedFrames == 0L,
+        )
     }
 }
 

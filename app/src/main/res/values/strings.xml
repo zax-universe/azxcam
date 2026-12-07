@@ -1657,5 +1657,17 @@
     <string name="sensor_diag_vendor_family">Vendor family</string>
     <string name="sensor_diag_detected_keys">Detected keys</string>
     <string name="sensor_diag_keys_none">none (generic mode)</string>
+    <string name="sensor_diag_perf_section">Performance (live)</string>
+    <string name="sensor_diag_perf_preview_fps">Preview fps</string>
+    <string name="sensor_diag_perf_preview_gap">Max frame gap</string>
+    <string name="sensor_diag_perf_degrade">Preview quality level</string>
+    <string name="sensor_diag_perf_degrade_level">level %1$d (0 = full)</string>
+    <string name="sensor_diag_perf_live_photo">Live photo</string>
+    <string name="sensor_diag_perf_recording">RECORDING</string>
+    <string name="sensor_diag_perf_idle">idle</string>
+    <string name="sensor_diag_perf_warp_path">Warp path</string>
+    <string name="sensor_diag_perf_submit_fps">Live photo frame fps</string>
+    <string name="sensor_diag_perf_encoder_fps">Encoder fps</string>
+    <string name="sensor_diag_perf_dropped">Dropped frames</string>
     <string name="eis_unavailable">EIS unavailable</string>
 </resources>

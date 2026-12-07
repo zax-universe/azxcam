@@ -23,6 +23,10 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
     private var maxFrameGapMs = 0f
     private var fpsEma = 0f
 
+    /** Max inter-frame gap (ms) observed in the last completed window. */
+    var lastWindowMaxGapMs: Float = 0f
+        private set
+
     /** FPS of the last completed window (logged value), 0 before the first window. */
     var lastWindowFps: Float = 0f
         private set
@@ -51,6 +55,7 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
         if (windowNs >= WINDOW_NS) {
             val fps = windowFrames * 1_000_000_000f / windowNs
             lastWindowFps = fps
+            lastWindowMaxGapMs = maxFrameGapMs
             windowCount++
             fpsEma = if (fpsEma <= 0f) fps else fpsEma + (fps - fpsEma) * 0.5f
             currentFps = fpsEma
@@ -79,6 +84,53 @@ class FramePaceMeter(private val source: String, private val targetFps: Int = 30
         lastWindowFps = 0f
         currentFps = 0f
         fpsEma = 0f
+        lastWindowMaxGapMs = 0f
         // windowCount intentionally NOT reset: consumers key off fresh samples only.
+    }
+}
+
+/**
+ * In-app performance diagnostics snapshot, shown live (1 s poll) on the
+ * Sensor/Performance diagnostics screen so the user can see preview fps,
+ * frame gaps and Live Photo pipeline status WITHOUT adb/logcat.
+ *
+ * Producers publish cheaply (once per completed 2 s pace window, or once per
+ * state change); the screen only reads. Zero overhead in normal camera use
+ * because publishing happens inside code paths that already run.
+ */
+object PerformanceDiagnostics {
+    /** fps preview aktual (EMA dari FramePaceMeter preview, per jendela 2s). */
+    @Volatile var previewFps: Float = 0f
+
+    /** Max gap antar frame preview (ms) pada jendela terakhir. */
+    @Volatile var previewMaxGapMs: Float = 0f
+
+    /** Level degradasi kualitas preview adaptif (0 normal). */
+    @Volatile var previewDegradeLevel: Int = 0
+
+    /** fps frame yang disubmit ke encoder Live Photo (dihitung di LutRenderer). */
+    @Volatile var livePhotoSubmitFps: Float = 0f
+
+    /** Jumlah frame Live Photo yang ditolak encoder (dropped). */
+    @Volatile var livePhotoDroppedFrames: Long = 0L
+
+    /** fps keluaran encoder Live Photo. */
+    @Volatile var livePhotoEncoderFps: Float = 0f
+
+    /** Status jalur warp Live Photo saat ini ("direct-to-slot" / "fbo-copy" / "-"). */
+    @Volatile var livePhotoWarpPath: String = "-"
+
+    /** True ketika Live Photo sedang merekam. */
+    @Volatile var livePhotoRecording: Boolean = false
+
+    fun reset() {
+        previewFps = 0f
+        previewMaxGapMs = 0f
+        previewDegradeLevel = 0
+        livePhotoSubmitFps = 0f
+        livePhotoDroppedFrames = 0L
+        livePhotoEncoderFps = 0f
+        livePhotoWarpPath = "-"
+        livePhotoRecording = false
     }
 }
