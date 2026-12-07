@@ -265,17 +265,24 @@ class StabilizationEngine private constructor(
     private val sensorThread = HandlerThread("GyroStabilizerThread").apply { start() }
     private val sensorHandler = Handler(sensorThread.looper)
 
-    private val samples = ArrayDeque<Sample>()
+    /** Number of orientation samples received since start(); replaces the unused Sample deque. */
+    @Volatile private var sampleCount = 0
     private val lock = Any()
 
     /** Gap (measured - smoothed) history so the warp uses the frame's own timestamp, not "now". */
-    private class GapSample(val t: Long, val yaw: Float, val pitch: Float, val roll: Float)
-    private val gapHistory = ArrayDeque<GapSample>()
+    private val gapT = LongArray(MAX_SAMPLES)
+    private val gapYaw = FloatArray(MAX_SAMPLES)
+    private val gapPitch = FloatArray(MAX_SAMPLES)
+    private val gapRoll = FloatArray(MAX_SAMPLES)
+    private var gapHead = 0
+    private var gapCount = 0
     private val gapTmp = Orientation(0f, 0f, 0f)
 
     private fun pushGap(t: Long, yaw: Float, pitch: Float, roll: Float) {
-        gapHistory.addLast(GapSample(t, yaw, pitch, roll))
-        while (gapHistory.size > MAX_SAMPLES) gapHistory.removeFirst()
+        val i = gapHead
+        gapT[i] = t; gapYaw[i] = yaw; gapPitch[i] = pitch; gapRoll[i] = roll
+        gapHead = if (i + 1 == MAX_SAMPLES) 0 else i + 1
+        if (gapCount < MAX_SAMPLES) gapCount++
     }
 
     // ---- sensor rate measurement (for diagnostics screen + verification) ----
@@ -505,19 +512,11 @@ class StabilizationEngine private constructor(
     private val gyroListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
-            val (wx, wy, wz) = when (event.sensor.type) {
-                Sensor.TYPE_GYROSCOPE_UNCALIBRATED ->
-                    if (event.values.size >= 6) {
-                        Triple(
-                            event.values[0] - event.values[3],
-                            event.values[1] - event.values[4],
-                            event.values[2] - event.values[5],
-                        )
-                    } else {
-                        Triple(event.values[0], event.values[1], event.values[2])
-                    }
-                else -> Triple(event.values[0], event.values[1], event.values[2])
-            }
+            val v = event.values
+            val subtractBias = event.sensor.type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED && v.size >= 6
+            val wx = if (subtractBias) v[0] - v[3] else v[0]
+            val wy = if (subtractBias) v[1] - v[4] else v[1]
+            val wz = if (subtractBias) v[2] - v[5] else v[2]
             val t = event.timestamp
             trackSampleRate(t)
             synchronized(lock) {
@@ -532,8 +531,7 @@ class StabilizationEngine private constructor(
                     )
                 }
                 lastSampleNs = t
-                samples.addLast(Sample(t, wx, wy, wz))
-                while (samples.size > MAX_SAMPLES) samples.removeFirst()
+                if (sampleCount < Int.MAX_VALUE) sampleCount++
             }
         }
 
@@ -613,11 +611,7 @@ class StabilizationEngine private constructor(
                         val omega = 1f / adaptiveTau()
                         val s = smoothedOrientation
                         val o = currentOrientation
-                        val (py, vy) = springStep(s.yaw, smoothVel[0], o.yaw - s.yaw, omega, dt)
-                        val (pp, vp) = springStep(s.pitch, smoothVel[1], o.pitch - s.pitch, omega, dt)
-                        val (pr, vr) = springStep(s.roll, smoothVel[2], o.roll - s.roll, omega, dt)
-                        smoothVel[0] = vy; smoothVel[1] = vp; smoothVel[2] = vr
-                        s.yaw = py; s.pitch = pp; s.roll = pr
+                        springAxes(s, o, omega, dt)
                     }
                     if (horizonGate > 0f) {
                         // Fast gravity roll filter (tau 0.01 s), weighted by the gate.
@@ -711,10 +705,22 @@ class StabilizationEngine private constructor(
      * the target and swung back. A critically damped second-order filter
      * reaches the target as fast as possible without ever passing it.
      */
-    private fun springStep(pos: Float, vel: Float, err: Float, omega: Float, dt: Float): Pair<Float, Float> {
+    private val springOut = FloatArray(2)
+
+    /** One spring step written to [springOut] as (position, velocity); no Pair/boxing. */
+    private fun springStep(pos: Float, vel: Float, err: Float, omega: Float, dt: Float) {
         val nv = vel + (err * omega * omega - 2f * omega * vel) * dt
-        val np = pos + nv * dt
-        return np to nv
+        springOut[0] = pos + nv * dt
+        springOut[1] = nv
+    }
+
+    private fun springAxes(s: Orientation, o: Orientation, omega: Float, dt: Float) {
+        springStep(s.yaw, smoothVel[0], o.yaw - s.yaw, omega, dt)
+        s.yaw = springOut[0]; smoothVel[0] = springOut[1]
+        springStep(s.pitch, smoothVel[1], o.pitch - s.pitch, omega, dt)
+        s.pitch = springOut[0]; smoothVel[1] = springOut[1]
+        springStep(s.roll, smoothVel[2], o.roll - s.roll, omega, dt)
+        s.roll = springOut[0]; smoothVel[2] = springOut[1]
     }
 
     /**
@@ -737,11 +743,7 @@ class StabilizationEngine private constructor(
         o.roll += wz * dt
 
         val s = smoothedOrientation
-        var (py, vy) = springStep(s.yaw, smoothVel[0], o.yaw - s.yaw, omega, dt)
-        var (pp, vp) = springStep(s.pitch, smoothVel[1], o.pitch - s.pitch, omega, dt)
-        var (pr, vr) = springStep(s.roll, smoothVel[2], o.roll - s.roll, omega, dt)
-        smoothVel[0] = vy; smoothVel[1] = vp; smoothVel[2] = vr
-        s.yaw = py; s.pitch = pp; s.roll = pr
+        springAxes(s, o, omega, dt)
         if (s.yaw.isNaN() || s.pitch.isNaN() || s.roll.isNaN()) {
             s.yaw = o.yaw; s.pitch = o.pitch; s.roll = o.roll
             smoothVel[0] = 0f; smoothVel[1] = 0f; smoothVel[2] = 0f
@@ -803,45 +805,45 @@ class StabilizationEngine private constructor(
         out.roll = dz * s
     }
 
-    private fun correctionAt(tNs: Long): Orientation {
-        val c = Orientation(0f, 0f, 0f)
+    private fun correctionInto(tNs: Long, c: Orientation) {
         synchronized(lock) {
-            // Interpolate the gap history at the requested time (frame / strip time).
-            if (tNs > 0L && gapHistory.size >= 2) {
-                var prev: GapSample? = null
-                val it = gapHistory.descendingIterator()
-                while (it.hasNext()) {
-                    val g = it.next()
-                    if (g.t <= tNs) {
-                        val next = prev
-                        if (next == null || next.t == g.t) {
-                            c.yaw = g.yaw; c.pitch = g.pitch; c.roll = g.roll
+            if (tNs > 0L && gapCount >= 2) {
+                // Walk back from the newest sample to the first one at/before tNs, then lerp.
+                var newer = -1
+                var k = 0
+                while (k < gapCount) {
+                    val idx = (gapHead - 1 - k + MAX_SAMPLES) % MAX_SAMPLES
+                    if (gapT[idx] <= tNs) {
+                        if (newer < 0 || gapT[newer] == gapT[idx]) {
+                            c.yaw = gapYaw[idx]; c.pitch = gapPitch[idx]; c.roll = gapRoll[idx]
                         } else {
-                            val a = (tNs - g.t).toFloat() / (next.t - g.t).toFloat()
-                            c.yaw = g.yaw + (next.yaw - g.yaw) * a
-                            c.pitch = g.pitch + (next.pitch - g.pitch) * a
-                            c.roll = g.roll + (next.roll - g.roll) * a
+                            val a = (tNs - gapT[idx]).toFloat() / (gapT[newer] - gapT[idx]).toFloat()
+                            c.yaw = gapYaw[idx] + (gapYaw[newer] - gapYaw[idx]) * a
+                            c.pitch = gapPitch[idx] + (gapPitch[newer] - gapPitch[idx]) * a
+                            c.roll = gapRoll[idx] + (gapRoll[newer] - gapRoll[idx]) * a
                         }
-                        return c
+                        return
                     }
-                    prev = g
+                    newer = idx
+                    k++
                 }
-                prev?.let { c.yaw = it.yaw; c.pitch = it.pitch; c.roll = it.roll }
-                return c
+                if (newer >= 0) {
+                    c.yaw = gapYaw[newer]; c.pitch = gapPitch[newer]; c.roll = gapRoll[newer]
+                }
+                return
             }
             // Fallback (no timestamp / no history yet): latest state.
             when (orientationTier) {
                 OrientationTier.QUATERNION -> quaternionDeltaEuler(c)
                 else -> {
-                    val s = smoothedOrientation
+                    val sm = smoothedOrientation
                     val o = currentOrientation
-                    c.yaw = o.yaw - s.yaw
-                    c.pitch = o.pitch - s.pitch
-                    c.roll = o.roll - s.roll
+                    c.yaw = o.yaw - sm.yaw
+                    c.pitch = o.pitch - sm.pitch
+                    c.roll = o.roll - sm.roll
                 }
             }
         }
-        return c
     }
 
     /**
@@ -862,13 +864,15 @@ class StabilizationEngine private constructor(
      * the noise deadband and only [CORRECTION_GAIN] (85%) of the computed
      * correction is applied — the remainder stays as intentional camera motion.
      */
-    private fun orientationToShift(o: Orientation): Pair<Float, Float> {
+    private fun shiftX(o: Orientation): Float {
         val halfFov = horizontalFovRad / 2f
         val yaw = deadband(o.yaw)
-        val pitch = deadband(o.pitch)
-        val x = (atan2(sin(yaw), cos(yaw)) / (2f * tan(halfFov))).coerceIn(-0.5f, 0.5f)
-        val y = (pitch / (2f * tan(halfFov))).coerceIn(-0.5f, 0.5f)
-        return x * CORRECTION_GAIN to y * CORRECTION_GAIN
+        return (atan2(sin(yaw), cos(yaw)) / (2f * tan(halfFov))).coerceIn(-0.5f, 0.5f) * CORRECTION_GAIN
+    }
+
+    private fun shiftY(o: Orientation): Float {
+        val halfFov = horizontalFovRad / 2f
+        return (deadband(o.pitch) / (2f * tan(halfFov))).coerceIn(-0.5f, 0.5f) * CORRECTION_GAIN
     }
 
     /** Rotation component used by the warp, honoring Horizon Lock modes. */
@@ -949,13 +953,15 @@ class StabilizationEngine private constructor(
         if (!running) return null
         val t = synchronized(lock) {
             when {
-                samples.isEmpty() && orientationTier == OrientationTier.GYRO_INTEGRATION -> return null
+                sampleCount == 0 && orientationTier == OrientationTier.GYRO_INTEGRATION -> return null
                 else -> lastSampleNs
             }
         }
         val queryNs = resolveQueryTime(frameTimestampNs, t)
-        val corr = correctionAt(queryNs)
-        var (dx, dy) = orientationToShift(corr)
+        val corr = Orientation(0f, 0f, 0f)
+        correctionInto(queryNs, corr)
+        var dx = shiftX(corr)
+        var dy = shiftY(corr)
         val rotation = rotationCorrection(corr) * strength
         dx *= strength
         dy *= strength
@@ -990,15 +996,24 @@ class StabilizationEngine private constructor(
      * or null when no orientation data is available.
      */
     fun computeStripTransforms(frameTimestampNs: Long, stripCount: Int): FloatArray? {
-        if (!running) return null
+        val out = FloatArray(stripCount * 3)
+        return if (computeStripTransforms(frameTimestampNs, stripCount, out)) out else null
+    }
+
+    /**
+     * Allocation-free variant: writes [stripCount]*3 floats into [out] (caller-owned, so the
+     * preview and encoder threads, which share this engine, never share a scratch array).
+     */
+    fun computeStripTransforms(frameTimestampNs: Long, stripCount: Int, out: FloatArray): Boolean {
+        if (!running || out.size < stripCount * 3) return false
         val lastNs = synchronized(lock) {
-            if (samples.isEmpty() && orientationTier == OrientationTier.GYRO_INTEGRATION) {
-                return null
+            if (sampleCount == 0 && orientationTier == OrientationTier.GYRO_INTEGRATION) {
+                return false
             }
             lastSampleNs
         }
         val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
-        val out = FloatArray(stripCount * 3)
+        val corr = Orientation(0f, 0f, 0f)
         val effectiveCrop = effectiveCropScale
         val margin = 0.5f * (1f - 1f / effectiveCrop)
         val vendorRotGain = if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f
@@ -1008,8 +1023,9 @@ class StabilizationEngine private constructor(
             // Row 0 is read first: it happens closest to the frame timestamp,
             // later rows trail by up to readoutTimeNs.
             val rowNs = queryNs + ((rowFraction - 0.5f) * readoutTimeNs).toLong()
-            val corr = correctionAt(rowNs)
-            var (dx, dy) = orientationToShift(corr)
+            correctionInto(rowNs, corr)
+            var dx = shiftX(corr)
+            var dy = shiftY(corr)
             dx *= strength
             dy *= strength
             if (vendorEisActive) {
@@ -1026,7 +1042,7 @@ class StabilizationEngine private constructor(
             out[i * 3 + 2] = rotationCorrection(corr) * strength * vendorRotGain
         }
         recordMagnitude(frameTimestampNs, out[0], out[1], out[2], anyClamped)
-        return out
+        return true
     }
 
     /** Clamps/anchors the frame timestamp onto the sensor sample timeline. */
@@ -1051,8 +1067,8 @@ class StabilizationEngine private constructor(
             OrientationTier.GRAVITY_FALLBACK -> accelListener
         }
         synchronized(lock) {
-            samples.clear()
-            gapHistory.clear()
+            sampleCount = 0
+            gapHead = 0; gapCount = 0
             currentOrientation = Orientation(0f, 0f, 0f)
             smoothedOrientation = Orientation(0f, 0f, 0f)
             resetQuat(qMeasured)
@@ -1117,7 +1133,7 @@ class StabilizationEngine private constructor(
         // Keep the accel listener registered only while Horizon Lock is active;
         // unregistering is safe either way and start() re-registers as needed.
         accelerometerSensor?.let { sensorManager.unregisterListener(accelListener, it) }
-        synchronized(lock) { samples.clear() }
+        synchronized(lock) { sampleCount = 0 }
         PLog.i(TAG, "Real-time gyro EIS stopped")
     }
 

@@ -169,7 +169,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 lastThrottledRenderNs = 0L
                 PLog.i(TAG, "Preview degrade level -> $previewDegradeLevel (fps recovered: $fps)")
             }
-            previewDegradeLevel > 0 && windowsSinceDegradeChange >= degradeProbeIntervalWindows -> {
+            previewDegradeLevel > 0 && windowsSinceDegradeChange >= degradeProbeIntervalWindows &&
+                livePhotoRecorder?.isRecording() != true -> {
                 // Probe: step one level back up and watch the next window. Needed because at
                 // level 2 the throttle itself caps the measured fps below the recovery bar.
                 previewDegradeLevel--

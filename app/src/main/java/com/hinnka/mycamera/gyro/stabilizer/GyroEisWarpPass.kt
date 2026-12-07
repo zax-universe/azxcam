@@ -356,10 +356,7 @@ void main() {
                 updatePacing(nowElapsedNs, skipped = true)
                 return false
             }
-            val strips = engine.computeStripTransforms(frameTimestampNs, activeStripCount)
-            if (strips != null) {
-                System.arraycopy(strips, 0, stripParams, 0, stripParams.size)
-            } else {
+            if (!engine.computeStripTransforms(frameTimestampNs, activeStripCount, stripParams)) {
                 // No orientation sample yet: still draw (identity shift, same crop) so the
                 // framing never changes between the first frames and the stabilized ones.
                 java.util.Arrays.fill(stripParams, 0f)
