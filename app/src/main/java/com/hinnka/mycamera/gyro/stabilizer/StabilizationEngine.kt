@@ -1371,7 +1371,7 @@ class StabilizationEngine private constructor(
     }
 
     /** 3 s stall watchdog: if the registered sensor delivers nothing, try the next candidate. */
-    private val stallWatchdog = Runnable {
+    private val stallWatchdog: Runnable = Runnable {
         if (!running) return@Runnable
         val n = synchronized(lock) { sampleCount }
         if (n > 0) return@Runnable
