@@ -3053,7 +3053,7 @@ class Camera2Controller(private val context: Context) {
         // Feed the true horizontal FOV (focal mm + sensor physical size) to the gyro-EIS
         // engine so the warp margin matches the real lens, not the 60° default.
         runCatching {
-            val fovCharacteristics = getCameraCharacteristicsOrNull(outputPhysicalCameraId.ifEmpty { openCameraId }, "Gyro EIS FOV")
+            val fovCharacteristics = getCameraCharacteristicsOrNull(outputPhysicalCameraId ?: openCameraId, "Gyro EIS FOV")
             ContentRepository.getInstance(context).gyroEisEngine.setFovFromCharacteristics(fovCharacteristics)
         }
 
