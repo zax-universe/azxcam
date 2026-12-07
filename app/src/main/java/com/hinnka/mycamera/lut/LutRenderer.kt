@@ -84,7 +84,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
 
     private val colorProgramCache = PreviewColorProgramCache()
     private val rawPreviewDemosaic = RawPreviewDemosaicGl()
-    private val rawPreviewEngine = RawForwardPreviewEngineGl(appContext) { onRequestRender?.invoke() }
+    private val rawPreviewEngine = RawForwardPreviewEngineGl(appContext) { requestRenderCoalesced() }
     private val rawPreviewStabilization = RawPreviewStabilizationGl()
     private val adaptivePreview = RawAdaptivePreviewGl(appContext)
     private val mgcEisRenderer = MgcEisRenderer(TAG)
@@ -103,13 +103,15 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private var previewDegradeLevel = 0 // 0 normal, 1 single-layer, 2 minimal+throttle
     private var lastSeenPaceWindow = 0L
     private var lastThrottledRenderNs = 0L
-    private val PREVIEW_THROTTLE_INTERVAL_NS = 1_000_000_000L / 24L
+    // 1/30 s: admits every second camera frame at 30 fps (~15 fps was the old
+    // 1/24 s gate's accidental output). Level 2 also probes recovery upward.
+    private val PREVIEW_THROTTLE_INTERVAL_NS = 1_000_000_000L / 30L
 
-    // Degrade hysteresis. Level 2 throttles redraws; because camera frames arrive every
-    // 33.3 ms, a 41.7 ms (1/24 s) gate admits only every 2nd frame (~15 fps) and the
-    // measured fps can then never reach the 28.5 fps recovery threshold -> the level was
-    // a terminal state. Recovery is now by timed probing with exponential backoff, and the
-    // first windows after start-up (shader compile, FBO alloc) are ignored.
+    // Degrade hysteresis. Level 2 throttles redraws to every 2nd camera frame
+    // (30 fps camera -> ~15 fps preview, which is the intended floor, not a bug);
+    // measured fps can then never reach the 28.5 fps recovery bar, so recovery is
+    // by timed probing with exponential backoff, and the first windows after
+    // start-up (shader compile, FBO alloc) are ignored.
     private var paceWindowsSeen = 0
     private var windowsSinceDegradeChange = 0
     private var degradeProbeIntervalWindows = 5
@@ -119,6 +121,33 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private val previewIdentityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val previewFullCropRect = floatArrayOf(0f, 0f, 1f, 1f)
     private val livePhotoRotationMatrix = FloatArray(16)
+
+    // ===== Coalesced requestRender (P0-e) =====
+    // Frame-available listeners and stabilization callbacks can fire several
+    // times between two vsyncs; each fire used to queue its own onDrawFrame.
+    // The dirty flag admits at most ONE queued render until the GL thread
+    // actually starts drawing it, and the per-camera-timestamp guard below
+    // (lastDrawnCameraFrameTimestampNs) keeps the admitted draw to one per
+    // camera frame.
+    private val renderRequestQueued = AtomicBoolean(false)
+
+    private fun requestRenderCoalesced() {
+        if (!renderRequestQueued.compareAndSet(false, true)) return
+        onRequestRender?.invoke()
+    }
+
+    /** True when the preview loop is measurably janky (skip metering/eye-focus sampling). */
+    private fun previewPaceJanky(): Boolean {
+        val fps = previewPaceMeter.currentFps
+        return fps > 0f && fps < 24f
+    }
+
+    private fun isNonFlagshipTier(): Boolean = try {
+        com.hinnka.mycamera.utils.DeviceTier.tier !=
+            com.hinnka.mycamera.utils.DeviceTier.Tier.FLAGSHIP
+    } catch (_: Throwable) {
+        false
+    }
 
     // Per-frame uniform caches (identity-keyed): no FloatArray churn per color pass.
     private var lchCacheParams: com.hinnka.mycamera.model.ColorRecipeParams? = null
@@ -187,7 +216,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    /** True when preview redraws must be paced down (level 2): max ~24 preview fps. */
+    /** True when preview redraws must be paced down (level 2): max ~15 preview fps (every 2nd camera frame at 30 fps). */
     private fun shouldThrottlePreviewRender(nowNs: Long): Boolean {
         // Live Photo frames are cut from this very render loop: dropping every 2nd camera
         // frame here halves the frame rate of the saved clip (and makes it uneven), so never
@@ -203,10 +232,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private var sharedRgbChannel: SharedEisRgbFrameChannel? = null
     private var sharedRgbConsumer: SharedEisRgbFrameChannel.Consumer? = null
     private var previewYuvChannel: PreviewYuvFrameChannel? = null
-    private val previewYuvFrameAvailable: () -> Unit = { onRequestRender?.invoke() }
+    private val previewYuvFrameAvailable: () -> Unit = { requestRenderCoalesced() }
     private val previewYuvMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private var previewRawChannel: PreviewRawFrameChannel? = null
-    private val previewRawFrameAvailable: () -> Unit = { onRequestRender?.invoke() }
+    private val previewRawFrameAvailable: () -> Unit = { requestRenderCoalesced() }
 
     private data class PreviewCaptureRequest(
         val width: Int,
@@ -759,7 +788,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 if (previewStabilizationUseCase == null ||
                     stabilizationCoordinator?.isCurrentCameraSupported != true
                 ) {
-                    // Level 2 degrade: pace preview redraws to ~24fps so the GPU
+                    // Level 2 degrade: pace preview redraws to ~15fps (every 2nd camera frame) so the GPU
                     // keeps servicing the encoder; frameAvailable stays set so the
                     // next admitted render always picks up the latest frame.
                     val nowNs = System.nanoTime()
@@ -767,7 +796,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                         return@setOnFrameAvailableListener
                     }
                     lastThrottledRenderNs = nowNs
-                    onRequestRender?.invoke()
+                    requestRenderCoalesced()
                 }
             }
         }
@@ -1620,6 +1649,9 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
      * 绘制帧
      */
     override fun onDrawFrame(gl: GL10?) {
+        // The render request has been picked up; subsequent listener fires may
+        // queue a new one (coalesced) until the next draw actually starts.
+        renderRequestQueued.set(false)
         if (renderingPaused) return
         if (viewportWidth <= 0 || viewportHeight <= 0) return
         previewTiming?.beginFrame()
@@ -1664,6 +1696,13 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         previewYuvChannel?.take()?.let { frame ->
             if (rawActive || delayedStabilizationEnabled) {
                 // Discard an ordinary frame queued before the shared input switched to EIS.
+                frame.close()
+            } else if (oesFrameUpdated) {
+                // P0-a: normal photo preview must stay zero-copy. A fresh OES frame
+                // (SurfaceTexture.updateTexImage) is already bound as the camera
+                // texture, so the shared YUV lease is released without the YUV->RGB
+                // conversion pass. YUV is only converted when no OES frame arrived
+                // this render (camera configured with a YUV-only preview output).
                 frame.close()
             } else if (usePreviewYuvFrame(frame)) {
                 yuvFrameUpdated = true
@@ -1736,7 +1775,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     }
                 }
                 if ((session?.pendingResultCount() ?: 0) > 0) {
-                    onRequestRender?.invoke()
+                    requestRenderCoalesced()
                 }
             }
             if (currentCameraTextureSource != PreviewColorTextureSource.TEXTURE_2D) {
@@ -1769,8 +1808,14 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         }
 
         val liveRecorder = livePhotoRecorder
-        // Lite mode renders these inside the colour pass instead of as separate passes.
-        val fullPostProcess = !previewLiteEffectsEnabled
+        // P0-b: preview budget is <=2 fullscreen passes on MID/ENTRY. There the
+        // preview always uses the "lite" colour programme (halation/bloom/soft
+        // light/grain folded into the colour pass) and never runs the clarity
+        // pyramid or the HDF/bloom diffusion chain. FLAGSHIP keeps the user
+        // toggle; capture and video render the full chain on every tier.
+        val nonFlagshipTier = isNonFlagshipTier()
+        val liteEffectsForPreview = previewLiteEffectsEnabled || nonFlagshipTier
+        val fullPostProcess = !liteEffectsForPreview
         val hdfEnabled = fullPostProcess && halation > 0.001f
         val halationEnabled = fullPostProcess && redHalation > 0.001f
         val bloomEnabled = fullPostProcess && bloom > 0.001f
@@ -1782,14 +1827,18 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             !(lutEnabled && currentLutConfig != null)
         val filmGrainEnabled = fullPostProcess && filmGrain > 0.001f && !preLogFilmGrainEnabled
         val postProcessEffectEnabled = hdfEnabled || halationEnabled || bloomEnabled || softLightEnabled
-        // Degrade level >=1 (applied below via hasBaselineLayer): preview drops
-        // the baseline color layer so the whole chain becomes ONE color pass
-        // (creative only). Capture/video unaffected.
+        // Baseline+creative are two colour passes. The program carries ONE LUT
+        // texture, so the merge can only be "creative wins"; on MID/ENTRY the
+        // baseline layer is therefore skipped in preview (single colour pass +
+        // one screen copy = 2 passes). Same rule at degrade level >=1. Capture
+        // and video still composite both layers.
         val eyeFocusSamplingNeeded = onEyeFocusInputAvailable != null &&
             !isEyeFocusBusy &&
-            previewDegradeLevel < 2
+            previewDegradeLevel < 2 &&
+            !previewPaceJanky()
         val hasBaselineLayer = hasBaselineLayer() && !suppressBaselineLayerForVideoLog &&
-            previewDegradeLevel < 1
+            previewDegradeLevel < 1 &&
+            !nonFlagshipTier
         val hasCreativeLayer = hasCreativeLayer()
         val hasDualLayer = hasBaselineLayer && hasCreativeLayer
         uploadPendingCurveTextures()
@@ -2173,7 +2222,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 finalDisplayHeight = finalDisplayHeight,
                 compositeFinalDisplay = needsHdfCompositeForSampling
             )
-            if (meteringEnabled) {
+            if (meteringEnabled && !previewPaceJanky()) {
                 runMeteringInternal(
                     sourceTextureId = finalDisplayTextureId,
                     sourceWidth = finalDisplayWidth,
@@ -2291,7 +2340,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 }
             }
         }
-        if (session.pendingResultCount() > 0) onRequestRender?.invoke()
+        if (session.pendingResultCount() > 0) requestRenderCoalesced()
     }
 
     private fun presentRawTexture(texture: Int, width: Int, height: Int, timestampNs: Long, matrix: FloatArray) {
@@ -2363,7 +2412,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         if (sharedRgbChannel === channel) return
         sharedRgbConsumer?.close()
         sharedRgbChannel = channel
-        sharedRgbConsumer = channel?.openConsumer { onRequestRender?.invoke() }
+        sharedRgbConsumer = channel?.openConsumer { requestRenderCoalesced() }
     }
 
     private fun useCurrentOesFrame() {
@@ -2546,8 +2595,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 ?: if (currentCameraTextureSource == PreviewColorTextureSource.EXTERNAL_OES) previewHeight else height,
         )
 
-        // 测光和直方图（按需）
-        if (fboId == 0 && meteringEnabled) {
+        // 测光和直方图（按需）— skipped while the preview loop is janky; the
+        // throttled PBO readback + off-GL-thread calculation resume when the
+        // pace recovers.
+        if (fboId == 0 && meteringEnabled && !previewPaceJanky()) {
             runMeteringInternal()
         }
 
@@ -3538,7 +3589,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     frameWidth = stabilizationInputWidth,
                     frameHeight = stabilizationInputHeight,
                     lookaheadFrames = previewStabilizationLookahead,
-                    onFrameAvailable = { onRequestRender?.invoke() },
+                    onFrameAvailable = { requestRenderCoalesced() },
                 )
             }
         } catch (e: Throwable) {
