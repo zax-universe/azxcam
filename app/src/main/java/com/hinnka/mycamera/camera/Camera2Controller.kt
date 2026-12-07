@@ -30,6 +30,7 @@ import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.hinnka.mycamera.data.RawTuningConfiguration
 import com.hinnka.mycamera.data.ContentRepository
+import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
 import com.hinnka.mycamera.raw.RawEnginePreviewSource
 import com.hinnka.mycamera.raw.RawCameraCalibration
@@ -4885,7 +4886,7 @@ class Camera2Controller(private val context: Context) {
         applyFlashSettings(builder, currentState, isCapture, useStillFlashTrigger)
 
         // 4. 变焦设置
-        applyZoomSettings(builder, currentState)
+        applyZoomSettings(builder, currentState, isCapture)
 
         // 5. 对焦设置
         applyFocusSettings(builder, currentState)
@@ -5819,6 +5820,7 @@ class Camera2Controller(private val context: Context) {
     private fun applyZoomSettings(
         builder: CaptureRequest.Builder,
         state: CameraState,
+        isCapture: Boolean = false,
     ) {
         val openCameraId = getActiveOpenCameraId()
         if (openCameraId.isEmpty()) return
@@ -5829,10 +5831,27 @@ class Camera2Controller(private val context: Context) {
             val zoomRatioRange = characteristics.readMetadataOrNull(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             val activeRect = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
 
+            // Stills must frame like the stabilized preview: fold the gyro-EIS
+            // preview crop (1.3x-1.5x warp margin) into the capture zoom so the
+            // sensor-level crop of the photo matches what the viewfinder shows.
+            // Preview requests keep their own zoom; the warp crops the preview
+            // on the GPU instead, so this must NOT touch the preview builder.
+            val requestedRatio = clampZoomRatio(state.zoomRatio, camera, characteristics, zoomRatioRange)
+            val eisCropScale = if (isCapture) resolveGyroEisPreviewCropScale(state) else 1f
+            val combinedRatio = clampZoomRatio(requestedRatio * eisCropScale, camera, characteristics, zoomRatioRange)
+            if (isCapture && eisCropScale > 1f) {
+                PLog.i(
+                    TAG,
+                    "Still-capture EIS crop: previewZoom=$requestedRatio eisCrop=%.2f " +
+                        "captureZoom=$combinedRatio (sensor crop matches stabilized preview)"
+                        .format(eisCropScale)
+                )
+            }
+
             applyZoomRequestSettings(
                 builder = builder,
                 camera = camera,
-                zoomRatio = clampZoomRatio(state.zoomRatio, camera, characteristics, zoomRatioRange),
+                zoomRatio = combinedRatio,
                 activeRect = activeRect,
                 zoomRatioRange = zoomRatioRange,
                 resetCropAtUnitZoom = false
@@ -7209,8 +7228,18 @@ class Camera2Controller(private val context: Context) {
             val characteristics = resolveZoomRequestCharacteristics(openCameraId)
             val zoomRatioRange = characteristics.readMetadataOrNull(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
             val clampedRatio = clampZoomRatio(requestedRatio, camera, characteristics, zoomRatioRange)
+            // Keep user zoom within (sensor max / EIS preview crop) so the still
+            // capture (which folds the EIS crop into its sensor zoom) never has
+            // to clamp differently than the preview — preview and photo stay
+            // framed identically even at maximum zoom.
+            val eisCropScale = resolveGyroEisPreviewCropScale(requestedState)
+            val effectiveRatio = if (eisCropScale > 1f) {
+                clampedRatio.coerceAtMost(clampedRatio.coerceAtLeast(1f) / eisCropScale)
+            } else {
+                clampedRatio
+            }
 
-            _state.value = _state.value.copy(zoomRatio = clampedRatio)
+            _state.value = _state.value.copy(zoomRatio = effectiveRatio)
             if (recreateSessionForPhysicalZoomIfNeeded(_state.value)) {
                 PLog.d(TAG, "setZoomRatio: $ratio -> $clampedRatio (physical output session recreated)")
                 return
@@ -7220,7 +7249,7 @@ class Camera2Controller(private val context: Context) {
             applyZoomRequestSettings(
                 builder = builder,
                 camera = camera,
-                zoomRatio = clampedRatio,
+                zoomRatio = effectiveRatio,
                 activeRect = activeRect,
                 zoomRatioRange = zoomRatioRange,
                 resetCropAtUnitZoom = true
@@ -7238,7 +7267,7 @@ class Camera2Controller(private val context: Context) {
                 "SCALER_CROP_REGION"
             }
             val applyTiming = if (captureSession == null) "builder-only" else "preview"
-            PLog.d(TAG, "setZoomRatio: $ratio -> $clampedRatio ($zoomMode, $applyTiming)")
+            PLog.d(TAG, "setZoomRatio: $ratio -> $effectiveRatio ($zoomMode, $applyTiming)")
 
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to set zoom", e)
@@ -8226,6 +8255,38 @@ class Camera2Controller(private val context: Context) {
      * [StabilizationEngine.setVendorEisActive]) reduces the GPU warp to
      * rotation/horizon-only so exactly one translation stabilizer runs.
      */
+    /**
+     * Crop scale the stabilized preview (Fase 2b gyro EIS GPU warp) is applying
+     * for the current photo/live-photo session. Stills come from the sensor via
+     * a separate ImageReader (they are NOT the warped FBO), so without extra
+     * handling the saved photo frames wider than the viewfinder. Folding this
+     * scale into the capture request's zoom (CONTROL_ZOOM_RATIO or
+     * SCALER_CROP_REGION, see [applyZoomSettings]) makes sensor-level framing
+     * match the preview exactly.
+     *
+     * Returns 1f when the warp is not active (feature off, vendor OIS owns
+     * stabilization, engine idle) or in video mode, where the recording path
+     * owns its own stabilization and must stay untouched.
+     */
+    private fun resolveGyroEisPreviewCropScale(state: CameraState): Float {
+        if (state.captureMode == CaptureMode.VIDEO) return 1f
+        return try {
+            val repo = ContentRepository.getInstance(context)
+            val prefs = repo.userPreferencesRepository.current
+            if (!prefs.stabilizedPreviewEnabled || prefs.photoPreviewStabilizationEnabled) {
+                1f
+            } else if (StabilizationEngine.isVendorOpticalStabilizationAvailable(context)) {
+                1f
+            } else {
+                val engine = repo.gyroEisEngine
+                if (engine.isRunning) engine.effectiveCropScale.coerceAtLeast(1f) else 1f
+            }
+        } catch (e: Exception) {
+            PLog.w(TAG, "resolveGyroEisPreviewCropScale failed; capture keeps full FOV", e)
+            1f
+        }
+    }
+
     private fun isVendorEisEnabled(): Boolean {
         val prefs = try {
             ContentRepository.getInstance(context).userPreferencesRepository.current
