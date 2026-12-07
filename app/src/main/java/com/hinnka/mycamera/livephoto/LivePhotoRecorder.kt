@@ -42,7 +42,7 @@ class LivePhotoRecorder(
         private const val VIDEO_BITRATE = 8_000_000
         private const val I_FRAME_INTERVAL = 1
         private const val CAPTURE_START_TIMEOUT_MS = 2_000L
-        private const val ENCODER_INIT_RETRY_BACKOFF_MS = 2_000L
+        private const val ENCODER_INIT_RETRY_BACKOFF_MS = 100L
 
         private const val MIME_TYPE_AUDIO = MediaFormat.MIMETYPE_AUDIO_AAC
         private const val AUDIO_SAMPLE_RATE = 44100
@@ -224,7 +224,14 @@ class LivePhotoRecorder(
                         } catch (e: Exception) {
                             // Sebelumnya hanya di-log: encoder/AudioRecord yang sudah terlanjur dibuat
                             // bocor (mic tetap aktif) dan frame berikutnya jalan tanpa renderer.
+                            // NOTE: exception di sini hanya berasal dari tahap video codec
+                            // (initAudio menangkap exception-nya sendiri; HardwareLutVideoRenderer.initialize
+                            // fail-soft tanpa melempar), jadi teardown di bawah tidak mengorbankan
+                            // pipeline video yang sudah berjalan.
                             PLog.e(TAG, "Failed to init encoders; releasing partial resources", e)
+                            // Backoff PENDEK (regresi build 22: 2 detik blind + siklus teardown/rebuild
+                            // tiap 2 dtk membuat live photo patah-patah; build 21 retry frame berikutnya
+                            // dan mulus). Cleanup resource bocor tetap dipertahankan.
                             nextEncoderInitAttemptMs =
                                 android.os.SystemClock.elapsedRealtime() + ENCODER_INIT_RETRY_BACKOFF_MS
                             releaseHardwareLocked()
