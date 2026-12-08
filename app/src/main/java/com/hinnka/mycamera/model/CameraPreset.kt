@@ -279,8 +279,7 @@ data class CameraPreset(
                 colorRecipe = ColorRecipeParams.DEFAULT,
                 effects = EffectParams.DEFAULT,
                 frameId = "time",
-                rawRenderingEngine = RawRenderingEngine.Fotufilm.name,
-                rawFotufilmDocument = """{"stock":"ultramax400","paper":"endura-premier"}""",
+                rawRenderingEngine = RawRenderingEngine.Spektrafilm.name,
                 professionalModeOnly = true,
                 isBuiltIn = true
             ),

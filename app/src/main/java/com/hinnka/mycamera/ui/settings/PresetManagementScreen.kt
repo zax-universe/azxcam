@@ -441,9 +441,7 @@ private fun PresetManagementItem(
                     val rawRenderingEngine = RawRenderingEngine.fromPersistedName(preset.rawRenderingEngine)
                     if (preset.professionalModeOnly) PresetFeatureText(stringResource(R.string.preset_professional_mode_only))
                     PresetFeatureText(preset.aspectRatio.removePrefix("RATIO_").replace("_", ":"))
-                    if (rawRenderingEngine == RawRenderingEngine.Spektrafilm ||
-                        rawRenderingEngine == RawRenderingEngine.Fotufilm
-                    ) {
+                    if (rawRenderingEngine == RawRenderingEngine.Spektrafilm) {
                         PresetFeatureText("FILM")
                     }
                     if (preset.lutId != null) PresetFeatureText("LUT")

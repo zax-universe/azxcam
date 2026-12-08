@@ -310,7 +310,6 @@ object GalleryManager {
                 ).normalized()
             val rawRenderingEngine = preferences?.rawRenderingEngine ?: RawRenderingEngine.AdobeCurve
             val fotufilmDocument = FotufilmDocumentStorage.decode(preferences?.rawFotufilmDocument, "preferences")
-                ?: if (rawRenderingEngine == RawRenderingEngine.Fotufilm) FotufilmDocumentStorage.defaultDocument() else null
             val resolvedDateTaken = dateTaken
                 ?: baseMetadata.dateTaken
                 ?: System.currentTimeMillis()

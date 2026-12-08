@@ -356,12 +356,6 @@
     <string name="settings_raw_color_engine_leica_description">Farben und Tonwerte der Leica M9.</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">Spektrale Farbwiedergabe von Negativ und Abzug aus Film- und Papierdaten, mit Feinabstimmung der Cyan-, Magenta- und Gelbdichte.</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">Vollständige physikalisch basierte Filmsimulation: spektrale Belichtung, Entwicklung, Korn, Lichthof und Abzug, mit umfassender Labor- und Abzugssteuerung.</string>
-    <string name="settings_raw_canon_color_matrix">Farbmatrix</string>
-    <string name="settings_raw_canon_color_matrix_description">Wählen Sie die Farbmatrix des Aufnahmegeräts oder der EOS R5 für die Farbwiedergabe.</string>
-    <string name="settings_raw_canon_color_matrix_device">Standard</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">Farbmatrix</string>
     <string name="settings_raw_leica_color_matrix_description">Wählen Sie die Farbmatrix des Aufnahmegeräts oder der M9 für die Farbwiedergabe.</string>
     <string name="settings_raw_leica_color_matrix_device">Standard</string>

@@ -2243,8 +2243,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         tone = resolveCaptureRawToneMappingParameters(prefs),
                         hncsFilmCurve = prefs.rawHncsFilmCurveMode,
                         filmStock = requireNotNull(film.stock), filmPrint = requireNotNull(film.print), filmTuning = film.tuning,
-                        fotufilmDocument = resolveRawFotufilmDocument(prefs)
-                            ?.takeIf { engine == RawRenderingEngine.Fotufilm },
+                        fotufilmDocument = resolveRawFotufilmDocument(prefs),
                         adjustments = RawEnginePreviewAdjustments(
                             highlights = prefs.rawHighlightsAdjustment,
                             shadows = prefs.rawShadowsAdjustment,
@@ -2442,14 +2441,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         null
                     },
-                    rawFotufilmDocument = if (
-                        engine == RawRenderingEngine.Fotufilm &&
-                        FotufilmDocumentStorage.decode(prefs.rawFotufilmDocument, "preferences") == null
-                    ) {
-                        SettingValue(FotufilmDocumentStorage.defaultDocument())
-                    } else {
-                        null
-                    }
+                    rawFotufilmDocument = null,
                 )
             )
         }
@@ -2982,11 +2974,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      */
     private fun resolveRawFotufilmDocument(userPrefs: UserPreferences?): FotufilmDocument? {
         return FotufilmDocumentStorage.decode(userPrefs?.rawFotufilmDocument, "preferences")
-            ?: if (resolveCaptureRawRenderingEngine(userPrefs) == RawRenderingEngine.Fotufilm) {
-                FotufilmDocumentStorage.defaultDocument()
-            } else {
-                null
-            }
+            ?: null
     }
 
     private fun resolvePreviewBaselineLut(userPrefs: UserPreferences, rawCaptureEnabled: Boolean): LutConfig? {

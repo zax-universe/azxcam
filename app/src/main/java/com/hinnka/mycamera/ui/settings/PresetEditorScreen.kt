@@ -42,12 +42,8 @@ import com.hinnka.mycamera.raw.SpectralFilmUiInfo
 import com.hinnka.mycamera.raw.fotufilm.FotufilmDocumentStorage
 import com.hinnka.mycamera.ui.components.FrameSelector
 import com.hinnka.mycamera.ui.components.RawBaselineColorCorrectionSelector
-import com.hinnka.mycamera.ui.components.LumixPhotoStyleSelector
-import com.hinnka.mycamera.ui.components.CanonPictureStyleSelector
-import com.hinnka.mycamera.ui.components.CanonExposureCompensationSetting
 import com.hinnka.mycamera.ui.components.RawDcpSelector
 import com.hinnka.mycamera.ui.components.RawEngineToneCurveControls
-import com.hinnka.mycamera.ui.components.FotufilmControls
 import com.hinnka.mycamera.ui.components.SliderSettingItem
 import com.hinnka.mycamera.ui.components.rawDcpLensOptions
 import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
@@ -113,14 +109,7 @@ fun PresetEditorScreen(
     var rawSpectralFilmStock by remember { mutableStateOf(sourcePreset.rawSpectralFilmStock) }
     var rawSpectralFilmPrint by remember { mutableStateOf(sourcePreset.rawSpectralFilmPrint) }
     var rawFotufilmDocument by remember {
-        mutableStateOf(
-            FotufilmDocumentStorage.decode(sourcePreset.rawFotufilmDocument, "preset ${sourcePreset.id}")
-                ?: if (RawRenderingEngine.fromPersistedName(sourcePreset.rawRenderingEngine) == RawRenderingEngine.Fotufilm) {
-                    FotufilmDocumentStorage.defaultDocument()
-                } else {
-                    null
-                }
-        )
+        mutableStateOf(FotufilmDocumentStorage.decode(sourcePreset.rawFotufilmDocument, "preset ${sourcePreset.id}"))
     }
     var rawDROMode by remember { mutableStateOf(sourcePreset.rawDROMode) }
 
@@ -456,10 +445,7 @@ fun PresetEditorScreen(
                         RawRenderingEngine.DarktableSigmoid -> stringResource(R.string.settings_raw_color_engine_darktable_sigmoid)
                         RawRenderingEngine.DarktableFilmic -> stringResource(R.string.settings_raw_color_engine_darktable_filmic)
                         RawRenderingEngine.Spektrafilm -> stringResource(R.string.settings_raw_color_engine_spectral_film)
-                        RawRenderingEngine.Lumix -> stringResource(R.string.settings_raw_color_engine_lumix)
-                        RawRenderingEngine.Canon -> stringResource(R.string.settings_raw_color_engine_canon)
                         RawRenderingEngine.Leica -> stringResource(R.string.settings_raw_color_engine_leica)
-                        RawRenderingEngine.Fotufilm -> stringResource(R.string.settings_raw_color_engine_fotufilm)
                         RawRenderingEngine.Hncs -> stringResource(
                             R.string.settings_raw_color_engine_hncs
                         )
@@ -477,9 +463,6 @@ fun PresetEditorScreen(
                             if (engine == RawRenderingEngine.Spektrafilm) {
                                 if (rawSpectralFilmStock.isNullOrBlank()) rawSpectralFilmStock = "kodak_portra_400"
                                 if (rawSpectralFilmPrint.isNullOrBlank()) rawSpectralFilmPrint = "kodak_2383"
-                            }
-                            if (engine == RawRenderingEngine.Fotufilm && rawFotufilmDocument == null) {
-                                rawFotufilmDocument = FotufilmDocumentStorage.defaultDocument()
                             }
                         }
                     }
@@ -513,21 +496,6 @@ fun PresetEditorScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = rawRenderingEngine.isLumix) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        LumixPhotoStyleSelector(
-                            selectedStyle = rawLumixPhotoStyle,
-                            onSelectStyle = { rawLumixPhotoStyle = it },
-                        )
-                        SwitchSettingItem(
-                            title = stringResource(R.string.settings_raw_camera_color_matching),
-                            description = stringResource(R.string.settings_raw_camera_color_matching_description),
-                            checked = rawLumixColorMatchingEnabled,
-                            onCheckedChange = { rawLumixColorMatchingEnabled = it },
-                        )
-                    }
-                }
-
                 AnimatedVisibility(
                     visible = rawRenderingEngine == RawRenderingEngine.AgX ||
                         rawRenderingEngine == RawRenderingEngine.DarktableFilmic
@@ -539,25 +507,6 @@ fun PresetEditorScreen(
                             onParamsChange = { rawEngineToneCurve = it.engineToneCurve() },
                         )
                     }
-                }
-
-                AnimatedVisibility(visible = rawRenderingEngine.isCanon) {
-                    val matrixLabels = mapOf(
-                        false to stringResource(R.string.settings_raw_canon_color_matrix_device),
-                        true to stringResource(R.string.settings_raw_canon_color_matrix_r5),
-                    )
-                    DropdownSettingItem(
-                        title = stringResource(R.string.settings_raw_canon_color_matrix),
-                        description = stringResource(R.string.settings_raw_canon_color_matrix_description),
-                        value = matrixLabels.getValue(rawCanonUseR5ColorMatrix),
-                        options = matrixLabels.values.toList(),
-                        isLoading = false,
-                        onExpanded = {},
-                        onOptionSelected = { selectedLabel ->
-                            rawCanonUseR5ColorMatrix = matrixLabels.entries
-                                .first { it.value == selectedLabel }.key
-                        },
-                    )
                 }
 
                 AnimatedVisibility(visible = rawRenderingEngine.isLeica) {
@@ -577,19 +526,6 @@ fun PresetEditorScreen(
                                 .first { it.value == selectedLabel }.key
                         },
                     )
-                }
-
-                AnimatedVisibility(visible = rawRenderingEngine.isCanon) {
-                    Column {
-                        CanonPictureStyleSelector(
-                            selectedStyle = rawCanonPictureStyle,
-                            onSelectStyle = { rawCanonPictureStyle = it },
-                        )
-                        CanonExposureCompensationSetting(
-                            value = rawCanonExposureCompensationEv,
-                            onValueChange = { rawCanonExposureCompensationEv = it },
-                        )
-                    }
                 }
 
                 AnimatedVisibility(visible = rawRenderingEngine == RawRenderingEngine.AdobeCurve) {
@@ -678,17 +614,6 @@ fun PresetEditorScreen(
                                 )
                             }
                         }
-                    }
-                }
-
-                AnimatedVisibility(visible = rawRenderingEngine.isFotufilm) {
-                    rawFotufilmDocument?.let { document ->
-                        FotufilmControls(
-                            document = document,
-                            onDocumentChange = { rawFotufilmDocument = it },
-                            onAdjustmentStart = {},
-                            onAdjustmentEnd = {},
-                        )
                     }
                 }
 

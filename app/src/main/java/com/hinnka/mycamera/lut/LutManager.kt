@@ -48,7 +48,6 @@ class LutManager(private val context: Context) {
         private val legacyFieldNames = listOf(
             "exposure", "contrast", "saturation", "temperature", "tint", "fade", "color",
             "highlights", "shadows", "tonality", "toneToe", "toneShoulder", "tonePivot",
-            "paletteX", "paletteY", "paletteDensity",
             "filmGrain", "vignette", "flash", "bleachBypass", "clarity", "sharpness", "bloom", "softLight", "halation", "redHalation", "chromaticAberration",
             "noise", "lowRes",
             "skinHue", "skinChroma", "skinLightness",
@@ -139,9 +138,6 @@ class LutManager(private val context: Context) {
             ).let {
                 LegacyColorRecipeMigration.migrate(
                     params = it,
-                    paletteX = f("paletteX", 0.5f),
-                    paletteY = f("paletteY", 0.5f),
-                    paletteDensity = f("paletteDensity", 1f),
                     hasTonality = preferences[floatPreferencesKey("${lutId}_tonality")] != null,
                 )
             }

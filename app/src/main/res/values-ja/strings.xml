@@ -788,8 +788,6 @@
     <string name="settings_raw_color_engine_darktable_filmic_description">フィルムライクな階調レンダリング</string>
     <string name="settings_raw_color_engine_spectral_film_description">フィルムと印画紙の分光データに基づくネガ・プリントの色再現。シアン・マゼンタ・イエローの濃度を微調整できます。</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">物理ベースの本格フィルムシミュレーション。分光露光、現像、粒状、ハレーション、プリントまで再現し、現像とプリントを細かく調整できます。</string>
     <string name="settings_raw_hncs_film_curve">レスポンスカーブ</string>
     <string name="settings_raw_hncs_film_curve_description">レスポンスカーブを選択</string>
     <string name="settings_raw_hncs_film_curve_standard">スタンダード</string>
@@ -1079,10 +1077,6 @@
     <string name="hdr_toggle_failed">HDRの切り替えに失敗しました</string>
     <string name="hdr_strength_update_failed">HDR強度の更新に失敗しました</string>
     <string name="eis_plus_unavailable_title">EIS+は利用できません</string>
-    <string name="settings_raw_color_engine_lumix">LUMIX</string>
-    <string name="settings_raw_color_engine_lumix_description">LUMIX S9の色再現を使用し、フォトスタイルを選択できます。</string>
-    <string name="settings_raw_lumix_photo_style">S9 フォトスタイル</string>
-    <string name="settings_raw_lumix_photo_style_description">LUMIX S9のフォトスタイルを選択します。デフォルトはスタンダードです。</string>    <string name="settings_auto_rotate">自動回転</string>
     <string name="settings_auto_rotate_description">画面上の操作ボタンやプレビューを端末の向きに合わせて回転</string>
     <string name="settings_shutter_sound_single">単写音</string>
     <string name="settings_shutter_sound_burst">連写音</string>
@@ -1095,18 +1089,11 @@
     <string name="settings_shutter_sound_import_failed">この音声を読み込めません。3秒以内、48 kHz、モノラルまたはステレオで、再生可能なクリップを選択してください（最大10 MB）。</string>
     <string name="settings_shutter_sound_save_failed">サウンド設定を保存できません。もう一度お試しください。</string>
     <string name="settings_shutter_sound_preview_failed">この音声を再生できません。もう一度読み込むか、デフォルトに戻してください。</string>
-    <string name="settings_raw_color_engine_canon">Canon</string>
-    <string name="settings_raw_color_engine_canon_description">Canon ピクチャースタイルの色と階調。</string>
-    <string name="settings_raw_canon_picture_style">ピクチャースタイル</string>
-    <string name="settings_raw_canon_picture_style_description">Canonのピクチャースタイルを選択します。初期設定はスタンダードです。</string>
-    <string name="settings_raw_canon_style_standard">スタンダード</string>
-    <string name="settings_raw_canon_style_portrait">ポートレート</string>
-    <string name="settings_raw_canon_style_landscape">風景</string>
-    <string name="settings_raw_canon_style_neutral">ニュートラル</string>
-    <string name="settings_raw_canon_style_faithful">忠実設定</string>
-    <string name="settings_raw_canon_style_monochrome">モノクロ</string>
-    <string name="settings_raw_canon_exposure_compensation">Canon 露出補正（EV）</string>
-    <string name="settings_raw_canon_exposure_compensation_description">通常の露出補正に加えて、Canonレンダリングの露出を調整します。</string>
+
+
+
+
+
     <string name="settings_retain_capture_settings">カスタム撮影設定を保持</string>
     <string name="settings_retain_capture_settings_description">カメラを再度開いたときに、露出補正、シャッタースピード、ISO、フォーカス、ホワイトバランスと、それぞれの自動／手動モードを復元します。オフにすると保存済みの設定を消去します。</string>
     <string name="settings_raw_digital_zoom_resampling">デジタルズームの解像度を復元</string>
@@ -1130,10 +1117,6 @@
     <string name="settings_accent_color_hex_hint">#RRGGBB 形式で6桁のカラーコードを入力してください。</string>
     <string name="settings_accent_color_hex_error">16進数の文字（0–9、A–F）を6桁入力してください。</string>
     <string name="settings_raw_color_engine_leica_description">Leica M9 の色と階調。</string>
-    <string name="settings_raw_canon_color_matrix">カラーマトリクス</string>
-    <string name="settings_raw_canon_color_matrix_description">色補正に使うカラーマトリクスを、撮影機器と EOS R5 から選びます。</string>
-    <string name="settings_raw_canon_color_matrix_device">デフォルト</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">カラーマトリクス</string>
     <string name="settings_raw_leica_color_matrix_description">色補正に使うカラーマトリクスを、撮影機器と M9 から選びます。</string>
     <string name="settings_raw_leica_color_matrix_device">デフォルト</string>

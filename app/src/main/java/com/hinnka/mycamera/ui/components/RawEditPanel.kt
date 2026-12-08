@@ -42,8 +42,6 @@ import com.hinnka.mycamera.raw.RawCfaCorrection
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.raw.RawProcessingPreferences.DROMode
 import com.hinnka.mycamera.raw.RawProfileToneMapMode
-import com.hinnka.mycamera.raw.LumixPhotoStyle
-import com.hinnka.mycamera.raw.CanonPictureStyle
 import com.hinnka.mycamera.raw.RawRenderingEngine
 import com.hinnka.mycamera.raw.RawToneMappingParameters
 import com.hinnka.mycamera.raw.RawWhiteLevelCorrection
@@ -435,68 +433,6 @@ fun RawRenderingEngineSettingsPanel(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        if (rawRenderingEngine.isLumix) {
-            LumixPhotoStyleSelector(
-                selectedStyle = rawToneMappingParameters.lumixPhotoStyle,
-                onSelectStyle = {
-                    onAdjustmentStart()
-                    onRawToneMappingParametersChange(rawToneMappingParameters.copy(lumixPhotoStyle = it))
-                    onAdjustmentEnd()
-                },
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            RawSwitchSettingItem(
-                title = stringResource(R.string.settings_raw_camera_color_matching),
-                description = stringResource(R.string.settings_raw_camera_color_matching_description),
-                checked = rawToneMappingParameters.lumixColorMatchingEnabled,
-                onCheckedChange = { enabled ->
-                    onAdjustmentStart()
-                    onRawToneMappingParametersChange(
-                        rawToneMappingParameters.copy(lumixColorMatchingEnabled = enabled)
-                    )
-                    onAdjustmentEnd()
-                },
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        if (rawRenderingEngine.isCanon) {
-            CanonPictureStyleSelector(
-                selectedStyle = rawToneMappingParameters.canonPictureStyle,
-                onSelectStyle = {
-                    onAdjustmentStart()
-                    onRawToneMappingParametersChange(rawToneMappingParameters.copy(canonPictureStyle = it))
-                    onAdjustmentEnd()
-                },
-            )
-            CanonExposureCompensationSetting(
-                value = rawToneMappingParameters.canonExposureCompensationEv,
-                onValueChange = {
-                    onAdjustmentStart()
-                    onRawToneMappingParametersChange(rawToneMappingParameters.copy(canonExposureCompensationEv = it))
-                },
-                onValueChangeFinished = onAdjustmentEnd,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            RawChoiceSetting(
-                title = stringResource(R.string.settings_raw_canon_color_matrix),
-                description = stringResource(R.string.settings_raw_canon_color_matrix_description),
-                levels = listOf(
-                    "device" to stringResource(R.string.settings_raw_canon_color_matrix_device),
-                    "r5" to stringResource(R.string.settings_raw_canon_color_matrix_r5),
-                ),
-                currentLevel = if (rawToneMappingParameters.canonUseR5ColorMatrix) "r5" else "device",
-                onLevelSelected = { source ->
-                    onAdjustmentStart()
-                    onRawToneMappingParametersChange(
-                        rawToneMappingParameters.copy(canonUseR5ColorMatrix = source == "r5")
-                    )
-                    onAdjustmentEnd()
-                },
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
         if (rawRenderingEngine.isLeica) {
             RawChoiceSetting(
                 title = stringResource(R.string.settings_raw_leica_color_matrix),
@@ -577,16 +513,6 @@ fun RawRenderingEngineSettingsPanel(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
-        }
-
-        if (rawRenderingEngine.isFotufilm && fotufilmDocument != null) {
-            FotufilmControls(
-                document = fotufilmDocument,
-                onDocumentChange = onFotufilmDocumentChange,
-                onAdjustmentStart = onAdjustmentStart,
-                onAdjustmentEnd = onAdjustmentEnd,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         if (showToneMappingControls) {
@@ -693,196 +619,7 @@ fun RawDngMetadataCorrectionSettings(
     }
 }
 
-@Composable
-fun LumixPhotoStyleSelector(
-    selectedStyle: LumixPhotoStyle,
-    onSelectStyle: (LumixPhotoStyle) -> Unit,
-) {
-    val title = stringResource(R.string.settings_raw_lumix_photo_style)
-    val labels = LumixPhotoStyle.entries.associateWith { style ->
-        stringResource(when (style) {
-            LumixPhotoStyle.Standard -> R.string.settings_raw_lumix_style_standard
-            LumixPhotoStyle.Vivid -> R.string.settings_raw_lumix_style_vivid
-            LumixPhotoStyle.Natural -> R.string.settings_raw_lumix_style_natural
-            LumixPhotoStyle.Landscape -> R.string.settings_raw_lumix_style_landscape
-            LumixPhotoStyle.Portrait -> R.string.settings_raw_lumix_style_portrait
-            LumixPhotoStyle.Monochrome -> R.string.settings_raw_lumix_style_monochrome
-            LumixPhotoStyle.LMonochrome -> R.string.settings_raw_lumix_style_l_monochrome
-            LumixPhotoStyle.LMonochromeD -> R.string.settings_raw_lumix_style_l_monochrome_d
-            LumixPhotoStyle.LMonochromeS -> R.string.settings_raw_lumix_style_l_monochrome_s
-            LumixPhotoStyle.LeicaMonochrome -> R.string.settings_raw_lumix_style_leica_monochrome
-            LumixPhotoStyle.LClassicNeo -> R.string.settings_raw_lumix_style_l_classicneo
-            LumixPhotoStyle.Flat -> R.string.settings_raw_lumix_style_flat
-            LumixPhotoStyle.CinelikeD2 -> R.string.settings_raw_lumix_style_cinelike_d2
-            LumixPhotoStyle.CinelikeV2 -> R.string.settings_raw_lumix_style_cinelike_v2
-            LumixPhotoStyle.Like709 -> R.string.settings_raw_lumix_style_709like
-            LumixPhotoStyle.VLog -> R.string.settings_raw_lumix_style_vlog
-        })
-    }
-    RawPhotoStyleSelector(
-        title = title,
-        description = stringResource(R.string.settings_raw_lumix_photo_style_description),
-        styles = LumixPhotoStyle.entries,
-        styleKey = { it.assetName },
-        labels = labels,
-        selectedStyle = selectedStyle,
-        onSelectStyle = onSelectStyle,
-    )
-}
 
-@Composable
-fun CanonPictureStyleSelector(
-    selectedStyle: CanonPictureStyle,
-    onSelectStyle: (CanonPictureStyle) -> Unit,
-) {
-    val labels = CanonPictureStyle.entries.associateWith { style ->
-        stringResource(when (style) {
-            CanonPictureStyle.Standard -> R.string.settings_raw_canon_style_standard
-            CanonPictureStyle.Portrait -> R.string.settings_raw_canon_style_portrait
-            CanonPictureStyle.Landscape -> R.string.settings_raw_canon_style_landscape
-            CanonPictureStyle.Neutral -> R.string.settings_raw_canon_style_neutral
-            CanonPictureStyle.Faithful -> R.string.settings_raw_canon_style_faithful
-            CanonPictureStyle.Monochrome -> R.string.settings_raw_canon_style_monochrome
-        })
-    }
-    RawPhotoStyleSelector(
-        title = stringResource(R.string.settings_raw_canon_picture_style),
-        description = stringResource(R.string.settings_raw_canon_picture_style_description),
-        styles = CanonPictureStyle.entries,
-        styleKey = { it.persistedValue },
-        labels = labels,
-        selectedStyle = selectedStyle,
-        onSelectStyle = onSelectStyle,
-    )
-}
-
-@Composable
-fun CanonExposureCompensationSetting(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: (() -> Unit)? = null,
-) {
-    SliderSettingItem(
-        title = stringResource(R.string.settings_raw_canon_exposure_compensation),
-        description = stringResource(R.string.settings_raw_canon_exposure_compensation_description),
-        value = value,
-        valueRange = RawToneMappingParameters.CANON_EXPOSURE_COMPENSATION_MIN..
-            RawToneMappingParameters.CANON_EXPOSURE_COMPENSATION_MAX,
-        resetValue = RawToneMappingParameters.CANON_EXPOSURE_COMPENSATION_DEFAULT,
-        onValueChange = onValueChange,
-        onValueChangeFinished = onValueChangeFinished,
-    )
-}
-
-@Composable
-private fun <T> RawPhotoStyleSelector(
-    title: String,
-    description: String,
-    styles: List<T>,
-    styleKey: (T) -> String,
-    labels: Map<T, String>,
-    selectedStyle: T,
-    onSelectStyle: (T) -> Unit,
-) {
-    var showDialog by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { showDialog = true }
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 16.sp)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                description,
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                labels.getValue(selectedStyle),
-                color = AccentColor,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(16.dp))
-        Icon(AppIcons.ExpandMore, contentDescription = null, tint = Color.White.copy(alpha = 0.4f))
-    }
-
-    if (showDialog) {
-        // A long, anchor-positioned popup can be constrained and repositioned as the
-        // host panel/window moves. Keep this list in its own bounded dialog viewport.
-        Dialog(onDismissRequest = { showDialog = false }) {
-            Surface(shape = RoundedCornerShape(20.dp), color = Color(0xFF2C2C2E)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 560.dp)
-                        .padding(vertical = 16.dp),
-                ) {
-                    Text(
-                        title,
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    )
-                    val listState = rememberLazyListState(initialFirstVisibleItemIndex = styles.indexOf(selectedStyle))
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) {
-                        items(styles, key = styleKey) { style ->
-                            val selected = style == selectedStyle
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .selectable(
-                                        selected = selected,
-                                        role = Role.RadioButton,
-                                        onClick = {
-                                            showDialog = false
-                                            onSelectStyle(style)
-                                        },
-                                    )
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    labels.getValue(style),
-                                    color = if (selected) AccentColor else Color.White,
-                                    fontSize = 16.sp,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                // Reserve the indicator width for every row, including unselected rows.
-                                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                    if (selected) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = AccentColor)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    TextButton(
-                        onClick = { showDialog = false },
-                        modifier = Modifier.align(Alignment.End).padding(horizontal = 12.dp),
-                    ) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun RawChoiceSetting(
@@ -1454,10 +1191,7 @@ private fun rawRenderingEngineName(engine: RawRenderingEngine): String {
         RawRenderingEngine.DarktableFilmic -> stringResource(R.string.settings_raw_color_engine_darktable_filmic)
         RawRenderingEngine.Spektrafilm -> stringResource(R.string.settings_raw_color_engine_spectral_film)
         RawRenderingEngine.Hncs -> stringResource(R.string.settings_raw_color_engine_hncs)
-        RawRenderingEngine.Lumix -> stringResource(R.string.settings_raw_color_engine_lumix)
-        RawRenderingEngine.Canon -> stringResource(R.string.settings_raw_color_engine_canon)
         RawRenderingEngine.Leica -> stringResource(R.string.settings_raw_color_engine_leica)
-        RawRenderingEngine.Fotufilm -> stringResource(R.string.settings_raw_color_engine_fotufilm)
     }
 }
 
@@ -1470,10 +1204,7 @@ private fun rawColorEngineDescription(engine: RawRenderingEngine): String {
         RawRenderingEngine.DarktableFilmic -> stringResource(R.string.settings_raw_color_engine_darktable_filmic_description)
         RawRenderingEngine.Spektrafilm -> stringResource(R.string.settings_raw_color_engine_spectral_film_description)
         RawRenderingEngine.Hncs -> stringResource(R.string.settings_raw_color_engine_hncs_description)
-        RawRenderingEngine.Lumix -> stringResource(R.string.settings_raw_color_engine_lumix_description)
-        RawRenderingEngine.Canon -> stringResource(R.string.settings_raw_color_engine_canon_description)
         RawRenderingEngine.Leica -> stringResource(R.string.settings_raw_color_engine_leica_description)
-        RawRenderingEngine.Fotufilm -> stringResource(R.string.settings_raw_color_engine_fotufilm_description)
     }
 }
 

@@ -170,10 +170,7 @@ internal class RawForwardPreviewEngineGl(
                     applyDcpHueSatMap = resources.applyDcpHueSatMap,
                     spectralFilmLut = resources.spectralFilmLut,
                     hncsRenderPlan = resources.hncsRenderPlan,
-                    lumixRenderPlan = resources.lumixRenderPlan,
-                    canonRenderPlan = resources.canonRenderPlan,
                     leicaRenderPlan = resources.leicaRenderPlan,
-                    fotufilm = resources.fotufilm,
                     bindProfileGainTable = gl::disableProfileGainTable,
                 ),
             )
@@ -256,7 +253,6 @@ internal class RawForwardPreviewEngineGl(
             previous.whiteBalanceGains.contentEquals(metadata.whiteBalanceGains) &&
             previous.cameraWhite.contentEquals(metadata.cameraWhite) &&
             previous.whitePointXy.contentEquals(metadata.whitePointXy) &&
-            (!assets.engine.isLumix || previous.iso == metadata.iso) &&
             previous.baselineExposure == metadata.baselineExposure && previous.shadowScale == metadata.shadowScale
         ) frameColor?.let { return it }
         return resolveFrameColor(assets, metadata).also {

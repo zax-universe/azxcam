@@ -27,7 +27,6 @@ internal class RawEnginePreviewGl {
     private val quad = RawFullscreenQuad()
     private var engines = newEnginePass()
     private val inverseAcr = LogInputGl()
-    private val fotufilmBake = FotufilmPreviewBake(quad)
     private val programs = mutableMapOf<Pair<RawRenderingEngine, Boolean>, Int>()
     private var texture = 0
     private var framebuffer = 0
@@ -52,8 +51,6 @@ internal class RawEnginePreviewGl {
             )
         }
         if (program == 0 || !ensureTarget()) return false
-        val fotufilm = plan.resources.fotufilm
-        if (fotufilm != null && !fotufilmBake.ensureTargets(ATLAS_WIDTH, ATLAS_HEIGHT)) return false
         GLES30.glUseProgram(program)
         if (!sceneLinearInput) {
             // Unit 4 is the RAW HDR reference curve's slot, unused by SDR engine resources.
@@ -75,10 +72,9 @@ internal class RawEnginePreviewGl {
             )
         }
         // Resource uploads may alter active bindings. Establish all draw inputs explicitly.
-        // Fotufilm's input shader leaves scene light, which its own graph then develops.
         GLES30.glBindFramebuffer(
             GLES30.GL_FRAMEBUFFER,
-            if (fotufilm != null) fotufilmBake.sceneFramebuffer else framebuffer,
+            framebuffer,
         )
         GLES30.glViewport(0, 0, ATLAS_WIDTH, ATLAS_HEIGHT)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -89,11 +85,6 @@ internal class RawEnginePreviewGl {
         val error = GLES30.glGetError()
         if (error != GLES30.GL_NO_ERROR) {
             PLog.e(TAG, "LUT bake failed engine=${plan.engine} restore=${plan.restoration} error=$error")
-            lastPlan = null
-            return false
-        }
-        if (fotufilm != null && !fotufilmBake.bake(fotufilm, framebuffer, ATLAS_WIDTH, ATLAS_HEIGHT)) {
-            PLog.e(TAG, "Fotufilm LUT bake failed")
             lastPlan = null
             return false
         }
@@ -198,7 +189,6 @@ internal class RawEnginePreviewGl {
     }
 
     fun release() {
-        fotufilmBake.release()
         engines.release()
         inverseAcr.release()
         programs.values.forEach { if (it != 0) GLES30.glDeleteProgram(it) }
@@ -208,7 +198,6 @@ internal class RawEnginePreviewGl {
 
     /** Context loss invalidates every cached handle without deleting names in the new context. */
     fun reset() {
-        fotufilmBake.reset()
         engines = newEnginePass()
         inverseAcr.reset()
         programs.clear()

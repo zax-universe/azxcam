@@ -29,12 +29,10 @@ import com.hinnka.mycamera.model.CameraPreset
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.model.LutSelectorMode
 import com.hinnka.mycamera.processor.MgcRawMaxMode
-import com.hinnka.mycamera.raw.CanonPictureStyle
 import com.hinnka.mycamera.raw.ColorSpace
 import com.hinnka.mycamera.raw.HncsFilmCurveMode
 import com.hinnka.mycamera.raw.HncsProfileManager
 import com.hinnka.mycamera.raw.HncsRenderIntent
-import com.hinnka.mycamera.raw.LumixPhotoStyle
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.raw.RawColorCalibrationMode
 import com.hinnka.mycamera.raw.RawDenoiseDefaults
@@ -220,7 +218,6 @@ class UserPreferences internal constructor(
     var multipleExposureCount by int("multiple_exposure_count", 2, normalize = { it.coerceIn(2, 9) })  // 多重曝光张数
     var photoQuality by int("photo_quality", 95)  // 照片质量: 90, 95, 100
     var enableDevelopAnimation by bool("enable_develop_animation", false)  // 是否启用拍摄后的显影动画
-    var colorPaletteEnabled by bool("color_palette_enabled", false)
     var autoRotateEnabled by bool("auto_rotate_enabled", true)  // App 内界面元素是否跟随设备方向自适应旋转
     var applyUltraHDR by bool("apply_ultra_hdr", false)  // 是否应用 Ultra HDR 策略
     var useP010 by bool("use_p010", false)
@@ -327,13 +324,7 @@ class UserPreferences internal constructor(
                 ?: RawToneMappingParameters.FILMIC_WHITE_RELATIVE_EXPOSURE_DEFAULT,
             useProfileToneMap = p[K.RAW_PROFILE_TONE_MAP_KEY] ?: true,
             useOppoMasterToneMap = p[K.RAW_OPPO_MASTER_TONE_MAP_KEY] ?: false,
-            lumixPhotoStyle = LumixPhotoStyle.fromPersistedValue(p[K.RAW_LUMIX_PHOTO_STYLE_KEY]),
-            canonPictureStyle = CanonPictureStyle.fromPersistedValue(p[K.RAW_CANON_PICTURE_STYLE_KEY]),
-            canonExposureCompensationEv = p[K.RAW_CANON_EXPOSURE_COMPENSATION_KEY]
-                ?: RawToneMappingParameters.CANON_EXPOSURE_COMPENSATION_DEFAULT,
-            lumixColorMatchingEnabled = p[K.RAW_LUMIX_COLOR_MATCHING_KEY] ?: true,
             hncsColorMatchingEnabled = p[K.RAW_HNCS_COLOR_MATCHING_KEY] ?: true,
-            canonUseR5ColorMatrix = p[K.RAW_CANON_USE_R5_COLOR_MATRIX_KEY] ?: false,
             leicaUseM9ColorMatrix = p[K.RAW_LEICA_USE_M9_COLOR_MATRIX_KEY] ?: false,
             useAzxHdr = resolveRawAdaptiveExposureMode(p).usesAzxHdr,
             useQualcommAdrc = resolveRawAdaptiveExposureMode(p).usesQualcommAdrc,
@@ -349,12 +340,7 @@ class UserPreferences internal constructor(
         p[K.RAW_FILMIC_WHITE_RELATIVE_EXPOSURE_KEY] = v.filmicWhiteRelativeExposure
         p[K.RAW_PROFILE_TONE_MAP_KEY] = v.useProfileToneMap
         p[K.RAW_OPPO_MASTER_TONE_MAP_KEY] = v.useOppoMasterToneMap
-        p[K.RAW_LUMIX_PHOTO_STYLE_KEY] = v.lumixPhotoStyle.assetName
-        p[K.RAW_CANON_PICTURE_STYLE_KEY] = v.canonPictureStyle.persistedValue
-        p[K.RAW_CANON_EXPOSURE_COMPENSATION_KEY] = v.canonExposureCompensationEv
-        p[K.RAW_LUMIX_COLOR_MATCHING_KEY] = v.lumixColorMatchingEnabled
         p[K.RAW_HNCS_COLOR_MATCHING_KEY] = v.hncsColorMatchingEnabled
-        p[K.RAW_CANON_USE_R5_COLOR_MATRIX_KEY] = v.canonUseR5ColorMatrix
         p[K.RAW_LEICA_USE_M9_COLOR_MATRIX_KEY] = v.leicaUseM9ColorMatrix
     }
     var rawAdaptiveExposureMode: RawAdaptiveExposureMode by stored({ p ->
@@ -956,12 +942,7 @@ internal object PreferenceKeys {
     val RAW_PROFILE_TONE_MAP_KEY = booleanPreferencesKey("raw_profile_tone_map")
     val RAW_OPPO_MASTER_TONE_MAP_KEY = booleanPreferencesKey("raw_oppo_master_tone_map")
     val RAW_ADAPTIVE_EXPOSURE_MODE_KEY = stringPreferencesKey("raw_adaptive_exposure_mode")
-    val RAW_LUMIX_PHOTO_STYLE_KEY = stringPreferencesKey("raw_lumix_photo_style")
-    val RAW_CANON_PICTURE_STYLE_KEY = stringPreferencesKey("raw_canon_picture_style")
-    val RAW_CANON_EXPOSURE_COMPENSATION_KEY = floatPreferencesKey("raw_canon_exposure_compensation_ev")
-    val RAW_LUMIX_COLOR_MATCHING_KEY = booleanPreferencesKey("raw_lumix_color_matching_enabled")
     val RAW_HNCS_COLOR_MATCHING_KEY = booleanPreferencesKey("raw_hncs_color_matching_enabled")
-    val RAW_CANON_USE_R5_COLOR_MATRIX_KEY = booleanPreferencesKey("raw_canon_use_r5_color_matrix")
     val RAW_LEICA_USE_M9_COLOR_MATRIX_KEY = booleanPreferencesKey("raw_leica_use_m9_color_matrix")
     val RAW_DRO_ENABLED_KEY = booleanPreferencesKey("raw_dro_enabled")
     val RAW_SPECTRAL_FILM_TUNINGS_BY_STOCK_KEY = stringPreferencesKey("raw_spectral_film_tunings_by_stock")

@@ -1,13 +1,9 @@
 package com.hinnka.mycamera.lut
 
 import android.content.Context
-import com.hinnka.mycamera.raw.DngBaselineExposure
-import com.hinnka.mycamera.raw.DngQualcommAdrcPgtm
 import com.hinnka.mycamera.raw.AzxPgtmSamplingArea
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.raw.RawForwardPreviewEngineGl
-import com.hinnka.mycamera.raw.RawHdrNetExposureGl
-import com.hinnka.mycamera.raw.RawHdrNetGl
 import com.hinnka.mycamera.raw.RawMetadata
 
 /** Applies adaptive tone mapping on the GL context that owns the current RAW frame. */
@@ -22,11 +18,6 @@ internal class RawAdaptivePreviewGl(context: Context) {
     )
 
     private val context = context.applicationContext
-    private val hdrNet = RawHdrNetGl()
-    private val adrcExposure = RawHdrNetExposureGl(this.context, includePortrait = false)
-    private val adrcStats = RawAdrcPreviewStatsGl()
-    private val adrcTmc = RawAdrcPreviewTmcGl()
-    private val adrcLtm = RawAdrcPreviewLtmGl()
     private var stream: Stream? = null
     private var renderedTimestampNs = 0L
     private var renderedFrame: RawForwardPreviewEngineGl.PreparedFrame? = null
@@ -60,39 +51,12 @@ internal class RawAdaptivePreviewGl(context: Context) {
         }
         if (timestampNs == renderedTimestampNs && renderedFrame === frame) return renderedTexture
 
-        val rendererBaselineGain = DngBaselineExposure.exactGain(frame.rendererBaselineExposureEv)
-        val output = if (mode.usesQualcommAdrc) {
-            val sourceBaselineGain = DngBaselineExposure.exactGain(metadata.baselineExposure)
-            val exposureTexture = adrcExposure.prepare(
-                frame.textureId, width, height, frame.profileToLinearSrgb, metadata, maxHdrRatio,
-            )
-            if (exposureTexture == 0) return 0
-            val faceRects = faceSamplingArea?.let {
-                DngQualcommAdrcPgtm.facesInSamplingArea(metadata.faceRects, it)
-            } ?: metadata.faceRects
-            if (!adrcStats.prepare(
-                    frame.textureId, width, height, rendererBaselineGain,
-                    frame.profileToLinearSrgb, exposureTexture, faceRects,
-                ) || !adrcTmc.prepare(
-                    adrcStats.statisticsBuffer, exposureTexture, rendererBaselineGain, sourceBaselineGain, metadata,
-                )
-            ) return 0
-            adrcLtm.render(
-                frame.textureId, width, height, adrcStats.profileTexture, adrcTmc.curveTexture, rendererBaselineGain,
-            )
-        } else {
-            val solution = hdrNet.prepare(
-                context, frame.textureId, width, height, frame.profileToLinearSrgb, metadata, maxHdrRatio,
-            ) ?: return 0
-            hdrNet.render(solution, frame.textureId, width, height, rendererBaselineGain)
-        }
-        if (output == 0) return 0
-        renderedTimestampNs = timestampNs
-        renderedFrame = frame
-        renderedTexture = output
-        outputRevision++
-        return output
+        // The ML HDRNet/Fast-Moments exposure path was removed with its mgc_* models; adaptive
+        // tone mapping falls back to the engine's own (Android default) exposure handling.
+        clearStream()
+        return 0
     }
+
 
     fun clearStream() {
         stream = null
@@ -104,19 +68,9 @@ internal class RawAdaptivePreviewGl(context: Context) {
     /** A new GL context owns a new set of names. */
     fun reset() {
         clearStream()
-        hdrNet.reset()
-        adrcExposure.reset()
-        adrcStats.reset()
-        adrcTmc.reset()
-        adrcLtm.reset()
     }
 
     fun release() {
         clearStream()
-        hdrNet.release()
-        adrcExposure.release()
-        adrcStats.release()
-        adrcTmc.release()
-        adrcLtm.release()
     }
 }

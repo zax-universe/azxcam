@@ -912,8 +912,6 @@
     <string name="settings_raw_color_engine_darktable_filmic_description">偏胶片感成像。</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">基于胶片与相纸光谱数据的负片印放色彩还原，支持青、品红、黄密度微调。</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">基于物理的完整胶片模拟：光谱曝光、显影、颗粒、光晕与印放，提供全套冲洗与印放控制。</string>
     <string name="settings_raw_color_engine_hncs">HNCS</string>
     <string name="settings_raw_color_engine_hncs_description">哈苏自然色彩解决方案：由哈苏独立研发的色彩管理系统</string>
     <string name="settings_raw_hncs_film_curve">响应曲线</string>
@@ -1192,26 +1190,21 @@
     <string name="settings_video_edge_level_description">单独设置视频预览和录制的硬件锐化模式，不影响照片设置。</string>
 
     <!-- LUMIX S9 RAW rendering -->
-    <string name="settings_raw_color_engine_lumix">Lumix</string>
-    <string name="settings_raw_color_engine_lumix_description">LUMIX S9 色彩渲染，可选择照片风格。</string>
-    <string name="settings_raw_lumix_photo_style">S9 照片风格</string>
-    <string name="settings_raw_lumix_photo_style_description">选择 LUMIX S9 照片风格，默认为标准。</string>
-    <string name="settings_raw_lumix_style_standard">标准</string>
-    <string name="settings_raw_lumix_style_vivid">生动</string>
-    <string name="settings_raw_lumix_style_natural">自然</string>
-    <string name="settings_raw_lumix_style_landscape">风景</string>
-    <string name="settings_raw_lumix_style_portrait">人像</string>
-    <string name="settings_raw_lumix_style_monochrome">单色</string>
-    <string name="settings_raw_lumix_style_l_monochrome">L.Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome_d">L.Monochrome D</string>
-    <string name="settings_raw_lumix_style_l_monochrome_s">L.Monochrome S</string>
-    <string name="settings_raw_lumix_style_leica_monochrome">LEICA Monochrome</string>
-    <string name="settings_raw_lumix_style_l_classicneo">L.ClassicNeo</string>
-    <string name="settings_raw_lumix_style_flat">平坦</string>
-    <string name="settings_raw_lumix_style_cinelike_d2">Cinelike D2</string>
-    <string name="settings_raw_lumix_style_cinelike_v2">Cinelike V2</string>
-    <string name="settings_raw_lumix_style_709like">Like709</string>
-    <string name="settings_raw_lumix_style_vlog">V-Log</string>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     <string name="video_log_lut_monitor_only">仅监看</string>
     <string name="video_log_lut_bake_in">效果直出</string>
     <string name="video_log_lut_monitor_hint">预览应用 LUT，录制保留 Log。</string>
@@ -1232,18 +1225,11 @@
     <string name="settings_shutter_sound_import_failed">无法导入此音频。请选择可播放、时长不超过 3 秒、48 kHz、单声道或立体声的片段（最大 10 MB）。</string>
     <string name="settings_shutter_sound_save_failed">无法保存声音设置，请重试。</string>
     <string name="settings_shutter_sound_preview_failed">无法播放此声音。请重新导入，或恢复默认设置。</string>
-    <string name="settings_raw_color_engine_canon">Canon</string>
-    <string name="settings_raw_color_engine_canon_description">Canon 照片风格色彩与调性。</string>
-    <string name="settings_raw_canon_picture_style">照片风格</string>
-    <string name="settings_raw_canon_picture_style_description">选择 Canon 照片风格，默认为标准。</string>
-    <string name="settings_raw_canon_style_standard">标准</string>
-    <string name="settings_raw_canon_style_portrait">人像</string>
-    <string name="settings_raw_canon_style_landscape">风光</string>
-    <string name="settings_raw_canon_style_neutral">中性</string>
-    <string name="settings_raw_canon_style_faithful">可靠设置</string>
-    <string name="settings_raw_canon_style_monochrome">单色</string>
-    <string name="settings_raw_canon_exposure_compensation">Canon 曝光补偿（EV）</string>
-    <string name="settings_raw_canon_exposure_compensation_description">在常规曝光补偿基础上，额外调整 Canon 渲染曝光。</string>
+
+
+
+
+
     <string name="settings_retain_capture_settings">保留自定义拍摄设置</string>
     <string name="settings_retain_capture_settings_description">重新打开相机时恢复曝光补偿、快门、ISO、对焦和白平衡及其自动／手动模式。关闭后清除已保存的设置。</string>
     <string name="settings_raw_digital_zoom_resampling">数码焦段分辨率还原</string>
@@ -1306,10 +1292,6 @@
     <string name="frame_editor_summary_free_layer">自由图层 · %1$s · 水平 %2$.1f%% · 垂直 %3$.1f%%</string>
     <string name="settings_raw_color_engine_leica">徕卡 M9</string>
     <string name="settings_raw_color_engine_leica_description">徕卡 M9 色彩与调性。</string>
-    <string name="settings_raw_canon_color_matrix">色彩矩阵</string>
-    <string name="settings_raw_canon_color_matrix_description">选择使用拍摄设备或 EOS R5 的色彩矩阵进行校准。</string>
-    <string name="settings_raw_canon_color_matrix_device">默认</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">色彩矩阵</string>
     <string name="settings_raw_leica_color_matrix_description">选择使用拍摄设备或 M9 的色彩矩阵进行校准。</string>
     <string name="settings_raw_leica_color_matrix_device">默认</string>

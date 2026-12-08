@@ -2,7 +2,6 @@ package com.hinnka.mycamera.raw
 
 import android.content.Context
 import com.hinnka.mycamera.raw.fotufilm.FotufilmDocument
-import com.hinnka.mycamera.raw.fotufilm.FotufilmRuntime
 import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
@@ -483,7 +482,7 @@ class RawDemosaicProcessor {
         )
         // Lens calibration is unavailable during synthetic startup warmup. Compile calibrated engines
         // here; only actual photos with calibrated render plans execute its tone shader.
-        val engineToneReady = if (warmupColorEngine.usesCameraInputDomain || warmupColorEngine.isFotufilm) {
+        val engineToneReady = if (warmupColorEngine.usesCameraInputDomain) {
             engineTonePass.prewarm(warmupColorEngine)
         } else renderEngineTonePass(
             inputTextureId = inputTextureId,
@@ -491,8 +490,6 @@ class RawDemosaicProcessor {
             applyDcpHueSatMap = false,
             spectralFilmLut = null,
             hncsRenderPlan = null,
-            lumixRenderPlan = null,
-            canonRenderPlan = null,
             leicaRenderPlan = if (warmupColorEngine.isLeica) LeicaProfile.createRenderPlan(context) else null,
             colorEngine = warmupColorEngine,
             profileToEngineTransform = identityMatrix3x3(),
@@ -509,9 +506,7 @@ class RawDemosaicProcessor {
             viewportWidth = programSize.width,
             viewportHeight = programSize.height,
         )
-        val srgbInputTextureId = if (warmupColorEngine.isLumix || warmupColorEngine.isCanon) {
-            inputTextureId
-        } else if (engineToneReady && warmupColorEngine.isHncs) {
+        val srgbInputTextureId = if (engineToneReady && warmupColorEngine.isHncs) {
             setupAdjustmentFramebuffer(programSize.width, programSize.height)
             val outputReady = renderHncsOutputLinearPass(
                 inputTextureId = engineToneTextureId,
@@ -1606,16 +1601,14 @@ class RawDemosaicProcessor {
 
     /**
      * MGC GuidedUpsample develops the tone stage on its box-downsampled grid and regresses the
-     * result back onto the full-resolution camera guide. Fotufilm's grain is film-plane texture
-     * that no function of the guide carries, so the regression would average it away (and the
-     * smaller virtual frame would lay it at that grid's pitch). Spektrafilm's spatial graph and
-     * scanner optics also operate at native pixel pitch, independently of the camera guide.
+     * result back onto the full-resolution camera guide. Spektrafilm's spatial graph and
+     * scanner optics operate at native pixel pitch, independently of the camera guide.
      */
     private fun usesGuidedToneUpsample(
         geometry: RawOutputGeometry,
         colorEngine: RawRenderingEngine,
         spectralFilmLut: SpectralFilmLut?,
-    ) = geometry.mgcFinishResolution.needsGuidedUpsample && !colorEngine.isFotufilm &&
+    ) = geometry.mgcFinishResolution.needsGuidedUpsample &&
         (spectralFilmLut == null ||
             (spectralFilmLut.graph == null && SpektrafilmScannerPass.support(spectralFilmLut.tuning) == 0))
 
@@ -1650,10 +1643,7 @@ class RawDemosaicProcessor {
         val activeDcpRenderPlan: DcpRenderPlan?,
         val profileExposureUniforms: ProfileExposureUniforms,
         val spectralFilmLut: SpectralFilmLut?,
-        val fotufilm: FotufilmRenderRequest?,
         val hncsRenderPlan: HncsRenderPlan?,
-        val lumixRenderPlan: LumixRenderPlan?,
-        val canonRenderPlan: CanonRenderPlan?,
         val leicaRenderPlan: LeicaRenderPlan?,
         val engineWorkingColorSpace: ColorSpace,
         val profileToEngineTransform: FloatArray,
@@ -2450,15 +2440,12 @@ class RawDemosaicProcessor {
         var embeddedDngJpegPreview: Bitmap? = null
         var dngWarpRectilinear: FloatArray? = null
         var dngWarpRectilinearFlags: IntArray? = null
-        var lumixColorCorrectionCoordinate: Int? = null
         val requestedColorEngine = rawRenderingEngine
         val hasDcpSelection = dcpRenderPlan != null || rawDcpId != null
         val profileWorkingColorSpace = ColorSpace.ProPhoto
         val cameraColorMatchingEnabled = rawToneMappingParameters.colorMatchingEnabled(requestedColorEngine)
         val targetCamera = when {
-            requestedColorEngine.isLumix -> EquivalentCameraTarget.LumixS9
             requestedColorEngine.isHncs -> EquivalentCameraTarget.HasselbladX2DII100C
-            requestedColorEngine.isCanon -> EquivalentCameraTarget.CanonEOSR5
             requestedColorEngine.isLeica -> EquivalentCameraTarget.LeicaM9
             else -> null
         }
@@ -2468,9 +2455,6 @@ class RawDemosaicProcessor {
         val sourceProfileGainTableMap = metadata?.profileGainTableMap?.takeIf { it.isValid }
 
         if (dngFile != null) {
-            if (requestedColorEngine.isLumix) {
-                lumixColorCorrectionCoordinate = LumixColorTemperature.readAsShotCoordinate(dngFile)
-            }
             val hasClassicTiffHeader = DngProfileGainTableMap.hasClassicTiffHeader(dngFile)
             embeddedDngProfiles = if (hasClassicTiffHeader) {
                 DngEmbeddedProfile.readAllFrom(dngFile)
@@ -2602,7 +2586,7 @@ class RawDemosaicProcessor {
 
         // An explicit source-matrix selection must not silently use the target matrix
         // when an imported RAW has no source calibration.
-        if ((requestedColorEngine.isLeica || requestedColorEngine.isCanon) &&
+        if (requestedColorEngine.isLeica &&
             cameraColorMatchingEnabled && actualMetadata != null
         ) {
             check(actualMetadata.cameraCalibration != null) {
@@ -2717,13 +2701,6 @@ class RawDemosaicProcessor {
             } else {
                 null
         }
-        val fotufilmRequest = if (
-            requestedColorEngine == RawRenderingEngine.Fotufilm && fotufilmDocument != null
-        ) {
-            FotufilmRenderRequest(context.applicationContext, fotufilmDocument)
-        } else {
-            null
-        }
         val hncsRenderIntent = rawHncsRenderIntent
         val activeHncsCameraGains = if (requestedColorEngine.isHncs) {
             HncsCameraDomain.fromWhiteBalanceGains(actualMetadata.whiteBalanceGains)
@@ -2755,18 +2732,12 @@ class RawDemosaicProcessor {
                 RawRenderingEngine.AdobeCurve
             }
 
-            requestedColorEngine == RawRenderingEngine.Fotufilm && fotufilmRequest == null -> {
-                PLog.w(TAG, "Fotufilm document unavailable, falling back to AdobeCurve")
-                RawRenderingEngine.AdobeCurve
-            }
-
             else -> requestedColorEngine
         }
-        // Fotufilm prints onto SDR media (upstream: paper output is SDR); it has no HDR reference.
         // A direct negative scan darkens as scene exposure increases. The synthesized HDR
         // reference fits an increasing highlight response and cannot extend a negative scan.
         val scansNegative = spektrafilmLut?.let { it.type == "negative" && it.tuning.scanFilm } == true
-        val hdrReferenceSupported = !colorEngine.isFotufilm && !scansNegative
+        val hdrReferenceSupported = !scansNegative
         val normalizedToneMappingParameters = rawToneMappingParameters.normalized()
         val azxHdrRequested = normalizedToneMappingParameters.useAzxHdr
         val qualcommAdrcRequested = normalizedToneMappingParameters.useQualcommAdrc
@@ -2916,15 +2887,6 @@ class RawDemosaicProcessor {
             } else {
                 1f
             }
-            // Fotufilm's spatial stages (halation above all) reach `spatialSupport` frame pixels;
-            // every tile core needs that apron. The core shrinks by the extra apron so a tile's
-            // working area, and with it the tile's GPU footprint, stays within the usual bound.
-            val fotufilmSupport = fotufilmRequest?.takeIf { colorEngine.isFotufilm }?.let { request ->
-                FotufilmRuntime.buildFrame(
-                    request.context, request.document, actualWidth, actualHeight,
-                    measureFlareOnDevice = false,
-                ).frame.spatialSupport
-            } ?: 0
             val spektrafilmSupport = spektrafilmLut?.let { lut ->
                 if (lut.graph != null) {
                     SpektrafilmGraphToneStage.support(lut, actualWidth, actualHeight)
@@ -2932,7 +2894,7 @@ class RawDemosaicProcessor {
                     SpektrafilmScannerPass.support(lut.tuning)
                 }
             } ?: 0
-            val tileSupport = maxOf(RAW_TILE_SUPPORT_PX + spektrafilmSupport, fotufilmSupport)
+            val tileSupport = RAW_TILE_SUPPORT_PX + spektrafilmSupport
             val tileCoreEdge = maxOf(
                 RAW_TILE_MAX_CORE_EDGE_PX - 2 * (tileSupport - RAW_TILE_SUPPORT_PX),
                 RAW_TILE_MIN_FOTUFILM_CORE_EDGE_PX,
@@ -3207,18 +3169,6 @@ class RawDemosaicProcessor {
                 "profileToCamera=${cameraInputTransform.contentToString()} " +
                 "equivalent=disabled librawMatrixFallback=disabled")
         }
-        val lumixRenderPlan = if (colorEngine.isLumix) {
-            check(profileWorkingColorSpace == ColorSpace.ProPhoto)
-            val sourceCalibration = actualMetadata.cameraCalibration
-            check(dngFile != null || sourceCalibration != null || !cameraColorMatchingEnabled) {
-                "Lumix requires fixed source ColorMatrix calibration for camera capture"
-            }
-            LumixProfile.createRenderPlan(
-                context, normalizedToneMappingParameters.lumixPhotoStyle, engineColorTemperature,
-                iso = actualMetadata.iso,
-                colorCorrectionCoordinate = lumixColorCorrectionCoordinate,
-            )
-        } else null
         val leicaRenderPlan = if (colorEngine.isLeica) {
             LeicaProfile.createRenderPlan(context).also {
                 PLog.i(TAG, "Leica M9 DSP: input=wb-camera-rgb output=linear-sRGB " +
@@ -3228,30 +3178,6 @@ class RawDemosaicProcessor {
                     "azxHdr=${normalizedToneMappingParameters.useAzxHdr}")
             }
         } else null
-        val canonRenderPlan = if (colorEngine.isCanon) {
-            check(profileWorkingColorSpace == ColorSpace.ProPhoto)
-            CanonProfile.createRenderPlan(context, normalizedToneMappingParameters.canonPictureStyle)
-        } else null
-        if (colorEngine.isCanon) {
-            PLog.i(TAG, "Canon EOS R5 rendering: style=${normalizedToneMappingParameters.canonPictureStyle} " +
-                "calibration=${if (directCameraInput) "EOS-R5" else "capture-device"} " +
-                "input=wb-camera-rgb profileToCamera=${cameraInputTransform.contentToString()} " +
-                "target=${targetCamera?.assetPath} position=after-public-pgtm " +
-                "kernel=0x1f5b20 nativeOutput=YUV referenceISO=100 " +
-                "azxHdr=${normalizedToneMappingParameters.useAzxHdr}")
-        }
-        if (colorEngine.isLumix) {
-            PLog.i(TAG, "Lumix S9 equivalent Camera RGB pipeline: style=${normalizedToneMappingParameters.lumixPhotoStyle} " +
-                "sourceWhite=${actualMetadata.whitePointXy?.contentToString()} " +
-                "engineWhite=${engineWhitePointXy?.contentToString()} " +
-                "profileSpace=$profileWorkingColorSpace profileToCamera=${cameraInputTransform.contentToString()} " +
-                "calibration=ColorMatrix target=${targetCamera?.assetPath} " +
-                "colorMatching=$cameraColorMatchingEnabled inputMode=${if (directCameraInput) "original" else "matched"} " +
-                "photoStyleCoordinateSource=${if (lumixColorCorrectionCoordinate != null) "rw2-0x011c" else "kelvin-polyline"} " +
-                "photoStyleCoordinate=${lumixRenderPlan?.colorCorrectionCoordinate} " +
-                "photoStyleHighWeight=${lumixRenderPlan?.highWeight} " +
-                "lutInput=shaped-camera-rgb output=display-code-values decoded-for-linear-output-pass")
-        }
         // Headroom clipping uses the source sensor's actual gains and source CCM.
         // Target RGB is already white balanced after the profile-to-camera matrix.
         val hncsCameraDomainGains = activeHncsCameraGains
@@ -3707,10 +3633,7 @@ class RawDemosaicProcessor {
                         activeDcpRenderPlan = activeDcpRenderPlan,
                         profileExposureUniforms = profileExposureUniforms,
                         spectralFilmLut = spektrafilmLut,
-                        fotufilm = fotufilmRequest,
                         hncsRenderPlan = hncsRenderPlan,
-                        lumixRenderPlan = lumixRenderPlan,
-                        canonRenderPlan = canonRenderPlan,
                         leicaRenderPlan = leicaRenderPlan,
                         engineWorkingColorSpace = engineWorkingColorSpace,
                         profileToEngineTransform = profileToEngineTransform,
@@ -3875,10 +3798,7 @@ class RawDemosaicProcessor {
                     applyDcpHueSatMap = deferDcpHueSatUntilAfterPgtm,
                     profileExposureUniforms = combinedProfileExposureUniforms,
                     spectralFilmLut = spektrafilmLut,
-                    fotufilm = fotufilmRequest,
                     hncsRenderPlan = hncsRenderPlan,
-                    lumixRenderPlan = lumixRenderPlan,
-                    canonRenderPlan = canonRenderPlan,
                     leicaRenderPlan = leicaRenderPlan,
                     colorEngine = colorEngine,
                     outputWorkingColorSpace = engineWorkingColorSpace,
@@ -3908,8 +3828,6 @@ class RawDemosaicProcessor {
                             dcpRenderPlan = activeDcpRenderPlan,
                             spectralFilmLut = spektrafilmLut,
                             hncsRenderPlan = hncsRenderPlan,
-                            lumixRenderPlan = lumixRenderPlan,
-                            canonRenderPlan = canonRenderPlan,
                             leicaRenderPlan = leicaRenderPlan,
                             colorEngine = colorEngine,
                             outputWorkingColorSpace = engineWorkingColorSpace,
@@ -4116,8 +4034,6 @@ class RawDemosaicProcessor {
                             dcpRenderPlan = activeDcpRenderPlan,
                             spectralFilmLut = spektrafilmLut,
                             hncsRenderPlan = hncsRenderPlan,
-                            lumixRenderPlan = lumixRenderPlan,
-                            canonRenderPlan = canonRenderPlan,
                             leicaRenderPlan = leicaRenderPlan,
                             colorEngine = colorEngine,
                             outputWorkingColorSpace = engineWorkingColorSpace,
@@ -4503,43 +4419,6 @@ class RawDemosaicProcessor {
                 }
             }
 
-            // Fotufilm meters the whole frame before any tile develops (Auto Levels, Lab Scan,
-            // regional tone): every tile's core is developed to the tone input once and folded
-            // into a reduced whole-frame image, then the frame is built from it for all tiles.
-            val tileFotufilm = config.fotufilm?.let { request ->
-                val probe = FotufilmRuntime.buildFrame(
-                    request.context, request.document, config.fullWidth, config.fullHeight,
-                    measureFlareOnDevice = false,
-                )
-                if (!probe.wantsSceneMetering && !probe.wantsFlareMean) {
-                    request
-                } else {
-                    val meteringStartNs = System.nanoTime()
-                    val accumulator = FotufilmMeteringAccumulator(config.fullWidth, config.fullHeight)
-                    for (tile in config.tiles) {
-                        currentCoroutineContext().ensureActive()
-                        prepareTileSource(tile)
-                        val working = tile.sourceWorking
-                        val cells = engineTonePass.meterFotufilmTile(
-                            input = tileToneInput(config, demosaicTextureId, working),
-                            coreLeft = tile.sourceCore.left - working.left,
-                            coreTop = tile.sourceCore.top - working.top,
-                            coreWidth = tile.sourceCore.width,
-                            coreHeight = tile.sourceCore.height,
-                            cellSize = accumulator.cellSize,
-                        ) ?: return null
-                        accumulator.add(cells)
-                    }
-                    val image = accumulator.image("tiles-${config.fullWidth}x${config.fullHeight}-$meteringStartNs")
-                    PLog.i(
-                        TAG,
-                        "Fotufilm tiled metering: tiles=${config.tiles.size} image=${image.width}x${image.height} " +
-                            "elapsed=${(System.nanoTime() - meteringStartNs) / 1_000_000}ms",
-                    )
-                    request.copy(metering = image)
-                }
-            }
-
             suspend fun developWorkingTile(tile: RawRenderTile): Boolean {
                 val working = tile.sourceWorking
                 val workWidth = working.width
@@ -4552,10 +4431,7 @@ class RawDemosaicProcessor {
                     applyDcpHueSatMap = config.deferDcpHueSatUntilAfterPgtm,
                     profileExposureUniforms = config.profileExposureUniforms,
                     spectralFilmLut = tileSpektrafilm,
-                    fotufilm = tileFotufilm,
                     hncsRenderPlan = config.hncsRenderPlan,
-                    lumixRenderPlan = config.lumixRenderPlan,
-                    canonRenderPlan = config.canonRenderPlan,
                     leicaRenderPlan = config.leicaRenderPlan,
                     colorEngine = config.colorEngine,
                     outputWorkingColorSpace = config.engineWorkingColorSpace,
@@ -4592,8 +4468,6 @@ class RawDemosaicProcessor {
                         dcpRenderPlan = config.activeDcpRenderPlan,
                         spectralFilmLut = tileSpektrafilm,
                         hncsRenderPlan = config.hncsRenderPlan,
-                        lumixRenderPlan = config.lumixRenderPlan,
-                        canonRenderPlan = config.canonRenderPlan,
                         leicaRenderPlan = config.leicaRenderPlan,
                         colorEngine = config.colorEngine,
                         outputWorkingColorSpace = config.engineWorkingColorSpace,
@@ -6775,10 +6649,7 @@ class RawDemosaicProcessor {
         dcpRenderPlan: DcpRenderPlan? = null,
         applyDcpHueSatMap: Boolean = true,
         spectralFilmLut: SpectralFilmLut? = null,
-        fotufilm: FotufilmRenderRequest? = null,
         hncsRenderPlan: HncsRenderPlan? = null,
-        lumixRenderPlan: LumixRenderPlan? = null,
-        canonRenderPlan: CanonRenderPlan? = null,
         leicaRenderPlan: LeicaRenderPlan? = null,
         colorEngine: RawRenderingEngine = RawRenderingEngine.AdobeCurve,
         outputWorkingColorSpace: ColorSpace = ColorSpace.ProPhoto,
@@ -6805,10 +6676,7 @@ class RawDemosaicProcessor {
                 dcpRenderPlan = dcpRenderPlan,
                 applyDcpHueSatMap = applyDcpHueSatMap,
                 spectralFilmLut = spectralFilmLut,
-                fotufilm = fotufilm,
                 hncsRenderPlan = hncsRenderPlan,
-                lumixRenderPlan = lumixRenderPlan,
-                canonRenderPlan = canonRenderPlan,
                 leicaRenderPlan = leicaRenderPlan,
                 colorEngine = colorEngine,
                 profileToEngineTransform = profileToEngineTransform,
@@ -6926,10 +6794,7 @@ class RawDemosaicProcessor {
         dcpRenderPlan: DcpRenderPlan?,
         applyDcpHueSatMap: Boolean,
         spectralFilmLut: SpectralFilmLut?,
-        fotufilm: FotufilmRenderRequest? = null,
         hncsRenderPlan: HncsRenderPlan?,
-        lumixRenderPlan: LumixRenderPlan?,
-        canonRenderPlan: CanonRenderPlan?,
         leicaRenderPlan: LeicaRenderPlan?,
         colorEngine: RawRenderingEngine,
         profileToEngineTransform: FloatArray,
@@ -6970,10 +6835,7 @@ class RawDemosaicProcessor {
                 applyDcpHueSatMap = applyDcpHueSatMap,
                 spectralFilmLut = spectralFilmLut,
                 hncsRenderPlan = hncsRenderPlan,
-                lumixRenderPlan = lumixRenderPlan,
-                canonRenderPlan = canonRenderPlan,
                 leicaRenderPlan = leicaRenderPlan,
-                fotufilm = fotufilm,
                 bindProfileGainTable = { program ->
                     if (metadata != null) {
                         bindProfileGainTableMap(
@@ -7017,7 +6879,6 @@ class RawDemosaicProcessor {
         applyDcpHueSatMap = config.deferDcpHueSatUntilAfterPgtm,
         spectralFilmLut = config.spectralFilmLut,
         hncsRenderPlan = null,
-        fotufilm = config.fotufilm,
         bindProfileGainTable = { program ->
             bindProfileGainTableMap(
                 program = program,
@@ -7416,8 +7277,6 @@ class RawDemosaicProcessor {
         dcpRenderPlan: DcpRenderPlan?,
         spectralFilmLut: SpectralFilmLut?,
         hncsRenderPlan: HncsRenderPlan?,
-        lumixRenderPlan: LumixRenderPlan?,
-        canonRenderPlan: CanonRenderPlan?,
         leicaRenderPlan: LeicaRenderPlan?,
         colorEngine: RawRenderingEngine,
         outputWorkingColorSpace: ColorSpace,
@@ -7480,8 +7339,6 @@ class RawDemosaicProcessor {
                         applyDcpHueSatMap = applyDcpHueSatMap,
                         spectralFilmLut = spectralFilmLut,
                         hncsRenderPlan = hncsRenderPlan,
-                        lumixRenderPlan = lumixRenderPlan,
-                        canonRenderPlan = canonRenderPlan,
                         leicaRenderPlan = leicaRenderPlan,
                         bindProfileGainTable = { program ->
                             bindProfileGainTableMap(

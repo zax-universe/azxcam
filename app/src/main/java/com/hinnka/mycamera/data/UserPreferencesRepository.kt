@@ -70,8 +70,7 @@ enum class WidgetTheme {
 }
 
 enum class DevelopAnimationStyle {
-    FILM,
-    INSTANT_PRINT
+    FILM
 }
 
 enum class CaptureButtonStyle {

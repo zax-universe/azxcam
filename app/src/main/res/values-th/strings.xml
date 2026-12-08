@@ -906,12 +906,6 @@
     <string name="settings_raw_color_engine_leica_description">สีและโทนภาพแบบ Leica M9</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">การสร้างสีเนกาทีฟและภาพพิมพ์เชิงสเปกตรัมจากข้อมูลฟิล์มและกระดาษ ปรับความหนาแน่นสีฟ้าอมเขียว ม่วงแดง และเหลืองได้ละเอียด</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">การจำลองฟิล์มเต็มรูปแบบตามหลักฟิสิกส์ ทั้งการรับแสงเชิงสเปกตรัม การล้างฟิล์ม เกรน ฮาเลชัน และการอัดภาพ พร้อมการควบคุมการล้างและการอัดภาพครบถ้วน</string>
-    <string name="settings_raw_canon_color_matrix">เมทริกซ์สี</string>
-    <string name="settings_raw_canon_color_matrix_description">เลือกว่าจะใช้เมทริกซ์สีของกล้องที่ถ่ายภาพหรือของ EOS R5 ในการปรับเทียบสี</string>
-    <string name="settings_raw_canon_color_matrix_device">ค่าเริ่มต้น</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">เมทริกซ์สี</string>
     <string name="settings_raw_leica_color_matrix_description">เลือกว่าจะใช้เมทริกซ์สีของกล้องที่ถ่ายภาพหรือของ M9 ในการปรับเทียบสี</string>
     <string name="settings_raw_leica_color_matrix_device">ค่าเริ่มต้น</string>

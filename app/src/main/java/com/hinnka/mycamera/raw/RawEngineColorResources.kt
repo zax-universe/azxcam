@@ -10,8 +10,5 @@ internal data class RawEngineColorResources(
     val applyDcpHueSatMap: Boolean,
     val spectralFilmLut: SpectralFilmLut?,
     val hncsRenderPlan: HncsRenderPlan?,
-    val lumixRenderPlan: LumixRenderPlan?,
-    val canonRenderPlan: CanonRenderPlan?,
     val leicaRenderPlan: LeicaRenderPlan?,
-    val fotufilm: FotufilmRenderRequest? = null,
 )

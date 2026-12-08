@@ -26,7 +26,6 @@ import com.hinnka.mycamera.raw.SpectralFilmSelection
 import com.hinnka.mycamera.raw.SpectralFilmTuning
 import com.hinnka.mycamera.raw.SpectralFilmUiInfo
 import com.hinnka.mycamera.raw.fotufilm.FotufilmDocument
-import com.hinnka.mycamera.raw.fotufilm.FotufilmRuntime
 import com.hinnka.mycamera.ui.settings.NavigationSettingItem
 import com.hinnka.mycamera.utils.PLog
 import kotlinx.coroutines.CancellationException
@@ -43,7 +42,6 @@ internal fun filmLutGenerationSettings(
     fotufilmDocument: FotufilmDocument?,
 ): RawEnginePreviewSettings? {
     when (engine) {
-        RawRenderingEngine.Fotufilm -> if (fotufilmDocument == null) return null
         RawRenderingEngine.Spektrafilm -> if (spectralFilmSelection == null) return null
         else -> return null
     }
@@ -56,7 +54,6 @@ internal fun filmLutGenerationSettings(
         filmStock = spectralFilmSelection?.id ?: "kodak_portra_400",
         filmPrint = spectralFilmPrint ?: "kodak_portra_endura",
         filmTuning = spectralFilmSelection?.tuning?.normalized() ?: SpectralFilmTuning.DEFAULT,
-        fotufilmDocument = fotufilmDocument.takeIf { engine.isFotufilm },
     )
 }
 
@@ -72,24 +69,7 @@ private var isGeneratingFilmLut by mutableStateOf(false)
 internal fun FilmLutSaveAction(settings: RawEnginePreviewSettings, engineName: String) {
     val context = LocalContext.current.applicationContext
     var pending by remember { mutableStateOf<FilmLutDraft?>(null) }
-    val stockId = settings.fotufilmDocument?.stockId
-    val stockName = if (stockId == null) {
-        SpectralFilmUiInfo.getFilmDisplayName(settings.filmStock)
-    } else {
-        var name by remember(stockId) { mutableStateOf(stockId) }
-        LaunchedEffect(context, stockId) {
-            try {
-                name = withContext(Dispatchers.IO) {
-                    FotufilmRuntime.stocks(context).firstOrNull { it.id == stockId }?.name ?: stockId
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                PLog.w(TAG, "Unable to resolve Fotufilm stock name: $stockId", e)
-            }
-        }
-        name
-    }
+    val stockName = SpectralFilmUiInfo.getFilmDisplayName(settings.filmStock)
 
     HorizontalDivider(modifier = Modifier.padding(top = 8.dp), color = Color.White.copy(alpha = 0.12f))
     NavigationSettingItem(

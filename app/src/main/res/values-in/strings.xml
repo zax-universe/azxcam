@@ -358,12 +358,6 @@
     <string name="settings_raw_color_engine_leica_description">Warna dan tonal Leica M9.</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">Reproduksi warna negatif-dan-cetak spektral dari data film dan kertas, dengan penyetelan halus densitas sian, magenta, dan kuning.</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">Simulasi film berbasis fisika yang lengkap: eksposur spektral, pengembangan, butiran, halasi, dan cetak, dengan kontrol lab dan cetak yang lengkap.</string>
-    <string name="settings_raw_canon_color_matrix">Matriks warna</string>
-    <string name="settings_raw_canon_color_matrix_description">Pilih matriks warna kamera yang digunakan atau matriks EOS R5 untuk mengoreksi warna.</string>
-    <string name="settings_raw_canon_color_matrix_device">Default</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">Matriks warna</string>
     <string name="settings_raw_leica_color_matrix_description">Pilih matriks warna kamera yang digunakan atau matriks M9 untuk mengoreksi warna.</string>
     <string name="settings_raw_leica_color_matrix_device">Default</string>

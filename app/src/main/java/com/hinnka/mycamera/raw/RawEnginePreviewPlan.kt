@@ -1,7 +1,6 @@
 package com.hinnka.mycamera.raw
 
 import android.content.Context
-import com.hinnka.mycamera.raw.fotufilm.FotufilmDocument
 import kotlin.math.abs
 
 /** Latest physical-camera color state. Value equality suppresses unchanged frame metadata. */
@@ -30,7 +29,6 @@ data class RawEnginePreviewSettings(
     val filmStock: String,
     val filmPrint: String,
     val filmTuning: SpectralFilmTuning,
-    val fotufilmDocument: FotufilmDocument? = null,
     val adjustments: RawEnginePreviewAdjustments = RawEnginePreviewAdjustments.NEUTRAL,
     val isLinearRawCapture: Boolean = false,
 )
@@ -69,17 +67,10 @@ internal class RawEnginePreviewAssets(private val context: Context, val settings
     private val spectral = if (engine == RawRenderingEngine.Spektrafilm) requireNotNull(
         SpectralFilmProfile.loadCombinedLut(context, settings.filmStock, settings.filmPrint, settings.filmTuning),
     ) { "Unable to load Spektrafilm preview stages" } else null
-    private val fotufilm = if (engine.isFotufilm) FotufilmRenderRequest(
-        context.applicationContext,
-        requireNotNull(settings.fotufilmDocument) { "Fotufilm preview needs a document" },
-    ) else null
     private val hncsManager = if (engine.isHncs) HncsProfileManager(context) else null
-    private val canon = if (engine.isCanon) CanonProfile.createRenderPlan(context, tone.canonPictureStyle) else null
     private val leica = if (engine.isLeica) LeicaProfile.createRenderPlan(context) else null
     val target = when (engine) {
         RawRenderingEngine.Hncs -> EquivalentCameraTarget.HasselbladX2DII100C
-        RawRenderingEngine.Lumix -> EquivalentCameraTarget.LumixS9
-        RawRenderingEngine.Canon -> EquivalentCameraTarget.CanonEOSR5
         RawRenderingEngine.Leica -> EquivalentCameraTarget.LeicaM9
         else -> null
     }
@@ -89,7 +80,6 @@ internal class RawEnginePreviewAssets(private val context: Context, val settings
     fun prewarmForward() {
         target?.calibration?.prewarm(context)
         hncsManager?.prewarm(settings.hncsFilmCurve)
-        if (engine.isLumix) LumixProfile.createRenderPlan(context, tone.lumixPhotoStyle, null)
     }
 
     fun colorResources(
@@ -103,15 +93,11 @@ internal class RawEnginePreviewAssets(private val context: Context, val settings
         val hncs = hncsManager?.let {
             requireNotNull(it.resolveLutRenderPlan(cct, settings.hncsFilmCurve)) { "Unable to resolve HNCS preview at CCT=$cct" }
         }
-        val lumix = if (engine.isLumix) LumixProfile.createRenderPlan(
-            context, tone.lumixPhotoStyle, cct, iso = iso,
-        ) else null
         return RawEngineColorResources(
             colorEngine = engine, toneMappingParameters = tone, profileExposure = profileExposure,
             outputTransform = outputTransform,
             dcpRenderPlan = profile, applyDcpHueSatMap = applyDcpHueSatMap, spectralFilmLut = spectral,
-            hncsRenderPlan = hncs, lumixRenderPlan = lumix, canonRenderPlan = canon, leicaRenderPlan = leica,
-            fotufilm = fotufilm,
+            hncsRenderPlan = hncs, leicaRenderPlan = leica,
         )
     }
 }

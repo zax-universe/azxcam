@@ -956,8 +956,6 @@
     <string name="settings_raw_color_engine_darktable_filmic_description">Film-like tonal range rendering.</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">Spectral negative-and-print colour rendering from film and paper data, with cyan, magenta and yellow density fine-tuning.</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">Complete physically based film simulation: spectral exposure, development, grain, halation and printing, with full lab and print controls.</string>
     <string name="settings_raw_color_engine_hncs">HNCS</string>
     <string name="settings_raw_color_engine_hncs_description">Hasselblad Natural Colour Solution: a colour management system independently developed by Hasselblad</string>
     <string name="settings_raw_hncs_film_curve">Response Curve</string>
@@ -1266,26 +1264,21 @@
     <string name="settings_video_edge_level_description">Set hardware sharpening for video preview and recording independently of photos.</string>
 
     <!-- LUMIX S9 RAW rendering -->
-    <string name="settings_raw_color_engine_lumix">Lumix</string>
-    <string name="settings_raw_color_engine_lumix_description">LUMIX S9 rendering with selectable PhotoStyles.</string>
-    <string name="settings_raw_lumix_photo_style">S9 PhotoStyle</string>
-    <string name="settings_raw_lumix_photo_style_description">Choose the LUMIX S9 photo style. Standard is the default.</string>
-    <string name="settings_raw_lumix_style_standard">Standard</string>
-    <string name="settings_raw_lumix_style_vivid">Vivid</string>
-    <string name="settings_raw_lumix_style_natural">Natural</string>
-    <string name="settings_raw_lumix_style_landscape">Landscape</string>
-    <string name="settings_raw_lumix_style_portrait">Portrait</string>
-    <string name="settings_raw_lumix_style_monochrome">Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome">L.Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome_d">L.Monochrome D</string>
-    <string name="settings_raw_lumix_style_l_monochrome_s">L.Monochrome S</string>
-    <string name="settings_raw_lumix_style_leica_monochrome">LEICA Monochrome</string>
-    <string name="settings_raw_lumix_style_l_classicneo">L.ClassicNeo</string>
-    <string name="settings_raw_lumix_style_flat">Flat</string>
-    <string name="settings_raw_lumix_style_cinelike_d2">Cinelike D2</string>
-    <string name="settings_raw_lumix_style_cinelike_v2">Cinelike V2</string>
-    <string name="settings_raw_lumix_style_709like">Like709</string>
-    <string name="settings_raw_lumix_style_vlog">V-Log</string>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     <string name="video_log_lut_monitor_only">Monitor only</string>
     <string name="video_log_lut_bake_in">Bake into video</string>
     <string name="video_log_lut_monitor_hint">Preview uses the LUT; recording preserves Log.</string>
@@ -1306,18 +1299,11 @@
     <string name="settings_shutter_sound_import_failed">Cannot import this audio. Choose a playable clip up to 3 seconds, 48 kHz, mono or stereo (10 MB maximum).</string>
     <string name="settings_shutter_sound_save_failed">Cannot save sound settings. Please try again.</string>
     <string name="settings_shutter_sound_preview_failed">Cannot play this sound. Please import it again or restore the default.</string>
-    <string name="settings_raw_color_engine_canon">Canon</string>
-    <string name="settings_raw_color_engine_canon_description">Canon Picture Style color and tone.</string>
-    <string name="settings_raw_canon_picture_style">Picture Style</string>
-    <string name="settings_raw_canon_picture_style_description">Choose a Canon Picture Style. Standard is the default.</string>
-    <string name="settings_raw_canon_style_standard">Standard</string>
-    <string name="settings_raw_canon_style_portrait">Portrait</string>
-    <string name="settings_raw_canon_style_landscape">Landscape</string>
-    <string name="settings_raw_canon_style_neutral">Neutral</string>
-    <string name="settings_raw_canon_style_faithful">Faithful</string>
-    <string name="settings_raw_canon_style_monochrome">Monochrome</string>
-    <string name="settings_raw_canon_exposure_compensation">Canon exposure compensation (EV)</string>
-    <string name="settings_raw_canon_exposure_compensation_description">Additional exposure adjustment for Canon rendering.</string>
+
+
+
+
+
     <string name="settings_retain_capture_settings">Keep custom camera settings</string>
     <string name="settings_retain_capture_settings_description">Restore exposure compensation, shutter speed, ISO, focus and white balance, including auto/manual modes, when reopening the camera. Turning this off clears saved settings.</string>
     <string name="settings_raw_digital_zoom_resampling">Restore digital zoom resolution</string>
@@ -1380,10 +1366,6 @@
     <string name="frame_editor_summary_free_layer">Free layer · %1$s · X %2$.1f%% · Y %3$.1f%%</string>
     <string name="settings_raw_color_engine_leica">Leica M9</string>
     <string name="settings_raw_color_engine_leica_description">Leica M9 color and tone.</string>
-    <string name="settings_raw_canon_color_matrix">Color matrix</string>
-    <string name="settings_raw_canon_color_matrix_description">Use the color matrix from the camera that took the photo or from the EOS R5.</string>
-    <string name="settings_raw_canon_color_matrix_device">Default</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">Color matrix</string>
     <string name="settings_raw_leica_color_matrix_description">Use the color matrix from the camera that took the photo or from the M9.</string>
     <string name="settings_raw_leica_color_matrix_device">Default</string>

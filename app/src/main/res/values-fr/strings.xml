@@ -343,12 +343,6 @@
     <string name="settings_raw_color_engine_leica_description">Couleurs et tonalités du Leica M9.</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">Rendu spectral négatif-tirage d’après les données des pellicules et papiers, avec réglage fin des densités cyan, magenta et jaune.</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">Simulation argentique physique complète : exposition spectrale, développement, grain, halo et tirage, avec tous les réglages de laboratoire et de tirage.</string>
-    <string name="settings_raw_canon_color_matrix">Matrice de couleur</string>
-    <string name="settings_raw_canon_color_matrix_description">Choisissez la matrice de votre appareil ou de l\'EOS R5 pour le rendu des couleurs.</string>
-    <string name="settings_raw_canon_color_matrix_device">Par défaut</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">Matrice de couleur</string>
     <string name="settings_raw_leica_color_matrix_description">Choisissez la matrice de votre appareil ou du M9 pour le rendu des couleurs.</string>
     <string name="settings_raw_leica_color_matrix_device">Par défaut</string>
@@ -1334,38 +1328,11 @@
     <string name="settings_raw_max_default_chroma_denoise_description">Atténue les taches colorées indésirables. Le résultat est intégré au DNG.</string>
     <string name="eis_plus_unavailable_title">EIS+ indisponible</string>
     <string name="eis_plus_unavailable_message">Cet appareil ne peut pas désactiver sa stabilisation intégrée. EIS+ a été désactivé pour éviter une vidéo instable due à une double stabilisation.</string>
-    <string name="settings_raw_color_engine_lumix">Lumix</string>
-    <string name="settings_raw_color_engine_lumix_description">Rendu LUMIX S9 avec PhotoStyles au choix.</string>
-    <string name="settings_raw_lumix_photo_style">PhotoStyle S9</string>
-    <string name="settings_raw_lumix_photo_style_description">Choisissez le style photo du LUMIX S9. Standard est la valeur par défaut.</string>
-    <string name="settings_raw_lumix_style_standard">Standard</string>
-    <string name="settings_raw_lumix_style_vivid">Vif</string>
-    <string name="settings_raw_lumix_style_natural">Naturel</string>
-    <string name="settings_raw_lumix_style_landscape">Paysage</string>
-    <string name="settings_raw_lumix_style_portrait">Portrait</string>
-    <string name="settings_raw_lumix_style_monochrome">Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome">L.Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome_d">L.Monochrome D</string>
-    <string name="settings_raw_lumix_style_l_monochrome_s">L.Monochrome S</string>
-    <string name="settings_raw_lumix_style_leica_monochrome">LEICA Monochrome</string>
-    <string name="settings_raw_lumix_style_l_classicneo">L.ClassicNeo</string>
-    <string name="settings_raw_lumix_style_flat">Neutre</string>
-    <string name="settings_raw_lumix_style_cinelike_d2">Cinelike D2</string>
-    <string name="settings_raw_lumix_style_cinelike_v2">Cinelike V2</string>
-    <string name="settings_raw_lumix_style_709like">Like709</string>
-    <string name="settings_raw_lumix_style_vlog">V-Log</string>
-    <string name="settings_raw_color_engine_canon">Canon</string>
-    <string name="settings_raw_color_engine_canon_description">Couleurs et tonalités Canon Picture Style.</string>
-    <string name="settings_raw_canon_picture_style">Picture Style</string>
-    <string name="settings_raw_canon_picture_style_description">Choisissez un Picture Style Canon. Standard est la valeur par défaut.</string>
-    <string name="settings_raw_canon_style_standard">Standard</string>
-    <string name="settings_raw_canon_style_portrait">Portrait</string>
-    <string name="settings_raw_canon_style_landscape">Paysage</string>
-    <string name="settings_raw_canon_style_neutral">Neutre</string>
-    <string name="settings_raw_canon_style_faithful">Fidèle</string>
-    <string name="settings_raw_canon_style_monochrome">Monochrome</string>
-    <string name="settings_raw_canon_exposure_compensation">Correction d\'exposition Canon (EV)</string>
-    <string name="settings_raw_canon_exposure_compensation_description">Ajustement d\'exposition supplémentaire pour le rendu Canon.</string>
+
+
+
+
+
     <string name="category_empty_title">Aucun filtre dans cette catégorie</string>
     <string name="category_empty_message">Importez des filtres ici, ou affectez des filtres existants à cette catégorie avec Modifier la catégorie. Les catégories vides restent tant que vous ne les supprimez pas.</string>
     <string name="category_name_unavailable">Ce nom est déjà utilisé ou réservé. Choisissez-en un autre.</string>

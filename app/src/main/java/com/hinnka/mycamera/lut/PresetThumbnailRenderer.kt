@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.model.CameraPreset
 import com.hinnka.mycamera.raw.*
-import com.hinnka.mycamera.raw.fotufilm.FotufilmDocumentStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.FloatBuffer
@@ -75,10 +74,6 @@ class PresetThumbnailRenderer(private val context: Context) {
                         filmStock = stock,
                         filmPrint = preset.rawSpectralFilmPrint ?: "kodak_portra_endura",
                         filmTuning = (input.filmTunings[stock] ?: SpectralFilmTuning.DEFAULT).normalized(),
-                        fotufilmDocument = if (engine.isFotufilm) {
-                            FotufilmDocumentStorage.decode(preset.rawFotufilmDocument, "preset thumbnail ${preset.id}")
-                                ?: FotufilmDocumentStorage.defaultDocument()
-                        } else null,
                     )
                     val raw = input.raw
                     if (raw != null) {

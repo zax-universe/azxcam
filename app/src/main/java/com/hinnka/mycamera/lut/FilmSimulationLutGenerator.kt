@@ -17,7 +17,7 @@ internal object FilmSimulationLutGenerator {
         name: String,
         category: String,
     ): LutInfo {
-        require(settings.engine == RawRenderingEngine.Fotufilm || settings.engine == RawRenderingEngine.Spektrafilm)
+        require(settings.engine == RawRenderingEngine.Spektrafilm)
         require(name.isNotBlank())
         return withContext(Dispatchers.IO) {
             val plan = requireNotNull(RawEnginePreviewResolver(context, settings).resolve(null))

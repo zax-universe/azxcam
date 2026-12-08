@@ -904,8 +904,6 @@
     <string name="settings_raw_color_engine_darktable_filmic_description">Передаёт тональный диапазон в стиле фотоплёнки.</string>
     <string name="settings_raw_color_engine_spectral_film">Spektrafilm</string>
     <string name="settings_raw_color_engine_spectral_film_description">Спектральная имитация негатива и отпечатка по данным о фотоплёнке и бумаге с точной настройкой плотности голубого, пурпурного и жёлтого цветов.</string>
-    <string name="settings_raw_color_engine_fotufilm">Fotufilm</string>
-    <string name="settings_raw_color_engine_fotufilm_description">Полная физическая имитация фотоплёнки: спектральная экспозиция, проявка, зерно, ореолы и печать. Доступны параметры лаборатории и печати.</string>
     <string name="settings_raw_color_engine_hncs">HNCS</string>
     <string name="settings_raw_color_engine_hncs_description">Hasselblad Natural Colour Solution — система управления цветом, разработанная Hasselblad.</string>
     <string name="settings_raw_hncs_film_curve">Кривая отклика</string>
@@ -1183,26 +1181,21 @@
     <string name="settings_video_edge_level_description">Настройте аппаратное повышение резкости для предпросмотра и записи видео независимо от настроек снимков.</string>
 
     <!-- LUMIX S9 RAW rendering -->
-    <string name="settings_raw_color_engine_lumix">Lumix</string>
-    <string name="settings_raw_color_engine_lumix_description">Обработка в стиле LUMIX S9 с выбором PhotoStyle.</string>
-    <string name="settings_raw_lumix_photo_style">S9 PhotoStyle</string>
-    <string name="settings_raw_lumix_photo_style_description">Выберите стиль LUMIX S9. По умолчанию используется стандартный стиль.</string>
-    <string name="settings_raw_lumix_style_standard">Стандартный</string>
-    <string name="settings_raw_lumix_style_vivid">Яркий</string>
-    <string name="settings_raw_lumix_style_natural">Естественный</string>
-    <string name="settings_raw_lumix_style_landscape">Пейзаж</string>
-    <string name="settings_raw_lumix_style_portrait">Портрет</string>
-    <string name="settings_raw_lumix_style_monochrome">Монохром</string>
-    <string name="settings_raw_lumix_style_l_monochrome">L.Monochrome</string>
-    <string name="settings_raw_lumix_style_l_monochrome_d">L.Monochrome D</string>
-    <string name="settings_raw_lumix_style_l_monochrome_s">L.Monochrome S</string>
-    <string name="settings_raw_lumix_style_leica_monochrome">LEICA Monochrome</string>
-    <string name="settings_raw_lumix_style_l_classicneo">L.ClassicNeo</string>
-    <string name="settings_raw_lumix_style_flat">Плоский</string>
-    <string name="settings_raw_lumix_style_cinelike_d2">Cinelike D2</string>
-    <string name="settings_raw_lumix_style_cinelike_v2">Cinelike V2</string>
-    <string name="settings_raw_lumix_style_709like">Like709</string>
-    <string name="settings_raw_lumix_style_vlog">V-Log</string>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     <string name="video_log_lut_monitor_only">Только предпросмотр</string>
     <string name="video_log_lut_bake_in">Применить к записи</string>
     <string name="video_log_lut_monitor_hint">Таблица LUT применяется только в предпросмотре. Видео записывается в Log.</string>
@@ -1223,18 +1216,11 @@
     <string name="settings_shutter_sound_import_failed">Не удалось импортировать аудио. Выберите воспроизводимую моно- или стереозапись 48 кГц длительностью до 3 секунд (не более 10 МБ).</string>
     <string name="settings_shutter_sound_save_failed">Не удалось сохранить настройки звука. Повторите попытку.</string>
     <string name="settings_shutter_sound_preview_failed">Не удалось воспроизвести звук. Импортируйте его заново или восстановите исходный.</string>
-    <string name="settings_raw_color_engine_canon">Canon</string>
-    <string name="settings_raw_color_engine_canon_description">Цветопередача и тона Canon Picture Style.</string>
-    <string name="settings_raw_canon_picture_style">Picture Style</string>
-    <string name="settings_raw_canon_picture_style_description">Выберите стиль Canon Picture Style. По умолчанию используется стандартный стиль.</string>
-    <string name="settings_raw_canon_style_standard">Стандартный</string>
-    <string name="settings_raw_canon_style_portrait">Портрет</string>
-    <string name="settings_raw_canon_style_landscape">Пейзаж</string>
-    <string name="settings_raw_canon_style_neutral">Нейтральный</string>
-    <string name="settings_raw_canon_style_faithful">Точный</string>
-    <string name="settings_raw_canon_style_monochrome">Монохром</string>
-    <string name="settings_raw_canon_exposure_compensation">Экспокоррекция Canon (EV)</string>
-    <string name="settings_raw_canon_exposure_compensation_description">Дополнительная коррекция экспозиции для обработки Canon.</string>
+
+
+
+
+
     <string name="settings_retain_capture_settings">Запоминать настройки камеры</string>
     <string name="settings_retain_capture_settings_description">При повторном открытии камеры восстанавливаются экспокоррекция, выдержка, ISO, фокус и баланс белого, а также автоматический или ручной режим. При выключении сохранённые настройки удаляются.</string>
     <string name="settings_raw_digital_zoom_resampling">Восстановление разрешения при цифровом зуме</string>
@@ -1297,10 +1283,6 @@
     <string name="frame_editor_summary_free_layer">Свободный слой · %1$s · X %2$.1f%% · Y %3$.1f%%</string>
     <string name="settings_raw_color_engine_leica">Leica M9</string>
     <string name="settings_raw_color_engine_leica_description">Цветопередача и тона Leica M9.</string>
-    <string name="settings_raw_canon_color_matrix">Цветовая матрица</string>
-    <string name="settings_raw_canon_color_matrix_description">Использовать цветовую матрицу камеры, которой сделан снимок, или матрицу EOS R5.</string>
-    <string name="settings_raw_canon_color_matrix_device">По умолчанию</string>
-    <string name="settings_raw_canon_color_matrix_r5">EOS R5</string>
     <string name="settings_raw_leica_color_matrix">Цветовая матрица</string>
     <string name="settings_raw_leica_color_matrix_description">Использовать цветовую матрицу камеры, которой сделан снимок, или матрицу M9.</string>
     <string name="settings_raw_leica_color_matrix_device">По умолчанию</string>

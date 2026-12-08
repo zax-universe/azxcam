@@ -18,7 +18,7 @@ class CameraPresetJsonCodecTest {
         val sources = persistedStyles.mapIndexed { index, style ->
             base.copy(
                 id = "canon_$style",
-                rawRenderingEngine = RawRenderingEngine.Canon.name,
+                rawRenderingEngine = RawRenderingEngine.Leica.name,
                 rawCanonPictureStyle = style,
                 rawCanonExposureCompensationEv = -2f + index * 0.5f,
                 rawExposureCompensation = 0.75f,

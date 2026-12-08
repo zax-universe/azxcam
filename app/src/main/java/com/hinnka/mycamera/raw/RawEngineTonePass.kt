@@ -28,10 +28,7 @@ internal class RawEngineTonePass(
         val applyDcpHueSatMap: Boolean,
         val spectralFilmLut: SpectralFilmLut?,
         val hncsRenderPlan: HncsRenderPlan?,
-        val lumixRenderPlan: LumixRenderPlan? = null,
-        val canonRenderPlan: CanonRenderPlan? = null,
         val leicaRenderPlan: LeicaRenderPlan? = null,
-        val fotufilm: FotufilmRenderRequest? = null,
         val bindProfileGainTable: (program: Int) -> Unit,
     ) {
         fun toColorResources() = RawEngineColorResources(
@@ -43,10 +40,7 @@ internal class RawEngineTonePass(
             applyDcpHueSatMap = applyDcpHueSatMap,
             spectralFilmLut = spectralFilmLut,
             hncsRenderPlan = hncsRenderPlan,
-            lumixRenderPlan = lumixRenderPlan,
-            canonRenderPlan = canonRenderPlan,
             leicaRenderPlan = leicaRenderPlan,
-            fotufilm = fotufilm,
         )
     }
 
@@ -67,10 +61,7 @@ internal class RawEngineTonePass(
     private val darktableSigmoidAlgorithm = DarktableSigmoidToneAlgorithm(quad)
     private val darktableFilmicAlgorithm = DarktableFilmicToneAlgorithm(quad)
     private val hncsAlgorithm = HncsToneAlgorithm(quad)
-    private val lumixAlgorithm = LumixToneAlgorithm(quad)
-    private val canonAlgorithm = CanonToneAlgorithm(quad)
     private val leicaAlgorithm = LeicaToneAlgorithm(quad)
-    private val fotufilmStage = FotufilmToneStage(quad)
 
     fun render(input: Input): Output? {
         if (input.colorEngine == RawRenderingEngine.Spektrafilm && input.spectralFilmLut?.graph != null) {
@@ -78,7 +69,6 @@ internal class RawEngineTonePass(
         }
         spektrafilmGraph.discardInactiveGraph()
         return when {
-            input.colorEngine.isFotufilm -> fotufilmStage.render(input)
             input.colorEngine == RawRenderingEngine.Spektrafilm && input.spectralFilmLut != null ->
                 spektrafilmScannerPass.render(input, spektrafilmAlgorithm)
             else -> algorithmFor(input.colorEngine).render(input)
@@ -88,33 +78,16 @@ internal class RawEngineTonePass(
     internal fun measureSpectralMaximum(input: Input, left: Int, top: Int, width: Int, height: Int): Float =
         spektrafilmGraph.measureMaximum(input, left, top, width, height)
 
-    /** Whole-frame metering contribution of one full-resolution tile; see [FotufilmToneStage.meterTile]. */
-    internal fun meterFotufilmTile(
-        input: Input,
-        coreLeft: Int,
-        coreTop: Int,
-        coreWidth: Int,
-        coreHeight: Int,
-        cellSize: Int,
-    ): FotufilmMeterCells? = fotufilmStage.meterTile(input, coreLeft, coreTop, coreWidth, coreHeight, cellSize)
-
     internal fun bindColorResources(program: Int, resources: RawEngineColorResources) =
         algorithmFor(resources.colorEngine).bindColorResources(program, resources)
 
-    fun prewarm(colorEngine: RawRenderingEngine): Boolean = if (colorEngine.isFotufilm) {
-        fotufilmStage.prewarm()
-    } else {
-        algorithmFor(colorEngine).prewarm()
-    }
+    fun prewarm(colorEngine: RawRenderingEngine): Boolean = algorithmFor(colorEngine).prewarm()
 
     fun renderHdrReference(
         input: Input,
         sceneExposureGain: Float,
         coordinateInput: HdrCoordinateInput?,
-    ): Output? = if (input.colorEngine.isFotufilm) {
-        // Fotufilm delivers an SDR print (upstream: paper output is SDR); no HDR reference exists.
-        error("Fotufilm has no HDR reference rendering")
-    } else algorithmFor(input.colorEngine).renderHdrReference(
+    ): Output? = algorithmFor(input.colorEngine).renderHdrReference(
         input = input,
         sceneExposureGain = sceneExposureGain,
         coordinateInput = coordinateInput,
@@ -129,10 +102,7 @@ internal class RawEngineTonePass(
         darktableSigmoidAlgorithm.release()
         darktableFilmicAlgorithm.release()
         hncsAlgorithm.release()
-        lumixAlgorithm.release()
-        canonAlgorithm.release()
         leicaAlgorithm.release()
-        fotufilmStage.release()
         dcpTextures.release()
         curveTextures.release()
     }
@@ -145,10 +115,7 @@ internal class RawEngineTonePass(
             RawRenderingEngine.DarktableSigmoid -> darktableSigmoidAlgorithm
             RawRenderingEngine.DarktableFilmic -> darktableFilmicAlgorithm
             RawRenderingEngine.Hncs -> hncsAlgorithm
-            RawRenderingEngine.Lumix -> lumixAlgorithm
-            RawRenderingEngine.Canon -> canonAlgorithm
             RawRenderingEngine.Leica -> leicaAlgorithm
-            RawRenderingEngine.Fotufilm -> fotufilmStage.inputAlgorithm
         }
     }
 
@@ -365,10 +332,7 @@ internal class RawEngineTonePass(
                 RawRenderingEngine.DarktableSigmoid -> DarktableSigmoidToneShader.DEFINITION
                 RawRenderingEngine.DarktableFilmic -> DarktableFilmicToneShader.DEFINITION
                 RawRenderingEngine.Hncs -> HncsToneShader.DEFINITION
-                RawRenderingEngine.Lumix -> LumixToneShader.DEFINITION
-                RawRenderingEngine.Canon -> CanonToneShader.DEFINITION
                 RawRenderingEngine.Leica -> LeicaToneShader.DEFINITION
-                RawRenderingEngine.Fotufilm -> FotufilmInputToneShader.DEFINITION
             }
         }
 

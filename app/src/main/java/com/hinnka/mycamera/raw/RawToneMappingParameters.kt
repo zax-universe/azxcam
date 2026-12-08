@@ -22,13 +22,10 @@ data class RawToneMappingParameters(
     val leicaUseM9ColorMatrix: Boolean = false,
 ) {
     /** Explicit engine adjustment, applied once after PGTM with the shared render exposure. */
-    fun engineExposureCompensationEv(engine: RawRenderingEngine): Float =
-        if (engine.isCanon) normalizeCanonExposureCompensation(canonExposureCompensationEv) else 0f
+    fun engineExposureCompensationEv(engine: RawRenderingEngine): Float = 0f
 
     fun colorMatchingEnabled(engine: RawRenderingEngine): Boolean = when {
-        engine.isLumix -> lumixColorMatchingEnabled
         engine.isHncs -> hncsColorMatchingEnabled
-        engine.isCanon -> !canonUseR5ColorMatrix
         engine.isLeica -> !leicaUseM9ColorMatrix
         else -> false
     }

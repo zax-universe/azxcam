@@ -3246,9 +3246,6 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 editRawSpectralFilmPrint.value = "kodak_portra_endura"
             }
         }
-        if (engine == RawRenderingEngine.Fotufilm && editRawFotufilmDocument.value == null) {
-            editRawFotufilmDocument.value = FotufilmDocumentStorage.defaultDocument()
-        }
         persistRawEditMetadata(mediaData, onComplete)
     }
 
@@ -3267,11 +3264,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     private fun resolveEditFotufilmDocument(metadata: MediaMetadata): FotufilmDocument? {
         return FotufilmDocumentStorage.decode(metadata.fotufilmDocument, "photo metadata")
-            ?: if (metadata.rawRenderingEngine == RawRenderingEngine.Fotufilm) {
-                FotufilmDocumentStorage.defaultDocument()
-            } else {
-                null
-            }
+            ?: null
     }
 
     fun saveRawSpectralFilmPrint(mediaData: MediaData, print: String?, onComplete: ((Boolean) -> Unit)? = null) {

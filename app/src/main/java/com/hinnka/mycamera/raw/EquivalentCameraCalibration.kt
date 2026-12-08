@@ -10,16 +10,7 @@ internal class EquivalentCameraCalibration(private val target: EquivalentCameraT
     private fun targetProfile(context: Context): DcpProfile = bundledProfile ?: synchronized(this) {
         bundledProfile ?: when (target) {
             EquivalentCameraTarget.LeicaM9 -> LeicaProfile.calibrationProfile(context)
-            EquivalentCameraTarget.LumixS9 -> {
-                val info = requireNotNull(DcpManager(context).getAvailableDcps().firstOrNull {
-                    it.isBuiltIn && it.filePath == target.assetPath
-                }) { "Bundled S9 calibration is unavailable" }
-                colorMatrixProfile(requireNotNull(DcpProfileParser.resolveProfile(context, info)) {
-                    "Unable to parse S9 calibration"
-                })
-            }
-            EquivalentCameraTarget.HasselbladX2DII100C,
-            EquivalentCameraTarget.CanonEOSR5 -> {
+            EquivalentCameraTarget.HasselbladX2DII100C -> {
                 val json = context.assets.open(target.assetPath).bufferedReader().use {
                     JSONObject(it.readText())
                 }
@@ -107,9 +98,7 @@ internal class EquivalentCameraCalibration(private val target: EquivalentCameraT
 }
 
 internal enum class EquivalentCameraTarget(val assetPath: String) {
-    LumixS9("dcp/Panasonic DC-S9 Adobe Standard.dcp"),
     HasselbladX2DII100C("hncs/x2d_ii_100c_calibration.json"),
-    CanonEOSR5("canon/eos_r5/calibration.json"),
     LeicaM9("leica/m9/PROCESS/LUTS.bin");
 
     val calibration by lazy { EquivalentCameraCalibration(this) }

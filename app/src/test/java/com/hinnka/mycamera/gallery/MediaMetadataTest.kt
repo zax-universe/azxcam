@@ -13,7 +13,7 @@ class MediaMetadataTest {
         for (style in CanonPictureStyle.entries) {
             for (hdrEnabled in listOf(false, true)) {
                 val metadata = MediaMetadata(
-                    rawRenderingEngine = RawRenderingEngine.Canon,
+                    rawRenderingEngine = RawRenderingEngine.Leica,
                     rawExposureCompensation = 0.75f,
                     rawToneMappingParameters = RawToneMappingParameters(
                         canonPictureStyle = style,
@@ -25,7 +25,7 @@ class MediaMetadataTest {
                 val merged = metadata.merge(rawMetadata(iso = 1600))
 
                 assertEquals(1600, merged.iso)
-                assertEquals(RawRenderingEngine.Canon, merged.rawRenderingEngine)
+                assertEquals(RawRenderingEngine.Leica, merged.rawRenderingEngine)
                 assertEquals(style, merged.rawToneMappingParameters.canonPictureStyle)
                 assertEquals(-1.25f, merged.rawToneMappingParameters.canonExposureCompensationEv, 0f)
                 assertEquals(0.75f, requireNotNull(merged.rawExposureCompensation), 0f)
