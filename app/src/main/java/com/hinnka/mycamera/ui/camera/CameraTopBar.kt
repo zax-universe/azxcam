@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -25,10 +26,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hinnka.mycamera.data.LivePhotoQualityMode
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisIndicator
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.ui.components.PhysicalButton
+import com.hinnka.mycamera.ui.prefs.rememberPreference
+import com.hinnka.mycamera.data.UserPreferences
 import com.hinnka.mycamera.video.CaptureMode
 import com.hinnka.mycamera.video.VideoCapabilities
 import com.hinnka.mycamera.video.VideoConfig
@@ -72,6 +79,7 @@ fun CameraTopBar(
                 recordingElapsedMs = recordingElapsedMs,
                 videoConfig = videoConfig,
                 videoCapabilities = videoCapabilities,
+                vendorEisActive = vendorEisActive,
                 cameraSwitchEnabled = cameraSwitchEnabled,
                 onSwitchCameraClick = onSwitchCameraClick,
                 onVideoTorchToggle = onVideoTorchToggle,
@@ -234,6 +242,7 @@ private fun VideoTopBar(
     recordingElapsedMs: Long,
     videoConfig: VideoConfig,
     videoCapabilities: VideoCapabilities,
+    vendorEisActive: Boolean,
     cameraSwitchEnabled: Boolean,
     onSwitchCameraClick: () -> Unit,
     onVideoTorchToggle: () -> Unit,
@@ -243,7 +252,6 @@ private fun VideoTopBar(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var stabilizationMenuExpanded by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -284,48 +292,12 @@ private fun VideoTopBar(
                     )
 
                     if (videoCapabilities.availableStabilizationModes.size > 1) {
-                        Box {
-                            VideoActionIcon(
-                                icon = AppIcons.Stabilization,
-                                active = videoConfig.stabilizationMode !=
-                                    VideoStabilizationMode.OFF,
-                                enabled = true,
-                                onClick = { stabilizationMenuExpanded = true },
-                                contentDescription = stringResource(
-                                    R.string.settings_video_stabilization_default
-                                )
-                            )
-                            DropdownMenu(
-                                expanded = stabilizationMenuExpanded,
-                                onDismissRequest = {
-                                    stabilizationMenuExpanded = false
-                                }
-                            ) {
-                                videoCapabilities.availableStabilizationModes.forEach { mode ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(videoStabilizationModeLabel(mode))
-                                        },
-                                        onClick = {
-                                            stabilizationMenuExpanded = false
-                                            onVideoStabilizationModeChange(mode)
-                                        },
-                                        trailingIcon = if (
-                                            mode == videoConfig.stabilizationMode
-                                        ) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        VideoStabilizationMenu(
+                            videoConfig = videoConfig,
+                            videoCapabilities = videoCapabilities,
+                            vendorEisActive = vendorEisActive,
+                            onVideoStabilizationModeChange = onVideoStabilizationModeChange
+                        )
                     }
 
                     VideoActionIcon(
@@ -436,6 +408,161 @@ private fun VideoActionIcon(
                 Color.White.copy(alpha = 0.3f)
             }
         )
+    }
+}
+
+@Composable
+private fun VideoStabilizationMenu(
+    videoConfig: VideoConfig,
+    videoCapabilities: VideoCapabilities,
+    vendorEisActive: Boolean,
+    onVideoStabilizationModeChange: (VideoStabilizationMode) -> Unit
+) {
+    // State lives in UserPreferences (same source SettingsScreen uses); the UI only shows it
+    // and sends actions. Gyro level + vendor keys have no ViewModel setter yet (backend agent
+    // to add); writing through the preference repository matches SettingsScreen's mechanism.
+    var gyroEnabled by rememberPreference(UserPreferences::gyroVideoEisEnabled)
+    var gyroLevel by rememberPreference(UserPreferences::gyroEisLevel)
+    var vendorEnabled by rememberPreference(UserPreferences::vendorEisEnabled)
+    val context = LocalContext.current
+    val hasGyro = remember(context) {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        sm?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+    }
+    var expanded by remember { mutableStateOf(false) }
+    val legacyMode = videoConfig.stabilizationMode
+
+    Box {
+        VideoActionIcon(
+            icon = AppIcons.Stabilization,
+            active = gyroEnabled || vendorEnabled || legacyMode != VideoStabilizationMode.OFF,
+            enabled = true,
+            onClick = { expanded = true },
+            contentDescription = stringResource(R.string.settings_video_stabilization_default)
+        )
+        // Active-mode chip on the icon, e.g. "EIS 2×".
+        val chip = when {
+            gyroEnabled && gyroLevel == GyroEisLevel.HIGH -> "EIS 2×"
+            gyroEnabled -> "GYRO"
+            vendorEnabled -> "OEM"
+            legacyMode == VideoStabilizationMode.EIS -> "EIS"
+            legacyMode == VideoStabilizationMode.OIS -> "OIS"
+            legacyMode == VideoStabilizationMode.ENHANCED -> "MGC"
+            else -> null
+        }
+        if (chip != null) {
+            Text(
+                text = chip,
+                color = if (gyroEnabled || vendorEnabled) AccentColor else Color.White,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            // 1) OFF
+            DropdownMenuItem(
+                text = { Text(videoStabilizationModeLabel(VideoStabilizationMode.OFF)) },
+                onClick = {
+                    expanded = false
+                    gyroEnabled = false
+                    vendorEnabled = false
+                    onVideoStabilizationModeChange(VideoStabilizationMode.OFF)
+                },
+                trailingIcon = if (
+                    !gyroEnabled && !vendorEnabled &&
+                    legacyMode == VideoStabilizationMode.OFF
+                ) {
+                    { Icon(Icons.Default.Check, contentDescription = null) }
+                } else null
+            )
+            HorizontalDivider()
+            // 2) Gyro EIS AzxCam + sub-pilihan Normal / Tinggi (2×)
+            DropdownMenuItem(
+                text = { Text("Gyro EIS AzxCam") },
+                onClick = {
+                    expanded = false
+                    vendorEnabled = false
+                    onVideoStabilizationModeChange(VideoStabilizationMode.OFF)
+                    gyroEnabled = true
+                },
+                enabled = hasGyro,
+                trailingIcon = if (gyroEnabled) {
+                    { Icon(Icons.Default.Check, contentDescription = null) }
+                } else null
+            )
+            GyroEisLevel.entries.forEach { level ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (level == GyroEisLevel.HIGH) "   Tinggi (2×)" else "   Normal",
+                            color = if (gyroEnabled) Color.White else Color.White.copy(alpha = 0.38f)
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        vendorEnabled = false
+                        onVideoStabilizationModeChange(VideoStabilizationMode.OFF)
+                        gyroLevel = level
+                        gyroEnabled = true
+                    },
+                    enabled = hasGyro,
+                    trailingIcon = if (gyroEnabled && gyroLevel == level) {
+                        { Icon(Icons.Default.Check, contentDescription = null) }
+                    } else null
+                )
+            }
+            HorizontalDivider()
+            // 3) EIS OEM / Vendor — hanya bila device mendukung (vendor key diterima).
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "EIS OEM / Vendor",
+                        color = if (vendorEisActive) Color.White else Color.White.copy(alpha = 0.38f)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    gyroEnabled = false
+                    onVideoStabilizationModeChange(VideoStabilizationMode.OFF)
+                    vendorEnabled = true
+                },
+                enabled = vendorEisActive,
+                trailingIcon = if (vendorEnabled) {
+                    { Icon(Icons.Default.Check, contentDescription = null) }
+                } else null
+            )
+            HorizontalDivider()
+            // 4) Mode bawaan Photon (OIS / MGC / EIS) — tetap tersedia.
+            videoCapabilities.availableStabilizationModes
+                .filter { it != VideoStabilizationMode.OFF }
+                .forEach { mode ->
+                    DropdownMenuItem(
+                        text = { Text(videoStabilizationModeLabel(mode)) },
+                        onClick = {
+                            expanded = false
+                            gyroEnabled = false
+                            vendorEnabled = false
+                            onVideoStabilizationModeChange(mode)
+                        },
+                        trailingIcon = if (!gyroEnabled && !vendorEnabled && legacyMode == mode) {
+                            { Icon(Icons.Default.Check, contentDescription = null) }
+                        } else null
+                    )
+                }
+            HorizontalDivider()
+            Text(
+                text = "Pilih salah satu saja; mode lain otomatis dinonaktifkan.",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
     }
 }
 

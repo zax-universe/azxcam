@@ -68,6 +68,7 @@ import com.hinnka.mycamera.gallery.MediaData
 import com.hinnka.mycamera.gallery.GalleryManager
 import com.hinnka.mycamera.gallery.GalleryRawSource
 import com.hinnka.mycamera.gallery.ProcessingPhoto
+import com.hinnka.mycamera.ui.components.GlassScrimSurface
 import com.hinnka.mycamera.ui.components.ProcessingPhotoShimmerView
 import coil.load
 import coil.dispose
@@ -256,6 +257,8 @@ fun GalleryScreen(
 
     Scaffold(
         topBar = {
+            // Shared glass material for the whole top bar block (title bar + tab row).
+            GlassScrimSurface(modifier = Modifier.fillMaxWidth(), cornerRadius = 0.dp) {
             Column {
                 TopAppBar(
                     modifier = Modifier,
@@ -367,7 +370,8 @@ fun GalleryScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF151515)
+                        // The glass material comes from the wrapping GlassScrimSurface.
+                        containerColor = Color.Transparent
                     )
                 )
                 if (!isSelectionMode) {
@@ -381,6 +385,7 @@ fun GalleryScreen(
                     )
                 }
             }
+            }
         },
         bottomBar = {
             // 多选模式下显示操作栏
@@ -389,13 +394,13 @@ fun GalleryScreen(
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
-                Surface(
-                    color = Color(0xFF1A1A1A),
+                GlassScrimSurface(
+                    cornerRadius = 0.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                         batchOperationProgress?.let { progress ->
                             val progressLabel = when (progress.operation) {
                                 GalleryBatchOperation.PASTE_SETTINGS ->
@@ -794,7 +799,7 @@ private fun GalleryTabRow(
     val selectedTabIndex = selectedTab.ordinal
     TabRow(
         selectedTabIndex = selectedTabIndex,
-        containerColor = Color(0xFF151515),
+        containerColor = Color.Transparent,
         contentColor = Color.White,
         indicator = { tabPositions ->
             TabRowDefaults.SecondaryIndicator(

@@ -3,6 +3,7 @@ package com.hinnka.mycamera.ui.gallery
 import com.hinnka.mycamera.data.UserPreferences
 import com.hinnka.mycamera.ui.prefs.rememberPreference
 import com.hinnka.mycamera.ui.components.AppModalBottomSheet
+import com.hinnka.mycamera.ui.components.GlassScrimSurface
 
 import android.app.Activity
 import android.content.Context
@@ -111,7 +112,6 @@ import kotlin.math.roundToInt
 import com.hinnka.mycamera.ui.icons.AppIcons
 import kotlin.math.max
 
-private val GalleryToolbarSurface = Color(0xFF0E0E0E)
 private val GalleryToolbarButton = Color(0xFF242424)
 private val GalleryToolbarContent = Color(0xFFF2F2F2)
 private val GallerySheetSurface = Color(0xFF171717)
@@ -423,6 +423,8 @@ fun GalleryDetailScreen(
 
     Scaffold(
         topBar = {
+            // Shared glass material; the bar itself stays transparent on top of it.
+            GlassScrimSurface(modifier = Modifier.fillMaxWidth(), cornerRadius = 0.dp) {
             TopAppBar(
                 modifier = Modifier,
                 title = {
@@ -563,9 +565,10 @@ fun GalleryDetailScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Black.copy(alpha = 0.8f)
+                    containerColor = Color.Transparent
                 )
             )
+            }
         },
         bottomBar = {
             GalleryBottomActionBar(
@@ -1412,10 +1415,10 @@ private fun GalleryBottomActionBar(
     groupedActions: @Composable RowScope.() -> Unit,
     trailingAction: @Composable () -> Unit
 ) {
-    Surface(
+    GlassScrimSurface(
         modifier = Modifier.fillMaxWidth(),
-        color = GalleryToolbarSurface,
-        shadowElevation = 10.dp
+        cornerRadius = 0.dp,
+        openBottomEdge = true
     ) {
         Box(
             modifier = Modifier

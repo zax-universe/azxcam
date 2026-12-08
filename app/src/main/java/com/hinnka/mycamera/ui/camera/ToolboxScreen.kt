@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
+import com.hinnka.mycamera.ui.components.GlassScrimSurface
 import com.hinnka.mycamera.ui.icons.AppIcons
 
 data class ToolboxItem(
@@ -112,15 +113,13 @@ fun ToolboxScreen(
 
 @Composable
 private fun ToolboxCard(item: ToolboxItem) {
-    Card(
+    GlassScrimSurface(
         modifier = Modifier
             .fillMaxWidth()
             .height(140.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable { item.onClick() },
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White.copy(alpha = 0.1f)
-        )
+        cornerRadius = 16.dp
     ) {
         Column(
             modifier = Modifier

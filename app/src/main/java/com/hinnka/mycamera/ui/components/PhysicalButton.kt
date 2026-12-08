@@ -1,6 +1,7 @@
 package com.hinnka.mycamera.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 object PhysicalButtonDefaults {
-    val BackgroundColor = Color.Black.copy(alpha = 0.4f)
+    /** Shared glass-tint button material (see [GlassSurface] for the blur-capable variant). */
+    val BackgroundColor = AppPanelMaterial.Tint.copy(alpha = 0.55f)
 }
 
 /**
@@ -52,6 +54,8 @@ fun PhysicalButton(
         modifier = modifier
             .clip(shape)
             .background(backgroundColor)
+            // Hairline highlight stroke shared by every glass surface (GlassDefaults).
+            .border(0.5.dp, AppPanelMaterial.EdgeHighlight, shape)
             .then(clickModifier),
         contentAlignment = contentAlignment
     ) {
