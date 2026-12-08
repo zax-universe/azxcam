@@ -1,7 +1,6 @@
 package com.hinnka.mycamera.livephoto
 
 import android.content.Context
-import android.os.Build
 import com.hinnka.mycamera.utils.PLog
 import java.io.File
 import java.io.FileInputStream
@@ -42,19 +41,17 @@ object MotionPhotoWriter {
     )
 
     /**
-     * 获取适合当前设备的创建器
+     * 获取用于 EMBED 的创建器。
+     *
+     * All embeds now go through GoogleLivePhotoCreator, which writes a single
+     * dual-generation XMP (legacy MicroVideo + modern MotionPhoto/GContainer)
+     * into one file. The Vivo sidecar creator is never used for embeds: it
+     * produces a separate raw .mp4 beside the JPEG, which leaks into vendor
+     * galleries (reported on Vivo Y22) and is not readable by Google Photos.
+     * VivoLivePhotoCreator stays for reading/parsing Vivo files only.
      */
     fun getCreator(context: Context? = null): LivePhotoCreator {
-        val manufacturer = Build.MANUFACTURER.lowercase()
-        return when {
-            manufacturer.contains("oppo") || manufacturer.contains("realme") || manufacturer.contains("oneplus") -> 
-                OppoLivePhotoCreator()
-            manufacturer.contains("vivo") && context != null -> 
-                VivoLivePhotoCreator(context)
-            manufacturer.contains("huawei") || manufacturer.contains("honor") ->
-                LegacyLivePhotoCreator()
-            else -> GoogleLivePhotoCreator()
-        }
+        return GoogleLivePhotoCreator()
     }
 
     /**

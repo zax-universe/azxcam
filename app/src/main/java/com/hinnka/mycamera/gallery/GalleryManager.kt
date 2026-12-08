@@ -2282,30 +2282,12 @@ object GalleryManager {
                             dateTaken = date,
                         )
 
-                        if (exportedPhotoUri != null && Build.MANUFACTURER.lowercase().contains("vivo")) {
-                            val videoFilename = filename.replace(".jpg", ".mp4")
-                            val tempMotionVideoFile = File(tempMotionPhotoFile.absolutePath.replace(".jpg", ".mp4"))
-                            try {
-                                if (tempMotionVideoFile.exists()) {
-                                    exportFileToConfiguredPhotoStorage(
-                                        context = context,
-                                        destination = exportDestination,
-                                        collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                                        displayName = videoFilename,
-                                        mimeType = "video/mp4",
-                                        sourceFile = tempMotionVideoFile,
-                                        dateTaken = date,
-                                    )?.let { videoUri ->
-                                        updateMetadata(context, id) { current ->
-                                            current.copy(
-                                                exportedUris = current.exportedUris + videoUri.toString()
-                                            )
-                                        }
-                                    }
-                                }
-                            } finally {
-                                tempMotionVideoFile.delete()
-                            }
+                        if (exportedPhotoUri != null) {
+                            PLog.d(
+                                TAG,
+                                "Live photo exported as single embedded file; raw preview video " +
+                                    "stays in app-internal storage and is never published to MediaStore"
+                            )
                         }
 
                         exportedPhotoUri

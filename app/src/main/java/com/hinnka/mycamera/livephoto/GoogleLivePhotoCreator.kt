@@ -1,17 +1,47 @@
 package com.hinnka.mycamera.livephoto
 
 import com.hinnka.mycamera.utils.PLog
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterOutputStream
 import java.io.FileOutputStream
+import java.io.BufferedInputStream
+import java.io.IOException
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 
 /**
- * Live Photo creator using Google's Motion Photo format (XMP-based).
+ * Live Photo creator using Google's Motion Photo format.
+ *
+ * Emits DUAL-GENERATION XMP in a single APP1 segment so both old and new
+ * Google Photos readers recognize the file:
+ *  - Legacy GCamera v1: MicroVideo / MicroVideoVersion / MicroVideoOffset
+ *  - Modern GContainer: MotionPhoto / MotionPhotoVersion / Container:Directory
+ *    with a Primary + MotionPhoto video item.
+ *
+ * The video is appended at the tail, so the byte-verified relationship is:
+ *   MicroVideoOffset = fileEndPos - videoStartPos = appended video bytes
+ * The offset is recomputed from actual byte counts after the final JPEG
+ * (with injected XMP) is written and verified against the appended length.
  */
 class GoogleLivePhotoCreator : LivePhotoCreator {
     private val TAG = "GoogleLivePhotoCreator"
+
+    /** Counts every byte that flows through to the underlying stream. */
+    private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) {
+        var count: Long = 0L
+            private set
+
+        override fun write(b: Int) {
+            out.write(b)
+            count++
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            out.write(b, off, len)
+            count += len
+        }
+    }
 
     override fun create(
         jpegPath: String,
@@ -22,29 +52,68 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
         try {
             val jpegFile = File(jpegPath)
             val videoFile = File(videoPath)
-            val videoLength = videoFile.length()
+            if (!jpegFile.exists() || !videoFile.exists()) return false
 
-            // 1. Generate XMP Metadata
-            val xmpData = buildMotionPhotoXmp(videoLength, presentationTimestampUs)
+            val expectedVideoLength = videoFile.length()
+            if (expectedVideoLength <= 0L) return false
+
+            // 1. Generate XMP Metadata.
+            //    MicroVideoOffset == video length because the MP4 is appended
+            //    as the very last bytes of the file; the value is verified
+            //    against actual byte counts below before we report success.
+            val xmpData = buildMotionPhotoXmp(expectedVideoLength, presentationTimestampUs)
 
             return atomicWriteOutput(outputPath) { target ->
                 FileOutputStream(target).use { output ->
+                    val counting = CountingOutputStream(output)
+                    var videoStartPos = 0L
+
                     FileInputStream(jpegPath).use { jpegInput ->
-                        // 2. Inject XMP and write JPEG content
-                        if (!injectXmpToStream(jpegInput, output, xmpData)) {
+                        // 2. Inject dual-generation XMP and write the final JPEG
+                        //    (EXIF/quality re-encode already happened upstream, so
+                        //    the injected segment is computed on the final bytes).
+                        if (!injectXmpToStream(jpegInput, counting, xmpData)) {
                             PLog.e(TAG, "Failed to inject XMP")
                             return@atomicWriteOutput false
                         }
+                        videoStartPos = counting.count
                     }
 
-                    // 3. Append MP4 video
+                    // 3. Append MP4 video, counting every byte actually written.
+                    var appended = 0L
                     FileInputStream(videoPath).use { videoInput ->
                         val buffer = ByteArray(8192)
                         var bytesRead: Int
                         while (videoInput.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
+                            counting.write(buffer, 0, bytesRead)
+                            appended += bytesRead
                         }
                     }
+
+                    // 4. Byte-verify the offset relationship:
+                    //    offset = end-of-file - start-of-video, and it must equal
+                    //    the full MP4 length. Any mismatch means a truncated or
+                    //    corrupted embed -> reject the file entirely.
+                    if (appended != expectedVideoLength) {
+                        PLog.e(
+                            TAG,
+                            "Video append mismatch: expected=$expectedVideoLength appended=$appended"
+                        )
+                        return@atomicWriteOutput false
+                    }
+                    if (videoStartPos + appended != counting.count) {
+                        PLog.e(
+                            TAG,
+                            "Offset verification failed: videoStart=$videoStartPos " +
+                                "appended=$appended total=${counting.count}"
+                        )
+                        return@atomicWriteOutput false
+                    }
+                    PLog.d(
+                        TAG,
+                        "Motion photo verified: offset=$appended " +
+                            "(fileEnd=${counting.count} - videoStart=$videoStartPos)"
+                    )
                 }
                 true
             }
@@ -54,7 +123,7 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
         }
     }
 
-    private fun injectXmpToStream(input: FileInputStream, output: FileOutputStream, xmpData: ByteArray): Boolean {
+    private fun injectXmpToStream(input: FileInputStream, output: CountingOutputStream, xmpData: ByteArray): Boolean {
         val bis = BufferedInputStream(input)
 
         // 1. Verify SOI (FF D8)
@@ -67,7 +136,7 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
         output.write(b1)
         output.write(b2)
 
-        // 2. Inject XMP APP1 segment
+        // 2. Inject XMP APP1 segment (first APP1, so every reader sees it).
         val xmpNamespace = "http://ns.adobe.com/xap/1.0/\u0000"
         val namespaceBytes = xmpNamespace.toByteArray(StandardCharsets.UTF_8)
         val segmentLength = 2 + namespaceBytes.size + xmpData.size
@@ -110,6 +179,7 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
                         GCamera:MicroVideo="1"
                         GCamera:MicroVideoVersion="1"
                         GCamera:MicroVideoOffset="$videoLength"
+                        GCamera:MicroVideoPresentationTimestampUs="$presentationTimestampUs"
                         OpCamera:MotionPhotoPrimaryPresentationTimestampUs="$presentationTimestampUs"
                         OpCamera:MotionPhotoOwner="AzxCam"
                         OpCamera:OLivePhotoVersion="1"
@@ -138,6 +208,6 @@ class GoogleLivePhotoCreator : LivePhotoCreator {
                 </rdf:RDF>
             </x:xmpmeta>
         """.trimIndent()
-        return xmp.toByteArray(StandardCharsets.UTF_8)
+        return xmp.toByteArray(Charsets.UTF_8)
     }
 }
