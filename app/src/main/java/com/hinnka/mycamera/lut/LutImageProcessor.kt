@@ -15,7 +15,6 @@ import com.hinnka.mycamera.gyro.stabilizer.GyroWarpPose
 import com.hinnka.mycamera.gyro.stabilizer.GyroWarpPosePass
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.processor.GlesComputeWorkGroup
-import com.hinnka.mycamera.processor.DenoiseStrength
 import com.hinnka.mycamera.processor.detail.AdaptiveSharpening
 import com.hinnka.mycamera.processor.detail.DetailEnhanceParams
 import com.hinnka.mycamera.processor.detail.PerIsoDenoise
@@ -107,41 +106,13 @@ class LutImageProcessor(context: Context? = null) {
     private var texCoordBuffer: FloatBuffer? = null
     private var indexBuffer: ShortBuffer? = null
 
-    private val bitmapMgcDenoiser = BitmapMgcDenoiser()
     private var lutSharpenProgram = 0
     private var lutLuminanceGainProgram = 0
     private var lutSharpenTextureId = 0
     private var lutSharpenFboId = 0
     private var lutSharpenWidth = 0
     private var lutSharpenHeight = 0
-    private val filmGrainGl = FilmGrainGl(TAG)
-    private val highlightDiffusionGl = HighlightDiffusionGl(TAG)
     private val toneBase = ToneBaseGl(TAG)
-
-    // HDF (Highlight Diffusion) 光晕效果资源
-    private var hdfExtractBlurHProgram = 0
-    private var hdfBlurVProgram = 0
-    private var hdfTexId = IntArray(2)      // 1/4 分辨率模糊纹理
-    private var hdfFboId = IntArray(2)      // 1/4 分辨率模糊 FBO
-    private var hdfWidth = 0
-    private var hdfHeight = 0
-    private var softLightBlurHProgram = 0
-    private var softLightTexId = IntArray(2)
-    private var softLightFboId = IntArray(2)
-    private var softLightWidth = 0
-    private var softLightHeight = 0
-
-    // Still-image clarity resources. Preview uses the same shaders with its own GL context/resources.
-    private var clarityDownsampleProgram = 0
-    private var clarityCompositeProgram = 0
-    private val clarityPyramidTexId = IntArray(CLARITY_PYRAMID_LEVELS)
-    private val clarityPyramidFboId = IntArray(CLARITY_PYRAMID_LEVELS)
-    private val clarityPyramidWidths = IntArray(CLARITY_PYRAMID_LEVELS)
-    private val clarityPyramidHeights = IntArray(CLARITY_PYRAMID_LEVELS)
-    private var clarityOutputTextureId = 0
-    private var clarityOutputFboId = 0
-    private var clarityOutputWidth = 0
-    private var clarityOutputHeight = 0
 
     private var isInitialized = false
 
@@ -397,8 +368,6 @@ class LutImageProcessor(context: Context? = null) {
         }
 
         // 提取色彩配方参数
-        val halation = 0f
-        val softLight = colorRecipeParams?.softLight ?: 0f
 
         // 锐度属于色彩配方，在完成 sRGB 调色后统一处理；不读取 RAW/元数据锐化值。
         val sharpening: Float = colorRecipeParams?.sharpness?.coerceIn(-1f, 1f) ?: 0f
@@ -448,16 +417,6 @@ class LutImageProcessor(context: Context? = null) {
         }
 
         val inputTexId = imageTextureId
-
-        // HDF 光晕效果预处理（在主 shader 之前，需要模糊的光晕纹理）
-        if (halation > 0f) {
-            renderHDFBlur(inputTexId, width, height, halation)
-            currentCoroutineContext().ensureActive()
-        }
-        if (softLight > 0f) {
-            renderSoftLightBlur(inputTexId, width, height)
-            currentCoroutineContext().ensureActive()
-        }
 
         // 执行渲染
         val outputBitmap = performRender(
@@ -728,8 +687,6 @@ class LutImageProcessor(context: Context? = null) {
         }
 
         // 提取色彩配方参数
-        val halation = 0f
-        val softLight = colorRecipeParams?.softLight ?: 0f
 
         // 锐度属于色彩配方，在完成 sRGB 调色后统一处理；不读取 RAW/元数据锐化值。
         val sharpening: Float = colorRecipeParams?.sharpness?.coerceIn(-1f, 1f) ?: 0f
@@ -779,16 +736,6 @@ class LutImageProcessor(context: Context? = null) {
                 .getOrNull() ?: imageTextureId
         }
         val renderColorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
-
-        // HDF 光晕效果预处理
-        if (halation > 0f) {
-            renderHDFBlur(inputTexId, width, height, halation)
-            currentCoroutineContext().ensureActive()
-        }
-        if (softLight > 0f) {
-            renderSoftLightBlur(inputTexId, width, height, forDetailTiles)
-            currentCoroutineContext().ensureActive()
-        }
 
         // 执行渲染
         return performRender(
@@ -1102,34 +1049,8 @@ class LutImageProcessor(context: Context? = null) {
         chromaStrength: Float,
         sensorIso: Int?,
     ): Bitmap = withContext(glDispatcher) {
-        currentCoroutineContext().ensureActive()
-        val luma = DenoiseStrength.clamp(lumaStrength)
-        val chroma = DenoiseStrength.clamp(chromaStrength)
-        if (luma <= 0f && chroma <= 0f) return@withContext bitmap
-        if (!isInitialized) {
-            if (!initialize()) {
-                return@withContext bitmap
-            }
-        }
-
-        EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
-        val width = bitmap.width
-        val height = bitmap.height
-
-        setupFramebuffer(width, height)
-        uploadImageTexture(bitmap)
-
-        val denoisedTexId = renderBitmapDenoise(width, height, luma, chroma, sensorIso)
-        performRender(
-            width = width,
-            height = height,
-            inputTextureId = denoisedTexId,
-            inputColorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB),
-            lutConfig = null,
-            colorRecipeParams = null,
-            sharpening = 0f,
-            lutMaskType = 0
-        )
+        // MGC bitmap denoiser removed: the bitmap is returned unchanged (no-op fallback).
+        bitmap
     }
 
     /**
@@ -1157,15 +1078,9 @@ class LutImageProcessor(context: Context? = null) {
         val vibrance = colorRecipeParams?.color ?: 0f
         val highlights = colorRecipeParams?.highlights ?: 0f
         val shadows = colorRecipeParams?.shadows ?: 0f
-        val filmGrain = colorRecipeParams?.filmGrain ?: 0f
         val vignette = colorRecipeParams?.vignette ?: 0f
         val flash = colorRecipeParams?.flash ?: 0f
         val bleachBypass = colorRecipeParams?.bleachBypass ?: 0f
-        val clarity = colorRecipeParams?.clarity ?: 0f
-        val bloom = colorRecipeParams?.bloom ?: 0f
-        val halation = 0f
-        val softLight = colorRecipeParams?.softLight ?: 0f
-        val redHalation = colorRecipeParams?.redHalation ?: 0f
         val chromaticAberration = colorRecipeParams?.chromaticAberration ?: 0f
         val noise = colorRecipeParams?.noise ?: 0f
         val lowRes = colorRecipeParams?.lowRes ?: 0f
@@ -1339,18 +1254,6 @@ class LutImageProcessor(context: Context? = null) {
             amount = colorRecipeParams?.tonality ?: 0f,
         )
 
-        // 设置 HDF 参数
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uHalation"), halation)
-        if (halation > 0f) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hdfTexId[1])
-            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHdfTexture"), 2)
-        }
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uSoftLight"), softLight)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (softLight > 0f) softLightTexId[1] else 0)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uSoftLightTexture"), 5)
-
         // 设置色散参数
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uChromaticAberration"), chromaticAberration)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uTexelSize"), 1.0f / width, 1.0f / height)
@@ -1394,42 +1297,10 @@ class LutImageProcessor(context: Context? = null) {
             return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         }
 
-        val needsClarity = kotlin.math.abs(clarity) > 0.001f
-        val clarityApplied = needsClarity && renderClarity(outputTextureId, width, height, clarity)
-        check(!forDetailTiles || !needsClarity || clarityApplied) { "Unable to render detail tile clarity" }
-        val postClarityTextureId = if (clarityApplied) clarityOutputTextureId else outputTextureId
-        val postClarityFramebufferId = if (clarityApplied) clarityOutputFboId else framebufferId
-
         val needsSharpening = kotlin.math.abs(sharpening) > 0.0001f
-        val sharpened = needsSharpening && renderLutSharpenPass(postClarityTextureId, width, height, sharpening)
+        val sharpened = needsSharpening && renderLutSharpenPass(outputTextureId, width, height, sharpening)
         check(!forDetailTiles || !needsSharpening || sharpened) { "Unable to sharpen detail tile output" }
-        val postSharpenTextureId = if (sharpened) lutSharpenTextureId else postClarityTextureId
-        val postSharpenFramebufferId = if (sharpened) lutSharpenFboId else postClarityFramebufferId
-
-        val diffusionOutput = highlightDiffusionGl.renderToTexture(
-            postSharpenTextureId, width, height, bloom, redHalation, ::drawQuad,
-        )
-        check(!forDetailTiles || (bloom <= 0.001f && redHalation <= 0.001f) || diffusionOutput != null) {
-            "Unable to render detail tile highlight diffusion"
-        }
-        val postDiffusionTextureId = diffusionOutput?.textureId ?: postSharpenTextureId
-        val postDiffusionFramebufferId = diffusionOutput?.framebufferId ?: postSharpenFramebufferId
-        val filmGrainOutput = if (filmGrain > 0.001f) {
-            filmGrainGl.renderToTexture(
-                sourceTextureId = postDiffusionTextureId,
-                width = width,
-                height = height,
-                amount = filmGrain,
-                frameSeed = 0f,
-                drawQuad = ::drawQuad,
-            )
-        } else {
-            null
-        }
-        check(!forDetailTiles || filmGrain <= 0.001f || filmGrainOutput != null) {
-            "Unable to render detail tile film grain"
-        }
-        val readFramebufferId = filmGrainOutput?.framebufferId ?: postDiffusionFramebufferId
+        val readFramebufferId = if (sharpened) lutSharpenFboId else framebufferId
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, readFramebufferId)
         val pixelSize = width * height * 4
@@ -1698,22 +1569,7 @@ class LutImageProcessor(context: Context? = null) {
         }
         releaseOutputFramebuffer()
         releaseGyroWarpTargets()
-        releaseClarityFramebuffers()
-        filmGrainGl.release()
-        highlightDiffusionGl.release()
         toneBase.release()
-        GLES30.glDeleteFramebuffers(hdfFboId.size, hdfFboId, 0)
-        GLES30.glDeleteFramebuffers(softLightFboId.size, softLightFboId, 0)
-        GLES30.glDeleteTextures(hdfTexId.size, hdfTexId, 0)
-        GLES30.glDeleteTextures(softLightTexId.size, softLightTexId, 0)
-        hdfFboId.fill(0)
-        softLightFboId.fill(0)
-        hdfTexId.fill(0)
-        softLightTexId.fill(0)
-        hdfWidth = 0
-        hdfHeight = 0
-        softLightWidth = 0
-        softLightHeight = 0
     }
 
     private fun uploadImageTexture(bitmap: Bitmap) {
@@ -1858,30 +1714,6 @@ class LutImageProcessor(context: Context? = null) {
         )
     }
 
-    /**
-     * MGC luma/chroma denoise of the uploaded image ([imageTextureId]); returns the texture the
-     * render consumes: the denoiser's output, or [imageTextureId] when both strengths are zero.
-     */
-    private fun renderBitmapDenoise(
-        width: Int,
-        height: Int,
-        lumaStrength: Float,
-        chromaStrength: Float,
-        sensorIso: Int?,
-    ): Int {
-        if (DenoiseStrength.clamp(lumaStrength) <= 0f && DenoiseStrength.clamp(chromaStrength) <= 0f) {
-            return imageTextureId
-        }
-        return bitmapMgcDenoiser.denoise(
-            sourceTextureId = imageTextureId,
-            width = width,
-            height = height,
-            lumaStrength = lumaStrength,
-            chromaStrength = chromaStrength,
-            sensorIso = sensorIso,
-        )
-    }
-
     private fun ensureLutSharpenProgram() {
         if (lutSharpenProgram == 0) {
             lutSharpenProgram = createFragmentProgram(
@@ -1890,60 +1722,6 @@ class LutImageProcessor(context: Context? = null) {
                 "SrgbSharpness",
             )
         }
-    }
-
-    private fun ensureHdfPrograms() {
-        if (hdfExtractBlurHProgram == 0) {
-            hdfExtractBlurHProgram = createFragmentProgram(
-                IMAGE_VERTEX_SHADER,
-                HDF_EXTRACT_BLUR_H_SHADER,
-                "HdfExtractBlurH",
-            )
-        }
-        ensureHdfBlurVProgram()
-    }
-
-    private fun ensureSoftLightPrograms() {
-        if (softLightBlurHProgram == 0) {
-            softLightBlurHProgram = createFragmentProgram(
-                IMAGE_VERTEX_SHADER,
-                Shaders.SOFT_LIGHT_PREVIEW_BLUR_H,
-                "SoftLightBlurH",
-            )
-        }
-        ensureHdfBlurVProgram()
-    }
-
-    private fun ensureHdfBlurVProgram() {
-        if (hdfBlurVProgram == 0) {
-            hdfBlurVProgram = createFragmentProgram(
-                IMAGE_VERTEX_SHADER,
-                HDF_BLUR_V_SHADER,
-                "HdfBlurV",
-            )
-        }
-    }
-
-    private fun ensureClarityPrograms() {
-        if (clarityDownsampleProgram == 0) {
-            clarityDownsampleProgram = createFragmentProgram(
-                IMAGE_VERTEX_SHADER,
-                ClarityShaders.DOWNSAMPLE,
-                "ClarityDownsample",
-            )
-        }
-        if (clarityCompositeProgram == 0) {
-            clarityCompositeProgram = createFragmentProgram(
-                IMAGE_VERTEX_SHADER,
-                ClarityShaders.COMPOSITE,
-                "ClarityComposite",
-            )
-        }
-        PLog.d(
-            TAG,
-            "Static clarity programs initialized: " +
-                "downsample=$clarityDownsampleProgram composite=$clarityCompositeProgram",
-        )
     }
 
     private fun setupLutSharpenFramebuffer(width: Int, height: Int): Boolean {
@@ -2070,422 +1848,6 @@ class LutImageProcessor(context: Context? = null) {
         }
         lutSharpenWidth = 0
         lutSharpenHeight = 0
-    }
-
-    /**
-     * 设置 HDF 光晕效果 FBO
-     * 使用 1/4 分辨率进行模糊，然后在全分辨率合成
-     */
-    private fun setupHDFFramebuffers(width: Int, height: Int) {
-        val dsW = width / 4
-        val dsH = height / 4
-        if (hdfWidth == dsW && hdfHeight == dsH && hdfTexId[0] != 0) return
-        hdfWidth = dsW
-        hdfHeight = dsH
-
-        // 清理旧资源
-        for (i in 0..1) {
-            if (hdfTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(hdfTexId[i]), 0)
-            if (hdfFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(hdfFboId[i]), 0)
-        }
-
-        // 创建 1/4 分辨率 ping-pong FBO
-        for (i in 0..1) {
-            val t = IntArray(1)
-            val f = IntArray(1)
-            GLES30.glGenTextures(1, t, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])
-            GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F,
-                dsW, dsH, 0,
-                GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, null
-            )
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glGenFramebuffers(1, f, 0)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0])
-            GLES30.glFramebufferTexture2D(
-                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D, t[0], 0
-            )
-            hdfTexId[i] = t[0]
-            hdfFboId[i] = f[0]
-        }
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun setupSoftLightFramebuffers(width: Int, height: Int) {
-        val dsW = max(1, width / 4)
-        val dsH = max(1, height / 4)
-        if (softLightWidth == dsW && softLightHeight == dsH && softLightTexId[0] != 0) return
-        softLightWidth = dsW
-        softLightHeight = dsH
-
-        for (i in 0..1) {
-            if (softLightTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(softLightTexId[i]), 0)
-            if (softLightFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(softLightFboId[i]), 0)
-        }
-
-        for (i in 0..1) {
-            val t = IntArray(1)
-            val f = IntArray(1)
-            GLES30.glGenTextures(1, t, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])
-            GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F,
-                dsW, dsH, 0,
-                GLES30.GL_RGBA, GLES30.GL_HALF_FLOAT, null
-            )
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glGenFramebuffers(1, f, 0)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0])
-            GLES30.glFramebufferTexture2D(
-                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D, t[0], 0
-            )
-            softLightTexId[i] = t[0]
-            softLightFboId[i] = f[0]
-        }
-
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun setupClarityFramebuffers(width: Int, height: Int): Boolean {
-        if (
-            clarityOutputWidth == width &&
-            clarityOutputHeight == height &&
-            clarityOutputTextureId != 0 &&
-            clarityPyramidTexId.all { it != 0 }
-        ) {
-            return true
-        }
-
-        val maxTextureSize = IntArray(1)
-        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTextureSize, 0)
-        if (width <= 0 || height <= 0 || width > maxTextureSize[0] || height > maxTextureSize[0]) {
-            PLog.e(
-                TAG,
-                "Clarity target ${width}x$height exceeds GL_MAX_TEXTURE_SIZE=${maxTextureSize[0]}",
-            )
-            return false
-        }
-
-        releaseClarityFramebuffers()
-        var levelWidth = width
-        var levelHeight = height
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            levelWidth = max(1, (levelWidth + 1) / 2)
-            levelHeight = max(1, (levelHeight + 1) / 2)
-            val target = createClarityFramebuffer(
-                width = levelWidth,
-                height = levelHeight,
-                internalFormat = GLES30.GL_RGBA16F,
-                label = "pyramid[$level]",
-            ) ?: run {
-                releaseClarityFramebuffers()
-                return false
-            }
-            clarityPyramidTexId[level] = target.first
-            clarityPyramidFboId[level] = target.second
-            clarityPyramidWidths[level] = levelWidth
-            clarityPyramidHeights[level] = levelHeight
-        }
-
-        val output = createClarityFramebuffer(
-            width = width,
-            height = height,
-            internalFormat = GLES30.GL_RGBA8,
-            label = "output",
-        ) ?: run {
-            releaseClarityFramebuffers()
-            return false
-        }
-        clarityOutputTextureId = output.first
-        clarityOutputFboId = output.second
-        clarityOutputWidth = width
-        clarityOutputHeight = height
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        return true
-    }
-
-    private fun createClarityFramebuffer(
-        width: Int,
-        height: Int,
-        internalFormat: Int,
-        label: String,
-    ): Pair<Int, Int>? {
-        val texture = IntArray(1)
-        val framebuffer = IntArray(1)
-        GLES30.glGenTextures(1, texture, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, internalFormat, width, height)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-
-        GLES30.glGenFramebuffers(1, framebuffer, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer[0])
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER,
-            GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D,
-            texture[0],
-            0,
-        )
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        val error = GLES30.glGetError()
-        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE || error != GLES30.GL_NO_ERROR) {
-            PLog.e(
-                TAG,
-                "Clarity $label framebuffer allocation failed: status=$status glError=$error",
-            )
-            GLES30.glDeleteFramebuffers(1, framebuffer, 0)
-            GLES30.glDeleteTextures(1, texture, 0)
-            return null
-        }
-        return texture[0] to framebuffer[0]
-    }
-
-    private fun releaseClarityFramebuffers() {
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            if (clarityPyramidTexId[level] != 0) {
-                GLES30.glDeleteTextures(1, intArrayOf(clarityPyramidTexId[level]), 0)
-                clarityPyramidTexId[level] = 0
-            }
-            if (clarityPyramidFboId[level] != 0) {
-                GLES30.glDeleteFramebuffers(1, intArrayOf(clarityPyramidFboId[level]), 0)
-                clarityPyramidFboId[level] = 0
-            }
-            clarityPyramidWidths[level] = 0
-            clarityPyramidHeights[level] = 0
-        }
-        if (clarityOutputTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(clarityOutputTextureId), 0)
-            clarityOutputTextureId = 0
-        }
-        if (clarityOutputFboId != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(clarityOutputFboId), 0)
-            clarityOutputFboId = 0
-        }
-        clarityOutputWidth = 0
-        clarityOutputHeight = 0
-    }
-
-    private fun renderClarity(
-        sourceTextureId: Int,
-        width: Int,
-        height: Int,
-        clarity: Float,
-    ): Boolean {
-        ensureClarityPrograms()
-        if (clarityDownsampleProgram == 0 || clarityCompositeProgram == 0) {
-            return false
-        }
-        val upstreamError = GLES30.glGetError()
-        if (upstreamError != GLES30.GL_NO_ERROR) {
-            PLog.e(TAG, "renderClarity skipped after upstream glError $upstreamError")
-            return false
-        }
-        if (!setupClarityFramebuffers(width, height)) return false
-
-        val identityMatrix = FloatArray(16)
-        android.opengl.Matrix.setIdentityM(identityMatrix, 0)
-        GLES30.glDisable(GLES30.GL_BLEND)
-
-        var inputTextureId = sourceTextureId
-        var inputWidth = width
-        var inputHeight = height
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            GLES30.glUseProgram(clarityDownsampleProgram)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, clarityPyramidFboId[level])
-            GLES30.glViewport(0, 0, clarityPyramidWidths[level], clarityPyramidHeights[level])
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, inputTextureId)
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputTexture"),
-                0,
-            )
-            GLES30.glUniform2f(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputTexelSize"),
-                1f / inputWidth,
-                1f / inputHeight,
-            )
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputIsLuma"),
-                if (level == 0) 0 else 1,
-            )
-            GLES30.glUniformMatrix4fv(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uMVPMatrix"),
-                1,
-                false,
-                identityMatrix,
-                0,
-            )
-            drawQuad(clarityDownsampleProgram)
-            val error = GLES30.glGetError()
-            if (error != GLES30.GL_NO_ERROR) {
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-                PLog.e(TAG, "renderClarity pyramid[$level] glError $error")
-                return false
-            }
-            inputTextureId = clarityPyramidTexId[level]
-            inputWidth = clarityPyramidWidths[level]
-            inputHeight = clarityPyramidHeights[level]
-        }
-
-        GLES30.glUseProgram(clarityCompositeProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, clarityOutputFboId)
-        GLES30.glViewport(0, 0, width, height)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(clarityCompositeProgram, "uInputTexture"), 0)
-        val lumaUniforms = arrayOf(
-            "uFineLumaTexture",
-            "uMediumLumaTexture",
-            "uCoarseLumaTexture",
-        )
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            val textureUnit = level + 1
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + textureUnit)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, clarityPyramidTexId[level])
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityCompositeProgram, lumaUniforms[level]),
-                textureUnit,
-            )
-        }
-        GLES30.glUniform1f(
-            GLES30.glGetUniformLocation(clarityCompositeProgram, "uClarity"),
-            clarity.coerceIn(-1f, 1f),
-        )
-        GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(clarityCompositeProgram, "uMVPMatrix"),
-            1,
-            false,
-            identityMatrix,
-            0,
-        )
-        drawQuad(clarityCompositeProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        val error = GLES30.glGetError()
-        if (error != GLES30.GL_NO_ERROR) {
-            PLog.e(TAG, "renderClarity glError $error")
-            return false
-        }
-        return true
-    }
-
-    private fun renderSoftLightBlur(
-        sourceTexId: Int,
-        width: Int,
-        height: Int,
-        forDetailTiles: Boolean = false,
-    ) {
-        ensureSoftLightPrograms()
-        setupSoftLightFramebuffers(width, height)
-        if (softLightBlurHProgram == 0 || hdfBlurVProgram == 0) {
-            check(!forDetailTiles) { "Detail tile soft light programs are unavailable" }
-            return
-        }
-
-        val dsW = softLightWidth
-        val dsH = softLightHeight
-        val texelW = 1.0f / dsW
-        val texelH = 1.0f / dsH
-
-        val identityMatrix = FloatArray(16)
-        android.opengl.Matrix.setIdentityM(identityMatrix, 0)
-
-        GLES30.glUseProgram(softLightBlurHProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, softLightFboId[0])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTexId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(softLightBlurHProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(softLightBlurHProgram, "uTexelSize"), texelW, texelH)
-        GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(softLightBlurHProgram, "uMVPMatrix"), 1, false, identityMatrix, 0
-        )
-        drawQuad(softLightBlurHProgram)
-
-        GLES30.glUseProgram(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, softLightFboId[1])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, softLightTexId[0])
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfBlurVProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfBlurVProgram, "uTexelSize"), texelW, texelH)
-        GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(hdfBlurVProgram, "uMVPMatrix"), 1, false, identityMatrix, 0
-        )
-        drawQuad(hdfBlurVProgram)
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        checkGlError("renderSoftLightBlur", forDetailTiles)
-    }
-
-    /**
-     * 渲染 HDF 光晕效果
-     * 3 pass: 高光提取+水平模糊 → 垂直模糊 → 全分辨率合成
-     */
-    private fun renderHDFBlur(
-        sourceTextureId: Int,
-        width: Int,
-        height: Int,
-        halation: Float
-    ) {
-        ensureHdfPrograms()
-        setupHDFFramebuffers(width, height)
-        if (hdfExtractBlurHProgram == 0 || hdfBlurVProgram == 0) return
-
-        val dsW = width / 4
-        val dsH = height / 4
-        val texelW = 1.0f / dsW
-        val texelH = 1.0f / dsH
-
-        val identityMatrix = FloatArray(16)
-        android.opengl.Matrix.setIdentityM(identityMatrix, 0)
-
-        val threshold = 0.9f - halation * 0.3f
-
-        // Pass 1: 提取高光 + 水平高斯模糊 (1/4 分辨率)
-        GLES30.glUseProgram(hdfExtractBlurHProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, hdfFboId[0])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uTexelSize"), texelW, texelH)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uThreshold"), threshold)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uStrength"), halation)
-        GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uMVPMatrix"), 1, false, identityMatrix, 0
-        )
-        drawQuad(hdfExtractBlurHProgram)
-
-        // Pass 2: 垂直高斯模糊 (1/4 分辨率)
-        GLES30.glUseProgram(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, hdfFboId[1])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hdfTexId[0])
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfBlurVProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfBlurVProgram, "uTexelSize"), texelW, texelH)
-        GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(hdfBlurVProgram, "uMVPMatrix"), 1, false, identityMatrix, 0
-        )
-        drawQuad(hdfBlurVProgram)
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        checkGlError("renderHDFBlur")
     }
 
     private fun clearGlErrors() {
@@ -2732,7 +2094,6 @@ class LutImageProcessor(context: Context? = null) {
         }
         releaseReadbackBuffer()
 
-        bitmapMgcDenoiser.release()
         if (lutSharpenProgram != 0) {
             GLES30.glDeleteProgram(lutSharpenProgram)
             lutSharpenProgram = 0
@@ -2741,13 +2102,6 @@ class LutImageProcessor(context: Context? = null) {
             GLES30.glDeleteProgram(lutLuminanceGainProgram)
             lutLuminanceGainProgram = 0
         }
-        // 释放 HDF 资源
-        if (hdfExtractBlurHProgram != 0) GLES30.glDeleteProgram(hdfExtractBlurHProgram)
-        if (hdfBlurVProgram != 0) GLES30.glDeleteProgram(hdfBlurVProgram)
-        if (softLightBlurHProgram != 0) GLES30.glDeleteProgram(softLightBlurHProgram)
-        if (clarityDownsampleProgram != 0) GLES30.glDeleteProgram(clarityDownsampleProgram)
-        if (clarityCompositeProgram != 0) GLES30.glDeleteProgram(clarityCompositeProgram)
-
         releaseEgl()
         isInitialized = false
         PLog.d(TAG, "LutImageProcessor released")
@@ -2769,7 +2123,6 @@ class LutImageProcessor(context: Context? = null) {
     companion object {
         private const val TAG = "LutImageProcessor"
         private const val LUT_LUMINANCE_OFFSET = 1e-4f
-        private const val CLARITY_PYRAMID_LEVELS = 3
         private const val EGL_CONTEXT_PRIORITY_LEVEL_IMG = 0x3100
         private const val EGL_CONTEXT_PRIORITY_LOW_IMG = 0x3103
 
@@ -2887,12 +2240,6 @@ class LutImageProcessor(context: Context? = null) {
             uniform sampler2D uCurveTexture;
             uniform bool uCurveEnabled;
 
-            // HDF 光晕效果
-            uniform float uHalation;      // 0.0 ~ 1.0 (光晕强度)
-            uniform sampler2D uHdfTexture; // 光晕合成纹理
-            uniform float uSoftLight;      // 0.0 ~ 1.0 (柔光扩散强度)
-            uniform sampler2D uSoftLightTexture; // 柔光扩散纹理
-            
             // 色散效果
             uniform float uChromaticAberration; // 0.0 ~ 1.0 (色散强度)
             uniform vec2 uTexelSize;
@@ -3134,71 +2481,6 @@ class LutImageProcessor(context: Context? = null) {
                     color.rgb = sanitizeColor(vec3(r, g, b));
                 }
 
-                // === HDF 光晕效果（在色彩配方之后，LUT 之前） ===
-                if (uHalation > 0.0) {
-                    vec3 bloom = texture(uHdfTexture, uvCoord).rgb;
-                    
-                    // 1. 色彩色散处理：增强饱和度同时避免过度饱和导致的伪影
-                    float bLuma = dot(bloom, vec3(0.2126, 0.7152, 0.0722));
-                    bloom = mix(vec3(bLuma), bloom, 1.6); 
-                    
-                    // 2. 模拟物理滤镜的扩散扩散感
-                    // 使用更科学的系数平衡明度与扩散面积
-                    vec3 bloomEffect = bloom * uHalation * 1.4;
-                    
-                    // 3. 混合原图：Screen 叠加
-                    color.rgb = vec3(1.0) - (vec3(1.0) - color.rgb) * (vec3(1.0) - bloomEffect);
-                    
-                    // 4. 改良的氛围感：只在光晕周围抬升灰度，模拟镜头内部散射
-                    float mist = bLuma * uHalation * 0.15;
-                    color.rgb += mist;
-                    
-                    // 5. 稍微削减对比度以获得“电影感”
-                    color.rgb = (color.rgb - 0.5) * (1.0 - uHalation * 0.08) + 0.5;
-                }
-                
-
-                // === LUT 处理（在色彩配方之后） ===
-                if (uLutEnabled && uLutIntensity > 0.0) {
-                    bool isP3 = (uInputColorSpace == 1);
-                    vec3 linearInput = srgbToLinear(color.rgb);
-                    vec3 lutLinearInput = prepareLutLinearInput(linearInput, uLutCurve);
-                    
-                    if (isP3) {
-                         linearInput = mat3(1.22486, -0.04205, -0.01974, -0.22471, 1.04192, -0.07865, 0.00000, 0.00013, 1.09837) * linearInput;
-                         lutLinearInput = mat3(1.22486, -0.04205, -0.01974, -0.22471, 1.04192, -0.07865, 0.00000, 0.00013, 1.09837) * lutLinearInput;
-                    }
-                    float effectiveLutIntensity = uLutIntensity * lutMaskWeight(uLutMaskType, linearInput);
-
-                    vec3 colorSpaceRGB = applyLutColorSpace(lutLinearInput, uLutColorSpace);
-                    vec3 lutInColor = applyLutCurve(colorSpaceRGB, uLutCurve);
-                    
-                    float scale = (uLutSize - 1.0) / uLutSize;
-                    float offset = 1.0 / (2.0 * uLutSize);
-                    vec3 lutCoord = lutInColor * scale + offset;
-                    vec4 lutColor = texture(uLutTexture, lutCoord);
-
-                    // 在非线性 sRGB 空间混合；超过 1.0 时沿 LUT 色差外推，支持最高 200% 强度。
-                    vec3 srgbColor = linearToSrgb(linearInput);
-                    color.rgb = mix(srgbColor, lutColor.rgb, effectiveLutIntensity);
-
-                    if (isP3) {
-                        // 混合完成后的 sRGB 颜色转回 P3
-                        vec3 linearSrgbOut = srgbToLinear(color.rgb);
-	                        color.rgb = linearToSrgb(mat3(0.875905, 0.035332, 0.016382, 0.122070, 0.964542, 0.063767, 0.002025, 0.000126, 0.919851) * linearSrgbOut);
-	                    }
-	                }
-
-                // === 柔光效果（LUT 之后，保持和实时预览一致） ===
-                if (uSoftLight > 0.0) {
-                    vec3 softBlur = texture(uSoftLightTexture, uvCoord).rgb;
-                    vec3 screen = vec3(1.0) - (vec3(1.0) - color.rgb) * (vec3(1.0) - softBlur);
-                    vec3 softGlow = mix(color.rgb, screen, 0.42);
-                    color.rgb = mix(color.rgb, softGlow, uSoftLight * 0.75);
-                    float softLuma = dot(softBlur, vec3(0.2126, 0.7152, 0.0722));
-                    color.rgb += vec3(softLuma) * (uSoftLight * 0.025);
-                    color.rgb = (color.rgb - 0.5) * (1.0 - uSoftLight * 0.05) + 0.5;
-                }
                 fragColor = clamp(color, 0.0, 1.0);
             }
         """.trimIndent()
@@ -3209,80 +2491,5 @@ class LutImageProcessor(context: Context? = null) {
                 "vec4 sampleImage(vec2 uv) { return texture(uImageTexture, uv); }\n" +
                 SHADER_BODY
 
-        // === HDF (Highlight Diffusion Filter) Shaders ===
-
-        /**
-         * Pass 1: 提取高光区域 + 水平高斯模糊
-         * 输入全分辨率图像，在 1/4 分辨率下提取并模糊
-         */
-        private val HDF_EXTRACT_BLUR_H_SHADER = """
-            #version 300 es
-            precision highp float;
-            
-            in vec2 vTexCoord;
-            out vec4 fragColor;
-            
-            uniform sampler2D uInputTexture;
-            uniform vec2 uTexelSize;
-            uniform float uThreshold;
-            uniform float uStrength;
-            
-            void main() {
-                vec3 color = texture(uInputTexture, vTexCoord).rgb;
-                
-                // 1. 高度柔化的色彩分析
-                float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-                float extractionVal = mix(luma, max(color.r, max(color.g, color.b)), 0.6);
-                
-                // 极其平滑的提取曲线，彻底消除“硬核”边缘
-                float highlightMask = smoothstep(uThreshold - 0.1, uThreshold + 0.25, extractionVal);
-                float midMask = smoothstep(uThreshold - 0.5, uThreshold, extractionVal) * 0.4;
-                float mask = (highlightMask + midMask * uStrength);
-                
-                vec3 highlight = color * mask;
-                
-                // 改良后的 9-tap 线性采样：使用 2.0 步进而非 2.2，确保像素完美对齐
-                float weights[5] = float[](0.204164, 0.304005, 0.093910, 0.010416, 0.000005);
-                float offsets[5] = float[](0.0, 1.407333, 3.294215, 5.176470, 7.058823);
-                
-                vec3 sum = highlight * weights[0];
-                for (int i = 1; i < 5; i++) {
-                    float offset = offsets[i] * uTexelSize.x * 2.0; // 锁定为 2.0，消除伪影
-                    sum += texture(uInputTexture, vTexCoord + vec2(offset, 0.0)).rgb * weights[i];
-                    sum += texture(uInputTexture, vTexCoord - vec2(offset, 0.0)).rgb * weights[i];
-                }
-                
-                fragColor = vec4(sum, 1.0);
-            }
-        """.trimIndent()
-
-        /**
-         * Pass 2: 垂直高斯模糊
-         */
-        private val HDF_BLUR_V_SHADER = """
-            #version 300 es
-            precision highp float;
-            
-            in vec2 vTexCoord;
-            out vec4 fragColor;
-            
-            uniform sampler2D uInputTexture;
-            uniform vec2 uTexelSize;
-            
-            void main() {
-                // 使用严格对齐的垂直线性模糊
-                float weights[5] = float[](0.204164, 0.304005, 0.093910, 0.010416, 0.000005);
-                float offsets[5] = float[](0.0, 1.407333, 3.294215, 5.176470, 7.058823);
-                
-                vec3 sum = texture(uInputTexture, vTexCoord).rgb * weights[0];
-                for (int i = 1; i < 5; i++) {
-                    float offset = offsets[i] * uTexelSize.y * 2.0;
-                    sum += texture(uInputTexture, vTexCoord + vec2(0.0, offset)).rgb * weights[i];
-                    sum += texture(uInputTexture, vTexCoord - vec2(0.0, offset)).rgb * weights[i];
-                }
-                
-                fragColor = vec4(sum, 1.0);
-            }
-        """.trimIndent()
     }
 }

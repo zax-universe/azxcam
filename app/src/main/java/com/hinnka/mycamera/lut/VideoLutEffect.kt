@@ -705,7 +705,6 @@ private class VideoLutShaderProgram(
     private var curveTextureId = 0
     private val basicToneTextures = BasicToneGlTextures()
     private val logInput = LogInputGl()
-    private val spatialEffects = VideoSpatialEffectsGl(TAG)
     private var lastLutConfig: LutConfig? = null
     private var lastRecipeParams: ColorRecipeParams? = null
 
@@ -746,33 +745,13 @@ private class VideoLutShaderProgram(
         ) {
             throw VideoFrameProcessingException("LUT input does not match source Log profile ${effect.sourceLogProfile}", presentationTimeUs)
         }
-        val softLight = currentRecipeParams?.softLight ?: 0f
-        val bloom = currentRecipeParams?.bloom ?: 0f
-        val halation = currentRecipeParams?.redHalation ?: 0f
-        val spatialEffectsEnabled = softLight > 0.001f || bloom > 0.001f || halation > 0.001f
-        // Media3 1.10 defaults to display-encoded SDR, but uses linear RGB for HDR output.
-        if (spatialEffectsEnabled && useHdr) {
-            throw VideoFrameProcessingException(
-                "Soft Light, Bloom and Halation require an SDR video working space",
-                presentationTimeUs,
-            )
-        }
         val previousVao = IntArray(1)
         if (isGles3Context) {
             GLES30.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, previousVao, 0)
             GLES30.glBindVertexArray(0)
         }
         try {
-            if (spatialEffectsEnabled) {
-                spatialEffects.drawFrame(
-                    inputWidth, inputHeight, softLight, bloom, halation,
-                    currentRecipeParams?.filmGrain ?: 0f, presentationTimeUs, ::drawQuad,
-                ) {
-                    drawColorFrame(inputTexId, presentationTimeUs, currentLutConfig, currentRecipeParams, deferFilmGrain = true)
-                }
-            } else {
-                drawColorFrame(inputTexId, presentationTimeUs, currentLutConfig, currentRecipeParams, deferFilmGrain = false)
-            }
+            drawColorFrame(inputTexId, presentationTimeUs, currentLutConfig, currentRecipeParams)
         } catch (failure: IllegalStateException) {
             throw VideoFrameProcessingException(failure, presentationTimeUs)
         } finally {
@@ -785,7 +764,6 @@ private class VideoLutShaderProgram(
         presentationTimeUs: Long,
         currentLutConfig: LutConfig?,
         currentRecipeParams: ColorRecipeParams?,
-        deferFilmGrain: Boolean,
     ) {
         // 检查并重新上传 LUT 纹理
         if (currentLutConfig != lastLutConfig) {
@@ -868,7 +846,7 @@ private class VideoLutShaderProgram(
         GLES30.glUniform1i(GLES30.glGetUniformLocation(programId, "uColorRecipeEnabled"), if (colorRecipeEnabled) 1 else 0)
         GLES30.glUniform1f(
             GLES30.glGetUniformLocation(programId, "uFilmGrain"),
-            if (deferFilmGrain) 0f else currentRecipeParams?.filmGrain ?: 0f,
+            currentRecipeParams?.filmGrain ?: 0f,
         )
         GLES30.glUniform1f(
             GLES30.glGetUniformLocation(programId, "uFilmGrainSeed"),
@@ -1106,7 +1084,6 @@ private class VideoLutShaderProgram(
         deleteCurveTexture()
         basicToneTextures.release()
         logInput.release()
-        spatialEffects.release()
         if (positionVbo != 0) {
             GLES30.glDeleteBuffers(1, intArrayOf(positionVbo), 0)
             positionVbo = 0

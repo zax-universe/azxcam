@@ -79,8 +79,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         private const val EYE_FOCUS_TIMING_EMA_ALPHA = 0.25
         private const val EYE_FOCUS_TIMING_HEADROOM = 1.15
         private const val EYE_FOCUS_TIMING_LOG_INTERVAL_MS = 2_000L
-        private const val CLARITY_PYRAMID_LEVELS = 3
-    }
+            }
 
     private val colorProgramCache = PreviewColorProgramCache()
     private val rawPreviewDemosaic = RawPreviewDemosaicGl()
@@ -356,43 +355,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     var baselineRecipeParams: com.hinnka.mycamera.model.ColorRecipeParams =
         com.hinnka.mycamera.model.ColorRecipeParams.DEFAULT
 
-    // HDF 实时预览资源
-    private var hdfExtractBlurHProgram: Int = 0
-    private var hdfBlurVProgram: Int = 0
-    private var hdfCompositeProgram: Int = 0
-    private var softLightBlurHProgram: Int = 0
-    private var hdfTexId = IntArray(2)
-    private var hdfFboId = IntArray(2)
-    private var hdfWidth: Int = 0
-    private var hdfHeight: Int = 0
-    private var softLightTexId = IntArray(2)
-    private var softLightFboId = IntArray(2)
-    private var softLightWidth: Int = 0
-    private var softLightHeight: Int = 0
-    private var postProcessScratchFboId: Int = 0
-    private var postProcessScratchTextureId: Int = 0
-    private var postProcessScratchWidth: Int = 0
-    private var postProcessScratchHeight: Int = 0
-
-    // 清晰度实时预览资源（仅参数非零时懒加载和执行）
-    private var clarityDownsampleProgram: Int = 0
-    private var clarityCompositeProgram: Int = 0
-    private var clarityPyramidTextureIds = IntArray(CLARITY_PYRAMID_LEVELS)
-    private var clarityPyramidFboIds = IntArray(CLARITY_PYRAMID_LEVELS)
-    private var clarityPyramidWidths = IntArray(CLARITY_PYRAMID_LEVELS)
-    private var clarityPyramidHeights = IntArray(CLARITY_PYRAMID_LEVELS)
-    private var clarityOutputTextureId: Int = 0
-    private var clarityOutputFboId: Int = 0
-    private var clarityOutputWidth: Int = 0
-    private var clarityOutputHeight: Int = 0
-    private val filmGrainGl = FilmGrainGl(TAG)
-    private val highlightDiffusionGl = HighlightDiffusionGl(TAG)
-    private val previewLiteEffects = PreviewLiteEffectsGl(TAG)
+        private val previewLiteEffects = PreviewLiteEffectsGl(TAG)
     private val toneBase = ToneBaseGl(TAG)
-    private var filmGrainSourceTextureId: Int = 0
-    private var filmGrainSourceFboId: Int = 0
-    private var filmGrainSourceWidth: Int = 0
-    private var filmGrainSourceHeight: Int = 0
 
     // Focus Peaking 实时预览资源
     private var focusPeakingProgramId: Int = 0
@@ -595,14 +559,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     @Volatile
     var colorRecipeEnabled: Boolean = false
 
-    /**
-     * Replaces the multi-pass preview effects (highlights / shadows tone map, clarity pyramid,
-     * soft light, bloom, red halation, film grain pass) with single-pass approximations inside the
-     * colour pass. Capture and video keep the full implementations.
-     */
-    @Volatile
-    var previewLiteEffectsEnabled: Boolean = true
-
     @Volatile
     var baselineColorRecipeEnabled: Boolean = false
 
@@ -716,8 +672,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private var viewportHeight: Int = 0
     private var photoCaptureWidth: Int = 0
     private var photoCaptureHeight: Int = 0
-    private var lastLoggedSpatialEffectScale: Float = -1f
-
     // 历史高光点记录（用于增加稳定性，减少跳动）
     private var lastBestX = -1
     private var lastBestY = -1
@@ -918,38 +872,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         lastLivePhotoFrameTimestampNs = 0L
         lastLivePhotoRecorderRef = null
         copyProgramId = 0
-        hdfExtractBlurHProgram = 0
-        hdfBlurVProgram = 0
-        hdfCompositeProgram = 0
-        softLightBlurHProgram = 0
-        hdfTexId = IntArray(2)
-        hdfFboId = IntArray(2)
-        hdfWidth = 0
-        hdfHeight = 0
-        softLightTexId = IntArray(2)
-        softLightFboId = IntArray(2)
-        softLightWidth = 0
-        softLightHeight = 0
-        postProcessScratchFboId = 0
-        postProcessScratchTextureId = 0
-        postProcessScratchWidth = 0
-        postProcessScratchHeight = 0
-        clarityDownsampleProgram = 0
-        clarityCompositeProgram = 0
-        clarityPyramidTextureIds = IntArray(CLARITY_PYRAMID_LEVELS)
-        clarityPyramidFboIds = IntArray(CLARITY_PYRAMID_LEVELS)
-        clarityPyramidWidths = IntArray(CLARITY_PYRAMID_LEVELS)
-        clarityPyramidHeights = IntArray(CLARITY_PYRAMID_LEVELS)
-        clarityOutputTextureId = 0
-        clarityOutputFboId = 0
-        clarityOutputWidth = 0
-        clarityOutputHeight = 0
-        filmGrainGl.resetAfterContextLoss()
-        highlightDiffusionGl.resetAfterContextLoss()
-        filmGrainSourceTextureId = 0
-        filmGrainSourceFboId = 0
-        filmGrainSourceWidth = 0
-        filmGrainSourceHeight = 0
         focusPeakingProgramId = 0
         focusPeakingFboId = 0
         focusPeakingTextureId = 0
@@ -1408,9 +1330,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun hasBaselineLayer(): Boolean {
-        return (baselineLutEnabled && currentBaselineLutConfig != null) ||
-            baselineColorRecipeEnabled ||
-            !baselineRecipeParams.isDefault()
+        return baselineLutEnabled && currentBaselineLutConfig != null
     }
 
     private fun hasCreativeLayer(): Boolean {
@@ -1431,7 +1351,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             lutConfig = lutConfig,
             lutEnabled = lutEnabled && lutConfig != null,
             videoLogEnabled = enableVideoLog && videoLogProfile.isEnabled,
-            previewLite = previewLiteEffectsEnabled,
+            previewLite = true,
         )
         return colorProgramCache.get(variant.copy(sceneLinearInput = sceneLinearInput))
     }
@@ -1885,19 +1805,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         // pyramid or the HDF/bloom diffusion chain. FLAGSHIP keeps the user
         // toggle; capture and video render the full chain on every tier.
         val nonFlagshipTier = isNonFlagshipTier()
-        val liteEffectsForPreview = previewLiteEffectsEnabled || nonFlagshipTier
-        val fullPostProcess = !liteEffectsForPreview
-        val hdfEnabled = fullPostProcess && halation > 0.001f
-        val halationEnabled = fullPostProcess && redHalation > 0.001f
-        val bloomEnabled = fullPostProcess && bloom > 0.001f
-        val softLightEnabled = fullPostProcess && softLight > 0.001f
-        val clarityEnabled = fullPostProcess && abs(clarity) > 0.001f
         val suppressBaselineLayerForVideoLog = !currentTextureIsRaw && videoLogProfile.isEnabled
-        val preLogFilmGrainEnabled = filmGrain > 0.001f &&
-            suppressBaselineLayerForVideoLog &&
-            !(lutEnabled && currentLutConfig != null)
-        val filmGrainEnabled = fullPostProcess && filmGrain > 0.001f && !preLogFilmGrainEnabled
-        val postProcessEffectEnabled = hdfEnabled || halationEnabled || bloomEnabled || softLightEnabled
         // Baseline+creative are two colour passes. The program carries ONE LUT
         // texture, so the merge can only be "creative wins"; on MID/ENTRY the
         // baseline layer is therefore skipped in preview (single colour pass +
@@ -1914,9 +1822,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         val hasDualLayer = hasBaselineLayer && hasCreativeLayer
         uploadPendingCurveTextures()
         val requestedFbo = liveRecorder != null ||
-            postProcessEffectEnabled ||
-            clarityEnabled ||
-            filmGrainEnabled ||
             eyeFocusSamplingNeeded ||
             hasDualLayer ||
             gyroEisWarpPass != null ||
@@ -1976,45 +1881,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 currentTexId = stackTextureId
             }
 
-            if (clarityEnabled) {
-                currentTexId = renderClarityPreview(
-                    sourceTextureId = currentTexId,
-                    width = currentWidth,
-                    height = currentHeight,
-                    strength = clarity,
-                )
-            }
-
-            var postProcessMaterialized = false
-            if (
-                filmGrainEnabled &&
-                postProcessEffectEnabled &&
-                setupFilmGrainSourceFramebuffer(currentWidth, currentHeight)
-            ) {
-                drawPostProcessEffects(
-                    filmGrainSourceFboId,
-                    currentWidth,
-                    currentHeight,
-                    currentTexId,
-                )
-                currentTexId = filmGrainSourceTextureId
-                postProcessMaterialized = true
-            }
-
-            if (filmGrainEnabled) {
-                val grainOutput = filmGrainGl.renderToTexture(
-                    sourceTextureId = currentTexId,
-                    width = currentWidth,
-                    height = currentHeight,
-                    amount = filmGrain,
-                    frameSeed = FilmGrainShaders.frameSeed(currentFrameTimestampNs),
-                    drawQuad = ::drawSimpleQuad,
-                )
-                if (grainOutput != null) {
-                    currentTexId = grainOutput.textureId
-                }
-            }
-
             // Gyro EIS (Fase 2/2b): apply the stabilization warp once. When no
             // consumer needs a warped TEXTURE this frame (no Live Photo, no
             // pending capture, no focus peaking/magnifier), the warp draws
@@ -2031,8 +1897,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             var warpDirectToScreen = false
             if (warpPass?.isEnabled == true) {
                 val preWarpTexId = currentTexId
-                val directToScreen = !postProcessEffectEnabled &&
-                    canWarpDirectToScreen(liveRecorder, eyeFocusSamplingNeeded)
+                val directToScreen = canWarpDirectToScreen(liveRecorder, eyeFocusSamplingNeeded)
                 if (directToScreen) {
                     // Guard per-frame: error GL/apapun di pass warp tidak boleh
                     // mematikan preview — fallback ke render tanpa stabilisasi.
@@ -2250,16 +2115,11 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
 
             // 显示到屏幕 (skipped when the warp already drew straight to screen)
             if (!warpDirectToScreen) {
-                if (postProcessEffectEnabled && !postProcessMaterialized) {
-                    drawPostProcessEffects(0, viewportWidth, viewportHeight, currentTexId)
-                } else {
-                    drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
-                }
+                drawFboToScreen(0, viewportWidth, viewportHeight, currentTexId)
             }
             val finalDisplayTextureId = currentTexId
             val finalDisplayWidth = viewportWidth
             val finalDisplayHeight = viewportHeight
-            val needsHdfCompositeForSampling = postProcessEffectEnabled && !postProcessMaterialized
             val sampleTimeNanos = SystemClock.elapsedRealtimeNanos()
             if (
                 cameraFrameUpdated &&
@@ -2293,14 +2153,12 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 finalDisplayTextureId = finalDisplayTextureId,
                 finalDisplayWidth = finalDisplayWidth,
                 finalDisplayHeight = finalDisplayHeight,
-                compositeFinalDisplay = needsHdfCompositeForSampling
             )
             if (meteringEnabled && !previewPaceJanky()) {
                 runMeteringInternal(
                     sourceTextureId = finalDisplayTextureId,
                     sourceWidth = finalDisplayWidth,
                     sourceHeight = finalDisplayHeight,
-                    compositeWithHdf = needsHdfCompositeForSampling
                 )
             }
         } else {
@@ -2315,7 +2173,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 finalDisplayTextureId = null,
                 finalDisplayWidth = viewportWidth,
                 finalDisplayHeight = viewportHeight,
-                compositeFinalDisplay = false
             )
         }
         val magnifierTopInset = focusMagnifierTopInsetPx
@@ -2719,582 +2576,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             aCopyPositionLoc = GLES30.glGetAttribLocation(copyProgramId, "aPosition")
             aCopyTexCoordLoc = GLES30.glGetAttribLocation(copyProgramId, "aTexCoord")
         }
-    }
-
-    private fun createPostProcessProgram(fragmentShaderSource: String, label: String): Int {
-        val vertexShader = GlUtils.compileShader(
-            GLES30.GL_VERTEX_SHADER,
-            Shaders.SIMPLE_VERTEX_SHADER,
-        )
-        val fragmentShader = GlUtils.compileShader(GLES30.GL_FRAGMENT_SHADER, fragmentShaderSource)
-        if (vertexShader == 0 || fragmentShader == 0) {
-            if (vertexShader != 0) GLES30.glDeleteShader(vertexShader)
-            if (fragmentShader != 0) GLES30.glDeleteShader(fragmentShader)
-            PLog.e(TAG, "Failed to compile $label preview program")
-            return 0
-        }
-        val program = GlUtils.linkProgram(vertexShader, fragmentShader)
-        GLES30.glDeleteShader(vertexShader)
-        GLES30.glDeleteShader(fragmentShader)
-        if (program == 0) PLog.e(TAG, "Failed to link $label preview program")
-        return program
-    }
-
-    private fun setupHdfFbos(width: Int, height: Int) {
-        val dsW = width / 4
-        val dsH = height / 4
-        if (hdfWidth == dsW && hdfHeight == dsH && hdfTexId[0] != 0) return
-        hdfWidth = dsW
-        hdfHeight = dsH
-        for (i in 0..1) {
-            if (hdfTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(hdfTexId[i]), 0)
-            if (hdfFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(hdfFboId[i]), 0)
-            val t = IntArray(1);
-            val f = IntArray(1)
-            GLES30.glGenTextures(1, t, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])
-            GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D,
-                0,
-                GLES30.GL_RGBA16F,
-                dsW,
-                dsH,
-                0,
-                GLES30.GL_RGBA,
-                GLES30.GL_HALF_FLOAT,
-                null
-            )
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glGenFramebuffers(1, f, 0)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0])
-            GLES30.glFramebufferTexture2D(
-                GLES30.GL_FRAMEBUFFER,
-                GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D,
-                t[0],
-                0
-            )
-            hdfTexId[i] = t[0]; hdfFboId[i] = f[0]
-        }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun setupSoftLightFbos(width: Int, height: Int) {
-        val dsW = maxOf(1, width / 4)
-        val dsH = maxOf(1, height / 4)
-        if (softLightWidth == dsW && softLightHeight == dsH && softLightTexId[0] != 0) return
-        softLightWidth = dsW
-        softLightHeight = dsH
-        for (i in 0..1) {
-            if (softLightTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(softLightTexId[i]), 0)
-            if (softLightFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(softLightFboId[i]), 0)
-            val t = IntArray(1)
-            val f = IntArray(1)
-            GLES30.glGenTextures(1, t, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])
-            GLES30.glTexImage2D(
-                GLES30.GL_TEXTURE_2D,
-                0,
-                GLES30.GL_RGBA16F,
-                dsW,
-                dsH,
-                0,
-                GLES30.GL_RGBA,
-                GLES30.GL_HALF_FLOAT,
-                null
-            )
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-            GLES30.glGenFramebuffers(1, f, 0)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0])
-            GLES30.glFramebufferTexture2D(
-                GLES30.GL_FRAMEBUFFER,
-                GLES30.GL_COLOR_ATTACHMENT0,
-                GLES30.GL_TEXTURE_2D,
-                t[0],
-                0
-            )
-            softLightTexId[i] = t[0]
-            softLightFboId[i] = f[0]
-        }
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun renderHdfPreviewBlur(sourceTexId: Int, width: Int, height: Int) {
-        if (!ensureHdfBlurPrograms()) return
-        setupHdfFbos(width, height)
-        if (hdfExtractBlurHProgram == 0 || hdfBlurVProgram == 0) return
-        val dsW = width / 4;
-        val dsH = height / 4
-        val spatialScale = getPreviewSpatialEffectScale(width, height)
-        val texelW = spatialScale / dsW;
-        val texelH = spatialScale / dsH
-        val threshold = 0.9f - halation * 0.3f
-        // Pass 1: Extract + Horizontal Blur
-        GLES30.glUseProgram(hdfExtractBlurHProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, hdfFboId[0])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTexId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uTexelSize"), texelW, texelH)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uThreshold"), threshold)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfExtractBlurHProgram, "uStrength"), halation)
-        drawSimpleQuad(hdfExtractBlurHProgram)
-        // Pass 2: Vertical Blur
-        GLES30.glUseProgram(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, hdfFboId[1])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hdfTexId[0])
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfBlurVProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfBlurVProgram, "uTexelSize"), texelW, texelH)
-        drawSimpleQuad(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun renderSoftLightPreviewBlur(sourceTexId: Int, width: Int, height: Int) {
-        if (!ensureSoftLightPrograms()) return
-        setupSoftLightFbos(width, height)
-        if (softLightBlurHProgram == 0 || hdfBlurVProgram == 0) return
-        val dsW = softLightWidth.coerceAtLeast(1)
-        val dsH = softLightHeight.coerceAtLeast(1)
-        val spatialScale = getPreviewSpatialEffectScale(width, height)
-        val texelW = spatialScale / dsW
-        val texelH = spatialScale / dsH
-
-        GLES30.glUseProgram(softLightBlurHProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, softLightFboId[0])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTexId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(softLightBlurHProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(softLightBlurHProgram, "uTexelSize"), texelW, texelH)
-        drawSimpleQuad(softLightBlurHProgram)
-
-        GLES30.glUseProgram(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, softLightFboId[1])
-        GLES30.glViewport(0, 0, dsW, dsH)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, softLightTexId[0])
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfBlurVProgram, "uInputTexture"), 0)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(hdfBlurVProgram, "uTexelSize"), texelW, texelH)
-        drawSimpleQuad(hdfBlurVProgram)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun setupPostProcessScratchFbo(width: Int, height: Int) {
-        if (postProcessScratchFboId != 0 &&
-            postProcessScratchTextureId != 0 &&
-            postProcessScratchWidth == width &&
-            postProcessScratchHeight == height
-        ) {
-            return
-        }
-        if (postProcessScratchFboId != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(postProcessScratchFboId), 0)
-        if (postProcessScratchTextureId != 0) GLES30.glDeleteTextures(1, intArrayOf(postProcessScratchTextureId), 0)
-        val f = IntArray(1)
-        val t = IntArray(1)
-        GLES30.glGenTextures(1, t, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, t[0])
-        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glGenFramebuffers(1, f, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, f[0])
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, t[0], 0)
-        postProcessScratchFboId = f[0]
-        postProcessScratchTextureId = t[0]
-        postProcessScratchWidth = width
-        postProcessScratchHeight = height
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-    }
-
-    private fun ensureClarityPrograms(): Boolean {
-        if (clarityDownsampleProgram != 0 && clarityCompositeProgram != 0) return true
-
-        val vertexShader = GlUtils.compileShader(GLES30.GL_VERTEX_SHADER, Shaders.SIMPLE_VERTEX_SHADER)
-        val downsampleShader = GlUtils.compileShader(GLES30.GL_FRAGMENT_SHADER, ClarityShaders.DOWNSAMPLE)
-        val compositeShader = GlUtils.compileShader(GLES30.GL_FRAGMENT_SHADER, ClarityShaders.COMPOSITE)
-        if (vertexShader == 0 || downsampleShader == 0 || compositeShader == 0) {
-            if (vertexShader != 0) GLES30.glDeleteShader(vertexShader)
-            if (downsampleShader != 0) GLES30.glDeleteShader(downsampleShader)
-            if (compositeShader != 0) GLES30.glDeleteShader(compositeShader)
-            PLog.e(TAG, "Failed to compile clarity preview shaders")
-            return false
-        }
-
-        clarityDownsampleProgram = GlUtils.linkProgram(vertexShader, downsampleShader)
-        clarityCompositeProgram = GlUtils.linkProgram(vertexShader, compositeShader)
-        GLES30.glDeleteShader(vertexShader)
-        GLES30.glDeleteShader(downsampleShader)
-        GLES30.glDeleteShader(compositeShader)
-        if (clarityDownsampleProgram == 0 || clarityCompositeProgram == 0) {
-            GlUtils.deleteProgram(clarityDownsampleProgram)
-            GlUtils.deleteProgram(clarityCompositeProgram)
-            clarityDownsampleProgram = 0
-            clarityCompositeProgram = 0
-            PLog.e(TAG, "Failed to link clarity preview programs")
-            return false
-        }
-        return true
-    }
-
-    private fun setupClarityPreviewFramebuffers(width: Int, height: Int): Boolean {
-        if (
-            clarityOutputWidth == width &&
-            clarityOutputHeight == height &&
-            clarityOutputTextureId != 0 &&
-            clarityOutputFboId != 0 &&
-            clarityPyramidTextureIds.all { it != 0 } &&
-            clarityPyramidFboIds.all { it != 0 }
-        ) {
-            return true
-        }
-
-        val maxTextureSize = IntArray(1)
-        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTextureSize, 0)
-        if (width <= 0 || height <= 0 || width > maxTextureSize[0] || height > maxTextureSize[0]) {
-            PLog.e(
-                TAG,
-                "Clarity preview target ${width}x$height exceeds GL_MAX_TEXTURE_SIZE=${maxTextureSize[0]}"
-            )
-            return false
-        }
-
-        releaseClarityPreviewFramebuffers()
-        var levelWidth = width
-        var levelHeight = height
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            levelWidth = maxOf(1, (levelWidth + 1) / 2)
-            levelHeight = maxOf(1, (levelHeight + 1) / 2)
-            val target = createClarityPreviewFramebuffer(
-                width = levelWidth,
-                height = levelHeight,
-                internalFormat = GLES30.GL_RGBA16F,
-                label = "pyramid[$level]",
-            ) ?: run {
-                releaseClarityPreviewFramebuffers()
-                return false
-            }
-            clarityPyramidTextureIds[level] = target.first
-            clarityPyramidFboIds[level] = target.second
-            clarityPyramidWidths[level] = levelWidth
-            clarityPyramidHeights[level] = levelHeight
-        }
-
-        val output = createClarityPreviewFramebuffer(
-            width = width,
-            height = height,
-            internalFormat = GLES30.GL_RGBA8,
-            label = "output",
-        ) ?: run {
-            releaseClarityPreviewFramebuffers()
-            return false
-        }
-        clarityOutputTextureId = output.first
-        clarityOutputFboId = output.second
-        clarityOutputWidth = width
-        clarityOutputHeight = height
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        return true
-    }
-
-    private fun createClarityPreviewFramebuffer(
-        width: Int,
-        height: Int,
-        internalFormat: Int,
-        label: String,
-    ): Pair<Int, Int>? {
-        val texture = IntArray(1)
-        val framebuffer = IntArray(1)
-        GLES30.glGenTextures(1, texture, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, internalFormat, width, height)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-
-        GLES30.glGenFramebuffers(1, framebuffer, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer[0])
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER,
-            GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D,
-            texture[0],
-            0,
-        )
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        val error = GLES30.glGetError()
-        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE || error != GLES30.GL_NO_ERROR) {
-            PLog.e(
-                TAG,
-                "Clarity preview $label framebuffer allocation failed: status=$status glError=$error"
-            )
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-            GLES30.glDeleteFramebuffers(1, framebuffer, 0)
-            GLES30.glDeleteTextures(1, texture, 0)
-            return null
-        }
-        return texture[0] to framebuffer[0]
-    }
-
-    private fun releaseClarityPreviewFramebuffers() {
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            if (clarityPyramidTextureIds[level] != 0) {
-                GLES30.glDeleteTextures(1, intArrayOf(clarityPyramidTextureIds[level]), 0)
-                clarityPyramidTextureIds[level] = 0
-            }
-            if (clarityPyramidFboIds[level] != 0) {
-                GLES30.glDeleteFramebuffers(1, intArrayOf(clarityPyramidFboIds[level]), 0)
-                clarityPyramidFboIds[level] = 0
-            }
-            clarityPyramidWidths[level] = 0
-            clarityPyramidHeights[level] = 0
-        }
-        if (clarityOutputTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(clarityOutputTextureId), 0)
-            clarityOutputTextureId = 0
-        }
-        if (clarityOutputFboId != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(clarityOutputFboId), 0)
-            clarityOutputFboId = 0
-        }
-        clarityOutputWidth = 0
-        clarityOutputHeight = 0
-    }
-
-    private fun setupFilmGrainSourceFramebuffer(width: Int, height: Int): Boolean {
-        if (
-            filmGrainSourceTextureId != 0 &&
-            filmGrainSourceFboId != 0 &&
-            filmGrainSourceWidth == width &&
-            filmGrainSourceHeight == height
-        ) {
-            return true
-        }
-
-        releaseFilmGrainSourceFramebuffer()
-        val maxTextureSize = IntArray(1)
-        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTextureSize, 0)
-        if (width <= 0 || height <= 0 || width > maxTextureSize[0] || height > maxTextureSize[0]) {
-            PLog.e(TAG, "Film grain source ${width}x$height exceeds GL_MAX_TEXTURE_SIZE=${maxTextureSize[0]}")
-            return false
-        }
-
-        val texture = IntArray(1)
-        GLES30.glGenTextures(1, texture, 0)
-        filmGrainSourceTextureId = texture[0]
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, filmGrainSourceTextureId)
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, width, height)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-
-        val framebuffer = IntArray(1)
-        GLES30.glGenFramebuffers(1, framebuffer, 0)
-        filmGrainSourceFboId = framebuffer[0]
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, filmGrainSourceFboId)
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER,
-            GLES30.GL_COLOR_ATTACHMENT0,
-            GLES30.GL_TEXTURE_2D,
-            filmGrainSourceTextureId,
-            0,
-        )
-        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
-        val error = GLES30.glGetError()
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE || error != GLES30.GL_NO_ERROR) {
-            PLog.e(TAG, "Film grain source framebuffer incomplete: status=$status glError=$error")
-            releaseFilmGrainSourceFramebuffer()
-            return false
-        }
-        filmGrainSourceWidth = width
-        filmGrainSourceHeight = height
-        return true
-    }
-
-    private fun releaseFilmGrainSourceFramebuffer() {
-        if (filmGrainSourceFboId != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(filmGrainSourceFboId), 0)
-            filmGrainSourceFboId = 0
-        }
-        if (filmGrainSourceTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(filmGrainSourceTextureId), 0)
-            filmGrainSourceTextureId = 0
-        }
-        filmGrainSourceWidth = 0
-        filmGrainSourceHeight = 0
-    }
-
-    private fun clearClarityPreviewBindings() {
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        for (textureUnit in CLARITY_PYRAMID_LEVELS downTo 0) {
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + textureUnit)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        }
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glUseProgram(0)
-    }
-
-    private fun renderClarityPreview(
-        sourceTextureId: Int,
-        width: Int,
-        height: Int,
-        strength: Float,
-    ): Int {
-        if (abs(strength) <= 0.001f) return sourceTextureId
-        if (!ensureClarityPrograms()) return sourceTextureId
-
-        val upstreamError = GLES30.glGetError()
-        if (upstreamError != GLES30.GL_NO_ERROR) {
-            PLog.e(TAG, "renderClarityPreview skipped after upstream glError $upstreamError")
-            return sourceTextureId
-        }
-        if (!setupClarityPreviewFramebuffers(width, height)) return sourceTextureId
-
-        GLES30.glDisable(GLES30.GL_BLEND)
-        var inputTextureId = sourceTextureId
-        var inputWidth = width
-        var inputHeight = height
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, clarityPyramidFboIds[level])
-            GLES30.glViewport(0, 0, clarityPyramidWidths[level], clarityPyramidHeights[level])
-            GLES30.glUseProgram(clarityDownsampleProgram)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, inputTextureId)
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputTexture"),
-                0,
-            )
-            GLES30.glUniform2f(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputTexelSize"),
-                1f / inputWidth,
-                1f / inputHeight,
-            )
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityDownsampleProgram, "uInputIsLuma"),
-                if (level == 0) 0 else 1,
-            )
-            drawSimpleQuad(clarityDownsampleProgram)
-            val error = GLES30.glGetError()
-            if (error != GLES30.GL_NO_ERROR) {
-                clearClarityPreviewBindings()
-                PLog.e(TAG, "renderClarityPreview pyramid[$level] glError $error")
-                return sourceTextureId
-            }
-            inputTextureId = clarityPyramidTextureIds[level]
-            inputWidth = clarityPyramidWidths[level]
-            inputHeight = clarityPyramidHeights[level]
-        }
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, clarityOutputFboId)
-        GLES30.glViewport(0, 0, width, height)
-        GLES30.glUseProgram(clarityCompositeProgram)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(clarityCompositeProgram, "uInputTexture"), 0)
-        val lumaUniforms = arrayOf(
-            "uFineLumaTexture",
-            "uMediumLumaTexture",
-            "uCoarseLumaTexture",
-        )
-        for (level in 0 until CLARITY_PYRAMID_LEVELS) {
-            val textureUnit = level + 1
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + textureUnit)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, clarityPyramidTextureIds[level])
-            GLES30.glUniform1i(
-                GLES30.glGetUniformLocation(clarityCompositeProgram, lumaUniforms[level]),
-                textureUnit,
-            )
-        }
-        GLES30.glUniform1f(
-            GLES30.glGetUniformLocation(clarityCompositeProgram, "uClarity"),
-            strength.coerceIn(-1f, 1f),
-        )
-        drawSimpleQuad(clarityCompositeProgram)
-        val error = GLES30.glGetError()
-        clearClarityPreviewBindings()
-        if (error != GLES30.GL_NO_ERROR) {
-            PLog.e(TAG, "renderClarityPreview glError $error")
-            return sourceTextureId
-        }
-        return clarityOutputTextureId
-    }
-
-    private fun drawPostProcessEffects(targetFboId: Int, width: Int, height: Int, sourceTextureId: Int) {
-        val hdfEnabled = halation > 0.001f
-        val softLightEnabled = softLight > 0.001f
-        val compositeEnabled = hdfEnabled || softLightEnabled
-        val diffusionEnabled = bloom > 0.001f || redHalation > 0.001f
-
-        if (hdfEnabled) renderHdfPreviewBlur(sourceTextureId, width, height)
-        if (softLightEnabled) renderSoftLightPreviewBlur(sourceTextureId, width, height)
-
-        if (diffusionEnabled) {
-            val source = if (compositeEnabled) {
-                setupPostProcessScratchFbo(width, height)
-                drawPostProcessComposite(postProcessScratchFboId, width, height, sourceTextureId)
-                postProcessScratchTextureId
-            } else sourceTextureId
-            val output = highlightDiffusionGl.renderToTexture(source, width, height, bloom, redHalation, ::drawSimpleQuad)
-            drawFboToScreen(targetFboId, width, height, output?.textureId ?: source)
-        } else if (compositeEnabled) {
-            drawPostProcessComposite(targetFboId, width, height, sourceTextureId)
-        } else {
-            drawFboToScreen(targetFboId, width, height, sourceTextureId)
-        }
-    }
-
-    private fun drawPostProcessComposite(targetFboId: Int, width: Int, height: Int, sourceTextureId: Int) {
-        if (!ensurePostProcessCompositeProgram()) return
-        if (hdfCompositeProgram == 0) return
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFboId)
-        GLES30.glViewport(0, 0, width, height)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        GLES30.glUseProgram(hdfCompositeProgram)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfCompositeProgram, "uOriginalTexture"), 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (halation > 0.001f) hdfTexId[1] else sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfCompositeProgram, "uBloomTexture"), 1)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfCompositeProgram, "uHalation"), halation)
-
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (softLight > 0.001f) softLightTexId[1] else sourceTextureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(hdfCompositeProgram, "uSoftLightTexture"), 3)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(hdfCompositeProgram, "uSoftLight"), softLight)
-        drawSimpleQuad(hdfCompositeProgram)
-    }
-
-    private fun getPreviewSpatialEffectScale(width: Int, height: Int): Float {
-        val previewLongEdge = maxOf(width, height).coerceAtLeast(1)
-        val captureLongEdge = maxOf(photoCaptureWidth, photoCaptureHeight).coerceAtLeast(previewLongEdge)
-        val scale = (previewLongEdge.toFloat() / captureLongEdge.toFloat()).coerceIn(0.25f, 1f)
-        if (abs(scale - lastLoggedSpatialEffectScale) > 0.01f) {
-            lastLoggedSpatialEffectScale = scale
-//            PLog.d(
-//                TAG,
-//                "Preview spatial effect scale=$scale preview=${width}x${height} capture=${photoCaptureWidth}x${photoCaptureHeight}"
-//            )
-        }
-        return scale
     }
 
     /** 使用 VBO 绘制全屏四边形（用于 HDF Pass，使用 SIMPLE_VERTEX_SHADER） */
@@ -3955,8 +3236,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private fun capturePendingPreviewFrames(
         finalDisplayTextureId: Int?,
         finalDisplayWidth: Int,
-        finalDisplayHeight: Int,
-        compositeFinalDisplay: Boolean
+        finalDisplayHeight: Int
     ) {
         while (true) {
             val request = pendingPreviewCaptureRequests.poll() ?: break
@@ -3967,8 +3247,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                     request = request,
                     sourceTextureId = finalDisplayTextureId,
                     sourceWidth = finalDisplayWidth,
-                    sourceHeight = finalDisplayHeight,
-                    compositeWithHdf = compositeFinalDisplay
+                    sourceHeight = finalDisplayHeight
                 )
             }
         }
@@ -3983,7 +3262,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         sourceTextureId: Int? = null,
         sourceWidth: Int = viewportWidth,
         sourceHeight: Int = viewportHeight,
-        compositeWithHdf: Boolean = false,
         suppressColorLayers: Boolean = false
     ) {
         var pboMapped = false
@@ -3997,9 +3275,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             }
 
             if (sourceTextureId != null && sourceTextureId != 0) {
-                if (compositeWithHdf) {
-                    drawPostProcessEffects(captureFboId, targetWidth, targetHeight, sourceTextureId)
-                } else {
                     drawFboToScreen(
                         fboId = captureFboId,
                         width = targetWidth,
@@ -4012,7 +3287,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                             targetHeight = targetHeight
                         )
                     )
-                }
             } else {
                 drawInternal(
                     fboId = captureFboId,
@@ -4136,8 +3410,7 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
     private fun runMeteringInternal(
         sourceTextureId: Int? = null,
         sourceWidth: Int = viewportWidth,
-        sourceHeight: Int = viewportHeight,
-        compositeWithHdf: Boolean = false
+        sourceHeight: Int = viewportHeight
     ) {
         val pixelSize = METERING_SIZE * METERING_SIZE * 4
         if (!ensurePixelPackPbos(meteringPboIds, pixelSize)) return
@@ -4165,9 +3438,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
 
         try {
             if (sourceTextureId != null && sourceTextureId != 0) {
-                if (compositeWithHdf) {
-                    drawPostProcessEffects(meteringFboId, METERING_SIZE, METERING_SIZE, sourceTextureId)
-                } else {
                     drawFboToScreen(
                         fboId = meteringFboId,
                         width = METERING_SIZE,
@@ -4180,7 +3450,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                             targetHeight = METERING_SIZE
                         )
                     )
-                }
             } else {
                 drawInternal(
                     fboId = meteringFboId,
@@ -4552,44 +3821,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
             baselineCurveTextureId = 0
         }
 
-        // 释放清晰度实时预览资源
-        GlUtils.deleteProgram(clarityDownsampleProgram)
-        GlUtils.deleteProgram(clarityCompositeProgram)
-        clarityDownsampleProgram = 0
-        clarityCompositeProgram = 0
-        releaseClarityPreviewFramebuffers()
         previewLiteEffects.release()
         toneBase.release()
-        filmGrainGl.release()
-        highlightDiffusionGl.release()
-        releaseFilmGrainSourceFramebuffer()
-
-        // 释放 HDF 实时预览资源
-        if (hdfExtractBlurHProgram != 0) GLES30.glDeleteProgram(hdfExtractBlurHProgram)
-        if (hdfBlurVProgram != 0) GLES30.glDeleteProgram(hdfBlurVProgram)
-        if (hdfCompositeProgram != 0) GLES30.glDeleteProgram(hdfCompositeProgram)
-        if (softLightBlurHProgram != 0) GLES30.glDeleteProgram(softLightBlurHProgram)
-        hdfExtractBlurHProgram = 0; hdfBlurVProgram = 0; hdfCompositeProgram = 0; softLightBlurHProgram = 0
-        for (i in 0..1) {
-            if (hdfTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(hdfTexId[i]), 0)
-            if (hdfFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(hdfFboId[i]), 0)
-            if (softLightTexId[i] != 0) GLES30.glDeleteTextures(1, intArrayOf(softLightTexId[i]), 0)
-            if (softLightFboId[i] != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(softLightFboId[i]), 0)
-        }
-        hdfTexId = IntArray(2); hdfFboId = IntArray(2)
-        softLightTexId = IntArray(2); softLightFboId = IntArray(2)
-        hdfWidth = 0; hdfHeight = 0
-        softLightWidth = 0; softLightHeight = 0
-        if (postProcessScratchFboId != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(postProcessScratchFboId), 0)
-            postProcessScratchFboId = 0
-        }
-        if (postProcessScratchTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(postProcessScratchTextureId), 0)
-            postProcessScratchTextureId = 0
-        }
-        postProcessScratchWidth = 0
-        postProcessScratchHeight = 0
         // 删除缓冲
         if (vertexBufferId != 0) {
             GLES30.glDeleteBuffers(1, intArrayOf(vertexBufferId), 0)
@@ -4850,48 +4083,6 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         } else {
             null
         }
-    }
-
-    private fun ensureHdfBlurPrograms(): Boolean {
-        if (hdfExtractBlurHProgram == 0) {
-            hdfExtractBlurHProgram = createPostProcessProgram(
-                Shaders.HDF_PREVIEW_EXTRACT_BLUR_H,
-                "HDF extract/blur",
-            )
-        }
-        if (hdfBlurVProgram == 0) {
-            hdfBlurVProgram = createPostProcessProgram(
-                Shaders.HDF_PREVIEW_BLUR_V,
-                "HDF vertical blur",
-            )
-        }
-        return hdfExtractBlurHProgram != 0 && hdfBlurVProgram != 0
-    }
-
-    private fun ensureSoftLightPrograms(): Boolean {
-        if (softLightBlurHProgram == 0) {
-            softLightBlurHProgram = createPostProcessProgram(
-                Shaders.SOFT_LIGHT_PREVIEW_BLUR_H,
-                "soft light blur",
-            )
-        }
-        if (hdfBlurVProgram == 0) {
-            hdfBlurVProgram = createPostProcessProgram(
-                Shaders.HDF_PREVIEW_BLUR_V,
-                "HDF vertical blur",
-            )
-        }
-        return softLightBlurHProgram != 0 && hdfBlurVProgram != 0
-    }
-
-    private fun ensurePostProcessCompositeProgram(): Boolean {
-        if (hdfCompositeProgram == 0) {
-            hdfCompositeProgram = createPostProcessProgram(
-                Shaders.HDF_PREVIEW_COMPOSITE,
-                "post-process composite",
-            )
-        }
-        return hdfCompositeProgram != 0
     }
 
     private fun ensureFocusPeakingProgram(): Boolean {

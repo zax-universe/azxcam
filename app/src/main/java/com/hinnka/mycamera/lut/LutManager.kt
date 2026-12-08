@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hinnka.mycamera.data.CustomImportManager
 import com.hinnka.mycamera.gallery.GalleryManager
-import com.hinnka.mycamera.mgc.AzxLookContract
 import com.hinnka.mycamera.model.LegacyColorRecipeMigration
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.utils.PLog
@@ -376,7 +375,6 @@ class LutManager(private val context: Context) {
             }
         }
         if (target == null) {
-            AzxLookContract.notifyLookChanged(context)
         }
 //        PLog.d(TAG, "Color recipe params saved for LUT [$lutId]: $params")
     }

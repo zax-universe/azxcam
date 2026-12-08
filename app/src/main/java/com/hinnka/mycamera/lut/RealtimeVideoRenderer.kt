@@ -22,7 +22,6 @@ import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
 import com.hinnka.mycamera.stabilization.StabilizationUseCase
 import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.video.VideoEncoderColorConfig
-import com.hinnka.mycamera.video.VideoEncodedColorPipeline
 import com.hinnka.mycamera.video.VideoInputMode
 import com.hinnka.mycamera.video.VideoLogProfile
 import java.nio.ByteBuffer
@@ -92,32 +91,10 @@ class RealtimeVideoRenderer(
     private val colorProgramCache = PreviewColorProgramCache()
     private val toneBase = ToneBaseGl(TAG)
     private val basicToneTextures = BasicToneGlTextures()
-    private val filmGrainGl = FilmGrainGl(TAG)
     private val timing = VideoRenderTiming.create("record")
     private val encoderPaceMeter = FramePaceMeter("encoder")
     private val mgcEisRenderer = MgcEisRenderer(TAG, timing)
     private val previewYuvRenderer = PreviewYuvRenderer(TAG, timing)
-    private val filmGrainAmount: Float
-        get() = layers.lastOrNull { it.params.filmGrain > 0.001f }?.params?.filmGrain ?: 0f
-    private val finalFilmGrainEnabled: Boolean
-        get() = filmGrainAmount > 0.001f &&
-            encoderColorConfig.pipeline != VideoEncodedColorPipeline.CUSTOM_LOG
-    // Log 录制保留后期空间：柔光与高光扩散只作用于监看画面，不烘焙进编码。
-    private val spatialEffectsAllowed = !videoLogProfile.isEnabled
-    private val softLightAmount = spatialEffectAmount { it.softLight }
-    private val bloomAmount = spatialEffectAmount { it.bloom }
-    private val redHalationAmount = spatialEffectAmount { it.redHalation }
-    private val softLightEnabled = softLightAmount > 0.001f
-    private val highlightDiffusionEnabled = bloomAmount > 0.001f || redHalationAmount > 0.001f
-    private val postProcessEnabled: Boolean
-        get() = softLightEnabled || highlightDiffusionEnabled || finalFilmGrainEnabled
-    private val softLightGl = SoftLightGl(TAG)
-    private val highlightDiffusionGl = HighlightDiffusionGl(TAG)
-
-    private fun spatialEffectAmount(select: (ColorRecipeParams) -> Float): Float {
-        if (!spatialEffectsAllowed) return 0f
-        return layers.lastOrNull { select(it.params) > 0.001f }?.params?.let(select) ?: 0f
-    }
     private val identityMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     private val firstPassMvpMatrix = FloatArray(16).also {
         Matrix.setIdentityM(it, 0)
@@ -161,8 +138,6 @@ class RealtimeVideoRenderer(
     private var intermediateFboId = 0
     private var eisSourceTextureId = 0
     private var eisSourceFboId = 0
-    private var finalColorTextureId = 0
-    private var finalColorFboId = 0
     private var vertexBuffer: FloatBuffer? = null
     private var textureCoordinateBuffer: FloatBuffer? = null
     private var indexBuffer: ShortBuffer? = null
@@ -195,23 +170,6 @@ class RealtimeVideoRenderer(
         }
         initializeGeometry()
         initializeLayerTextures()
-        if (layers.size > 1 || postProcessEnabled) {
-            initializeIntermediateFramebuffer()
-        }
-        if (layers.size > 1 && postProcessEnabled) {
-            val finalTarget = createColorFramebuffer("final color")
-            finalColorTextureId = finalTarget.first
-            finalColorFboId = finalTarget.second
-        }
-        if (finalFilmGrainEnabled) {
-            check(filmGrainGl.prepare()) { "Cannot create realtime video film grain program" }
-        }
-        if (softLightEnabled) {
-            check(softLightGl.prepare()) { "Cannot create realtime video soft light programs" }
-        }
-        if (highlightDiffusionEnabled) {
-            check(highlightDiffusionGl.prepare()) { "Cannot create realtime video highlight diffusion programs" }
-        }
 
         check(!enhancedStabilizationEnabled || inputMode == VideoInputMode.YUV)
         if (inputMode == VideoInputMode.OES) {
@@ -355,10 +313,9 @@ class RealtimeVideoRenderer(
 
         timing.gpu("color.draw") {
             val firstLayer = layers.first()
-            val postProcess = postProcessEnabled
             val warpActive = gyroEisWarpPass?.isEnabled == true
             val screenFbo = if (warpActive) eisSourceFboId else 0
-            val firstTargetFbo = if (layers.size > 1 || postProcess) intermediateFboId else screenFbo
+            val firstTargetFbo = if (layers.size > 1) intermediateFboId else screenFbo
             drawLayer(
                 layer = firstLayer,
                 targetFboId = firstTargetFbo,
@@ -378,7 +335,7 @@ class RealtimeVideoRenderer(
                     drawLayer(
                         layer = layer,
                         targetFboId = if (isLast) {
-                            if (postProcess) finalColorFboId else screenFbo
+                            screenFbo
                         } else {
                             intermediateFboId
                         },
@@ -392,15 +349,6 @@ class RealtimeVideoRenderer(
                         presentationTimeNs = timestampNs,
                     )
                 }
-            }
-
-            if (postProcess) {
-                drawPostProcess(
-                    colorTextureId = if (layers.size > 1) finalColorTextureId else intermediateTextureId,
-                    colorFramebufferId = if (layers.size > 1) finalColorFboId else intermediateFboId,
-                    timestampNs = timestampNs,
-                    outputFramebufferId = screenFbo,
-                )
             }
 
             if (warpActive) {
@@ -512,59 +460,6 @@ class RealtimeVideoRenderer(
     }
 
     /** 与预览一致的顺序：色彩 -> 柔光 -> Halation -> Bloom -> 颗粒，最后写入编码器 Surface。 */
-    private fun drawPostProcess(
-        colorTextureId: Int,
-        colorFramebufferId: Int,
-        timestampNs: Long,
-        outputFramebufferId: Int = 0,
-    ) {
-        val width = encoderOutputSize.width
-        val height = encoderOutputSize.height
-        var textureId = colorTextureId
-        var framebufferId = colorFramebufferId
-        if (softLightEnabled) {
-            val output = checkNotNull(
-                softLightGl.renderToTexture(textureId, width, height, softLightAmount, ::drawSimpleQuad)
-            ) { "Realtime video soft light pass failed" }
-            textureId = output.textureId
-            framebufferId = output.framebufferId
-        }
-        if (highlightDiffusionEnabled) {
-            val output = checkNotNull(
-                highlightDiffusionGl.renderToTexture(
-                    textureId, width, height, bloomAmount, redHalationAmount, ::drawSimpleQuad,
-                )
-            ) { "Realtime video highlight diffusion pass failed" }
-            textureId = output.textureId
-            framebufferId = output.framebufferId
-        }
-        if (finalFilmGrainEnabled) {
-            check(
-                filmGrainGl.drawToFramebuffer(
-                    targetFramebufferId = outputFramebufferId,
-                    sourceTextureId = textureId,
-                    width = width,
-                    height = height,
-                    amount = filmGrainAmount,
-                    frameSeed = FilmGrainShaders.frameSeed(timestampNs),
-                    drawQuad = ::drawSimpleQuad,
-                )
-            ) {
-                "Realtime video film grain pass failed"
-            }
-            return
-        }
-        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, framebufferId)
-        GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, outputFramebufferId)
-        GLES30.glBlitFramebuffer(
-            0, 0, width, height, 0, 0, width, height,
-            GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
-        )
-        val error = GLES30.glGetError()
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        check(error == GLES30.GL_NO_ERROR) { "Realtime video post-process output glError=$error" }
-    }
-
     /** Blits [sourceFboId] into [targetFboId] (both full-frame, same size). */
     private fun blitFramebuffer(sourceFboId: Int, targetFboId: Int) {
         val width = encoderOutputSize.width
@@ -1245,17 +1140,6 @@ class RealtimeVideoRenderer(
             eisSourceFboId = 0
         }
         gyroEisWarpPass?.release()
-        if (finalColorTextureId != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(finalColorTextureId), 0)
-            finalColorTextureId = 0
-        }
-        if (finalColorFboId != 0) {
-            GLES30.glDeleteFramebuffers(1, intArrayOf(finalColorFboId), 0)
-            finalColorFboId = 0
-        }
-        filmGrainGl.release()
-        softLightGl.release()
-        highlightDiffusionGl.release()
         mgcEisRenderer.release()
         previewYuvRenderer.release()
         colorProgramCache.release()
