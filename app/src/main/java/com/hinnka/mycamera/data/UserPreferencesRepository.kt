@@ -73,6 +73,12 @@ enum class DevelopAnimationStyle {
     FILM
 }
 
+/** Live Photo still quality mode: QUALITY (default) or ECONOMY (legacy v2 path). */
+enum class LivePhotoQualityMode {
+    QUALITY,
+    ECONOMY
+}
+
 enum class CaptureButtonStyle {
     DEFAULT,
     COLOR,

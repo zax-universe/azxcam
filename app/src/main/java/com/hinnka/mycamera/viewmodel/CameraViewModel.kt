@@ -28,6 +28,7 @@ import com.hinnka.mycamera.data.CaptureButtonStyle
 import com.hinnka.mycamera.data.CaptureSoundRepository
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.DevelopAnimationStyle
+import com.hinnka.mycamera.data.LivePhotoQualityMode
 import com.hinnka.mycamera.frame.FrameRenderer
 import com.hinnka.mycamera.data.PresetPackageManager
 import com.hinnka.mycamera.data.RawTuningSettings
@@ -2148,6 +2149,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 multipleExposureState = multipleExposureState.copy(enabled = it.useMultipleExposure)
                 // 同步 Live Photo 设置到相机控制器
                 cameraController.setUseLivePhoto(shouldEnableLivePhoto(it))
+                cameraController.setLivePhotoQualityMode(it.livePhotoQualityMode)
             }
         }
 
@@ -2334,6 +2336,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 cameraController.setHdrPlusLongFrameExposureEv(prefs.hdrPlusLongFrameExposureEv)
                 cameraController.setHdrPlusShortFrameExposureEv(prefs.hdrPlusShortFrameExposureEv)
                 cameraController.setUseLivePhoto(shouldEnableLivePhoto(prefs))
+                cameraController.setLivePhotoQualityMode(prefs.livePhotoQualityMode)
                 // 应用保存的虚拟光圈
                 applyDefaultVirtualAperture(userPreferencesRepository.latest().defaultVirtualAperture)
             } else {
@@ -4894,6 +4897,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             cameraController.setUseLivePhoto(enabled)
             userPreferencesRepository.update { useLivePhoto = enabled }
         }
+    }
+
+    /**
+     * Live Photo 质量档位：QUALITY = 单帧全分辨率（默认），ECONOMY = 旧版预览槽帧路径。
+     */
+    fun setLivePhotoQualityMode(mode: LivePhotoQualityMode) {
+        cameraController.setLivePhotoQualityMode(mode)
+        userPreferencesRepository.update { livePhotoQualityMode = mode }
     }
 
     /**

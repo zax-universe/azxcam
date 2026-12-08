@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hinnka.mycamera.data.LivePhotoQualityMode
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisIndicator
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
@@ -52,6 +53,8 @@ fun CameraTopBar(
     useLivePhoto: Boolean,
     livePhotoToggleEnabled: Boolean,
     onLivePhotoToggle: () -> Unit,
+    livePhotoQualityMode: LivePhotoQualityMode = LivePhotoQualityMode.QUALITY,
+    onLivePhotoQualityModeChange: (LivePhotoQualityMode) -> Unit = {},
     videoConfig: VideoConfig,
     videoCapabilities: VideoCapabilities,
     vendorEisActive: Boolean = false,
@@ -107,6 +110,8 @@ fun CameraTopBar(
         return
     }
 
+    var showLivePhotoQualityMenu by remember { mutableStateOf(false) }
+
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -157,6 +162,7 @@ fun CameraTopBar(
         PhysicalButton(
             modifier = Modifier.size(36.dp),
             onClick = onLivePhotoToggle,
+            onLongClick = { if (livePhotoToggleEnabled) showLivePhotoQualityMenu = true },
             enabled = livePhotoToggleEnabled
         ) {
             Icon(
@@ -167,6 +173,20 @@ fun CameraTopBar(
                     !livePhotoToggleEnabled -> Color.White.copy(alpha = 0.3f)
                     useLivePhoto -> AccentColor
                     else -> Color.White
+                }
+            )
+        }
+        // Long-press the Live Photo icon opens the still-quality chooser.
+        // Single tap keeps the plain ON/OFF toggle. The menu hosts itself here
+        // so it anchors under the button regardless of the bar layout.
+        Box {
+            LivePhotoQualityMenu(
+                expanded = showLivePhotoQualityMenu,
+                selected = livePhotoQualityMode,
+                onDismiss = { showLivePhotoQualityMenu = false },
+                onSelect = {
+                    onLivePhotoQualityModeChange(it)
+                    showLivePhotoQualityMenu = false
                 }
             )
         }
@@ -514,6 +534,70 @@ private fun RecordingHud(
             }
         }
     }
+}
+
+
+/**
+ * Mini menu shown on long-press of the Live Photo top-bar icon: pick the still
+ * quality mode ('Kualitas Tinggi' = full-res single frame, 'Hemat' = legacy
+ * preview-slot path). The selected entry carries a check indicator.
+ */
+@Composable
+private fun LivePhotoQualityMenu(
+    expanded: Boolean,
+    selected: LivePhotoQualityMode,
+    onDismiss: () -> Unit,
+    onSelect: (LivePhotoQualityMode) -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss
+    ) {
+        Text(
+            text = stringResource(R.string.live_photo_quality_title),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+        LivePhotoQualityMenuItem(
+            label = stringResource(R.string.live_photo_quality_high),
+            isSelected = selected == LivePhotoQualityMode.QUALITY,
+            onClick = { onSelect(LivePhotoQualityMode.QUALITY) }
+        )
+        LivePhotoQualityMenuItem(
+            label = stringResource(R.string.live_photo_quality_economy),
+            isSelected = selected == LivePhotoQualityMode.ECONOMY,
+            onClick = { onSelect(LivePhotoQualityMode.ECONOMY) }
+        )
+    }
+}
+
+@Composable
+private fun LivePhotoQualityMenuItem(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) AccentColor else MaterialTheme.colorScheme.onSurface
+            )
+        },
+        trailingIcon = {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = AccentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        },
+        onClick = onClick
+    )
 }
 
 private fun formatRecordingDuration(elapsedMs: Long): String {

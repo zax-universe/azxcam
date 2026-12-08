@@ -29,6 +29,7 @@ import android.view.Surface
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.hinnka.mycamera.data.RawTuningConfiguration
+import com.hinnka.mycamera.data.LivePhotoQualityMode
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.gyro.stabilizer.StabilizationEngine
 import com.hinnka.mycamera.gyro.vendor.VendorEisKeys
@@ -1523,6 +1524,7 @@ class Camera2Controller(private val context: Context) {
      */
     private fun shouldForceSingleFrameLivePhotoCapture(state: CameraState): Boolean =
         state.isLivePhotoEnabled &&
+            state.livePhotoQualityMode == LivePhotoQualityMode.QUALITY &&
             state.requiresMultiFrameCaptureSequence &&
             !shouldUseMultiFrameTorch(state)
 
@@ -10553,6 +10555,15 @@ class Camera2Controller(private val context: Context) {
         } else {
             livePhotoRecorder.stopRecording()
         }
+    }
+
+    /**
+     * Live Photo quality mode: QUALITY = single-frame full-res still (default),
+     * ECONOMY = legacy photo from the preview/ZSL slot frames (v2 path).
+     * Only affects the still pipeline; the 3s video path is untouched.
+     */
+    fun setLivePhotoQualityMode(mode: LivePhotoQualityMode) {
+        _state.value = _state.value.copy(livePhotoQualityMode = mode)
     }
 
     fun setUseP010(enabled: Boolean) {

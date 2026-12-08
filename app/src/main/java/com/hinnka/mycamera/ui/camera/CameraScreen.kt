@@ -1091,6 +1091,8 @@ fun CameraScreen(
                 useLivePhoto = state.isLivePhotoEnabled,
                 livePhotoToggleEnabled = !state.ultraHighResolutionEnabled,
                 onLivePhotoToggle = { viewModel.setUseLivePhoto(!state.useLivePhoto) },
+                livePhotoQualityMode = state.livePhotoQualityMode,
+                onLivePhotoQualityModeChange = viewModel::setLivePhotoQualityMode,
                 videoConfig = state.videoConfig,
                 videoCapabilities = state.videoCapabilities,
                 vendorEisActive = state.vendorEisKeyAccepted,

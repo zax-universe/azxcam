@@ -707,6 +707,10 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
         @Volatile var retired: Boolean = false,
         var deleted: Boolean = false,
     )
+    // Live Photo quality modes: the 3s video path and these preview slots run
+    // unconditionally in both modes; only the still capture differs
+    // (QUALITY = full-res single frame, ECONOMY = photo built from the
+    // preview/ZSL slot frames — gated in Camera2Controller, not here).
     private val livePhotoSlots = mutableListOf<LivePhotoFrameSlot>()
     private val retiredLivePhotoSlots = ConcurrentLinkedQueue<LivePhotoFrameSlot>()
     private var livePhotoSlotWidth = 0

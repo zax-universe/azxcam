@@ -5,6 +5,7 @@ import android.hardware.camera2.params.ColorSpaceTransform
 import android.hardware.camera2.params.RggbChannelVector
 import android.util.Range
 import android.util.Size
+import com.hinnka.mycamera.data.LivePhotoQualityMode
 import com.hinnka.mycamera.processor.MgcRawMaxMode
 import com.hinnka.mycamera.raw.RawCfaCorrection
 import com.hinnka.mycamera.raw.RawMetadata
@@ -400,6 +401,8 @@ data class CameraState(
     val useMultipleExposure: Boolean = false,
     val rawMinShutterSpeedNs: Long = 0L,
     val useLivePhoto: Boolean = false,
+    /** Live Photo still mode: QUALITY = single-frame full-res (default), ECONOMY = legacy preview-slot path. */
+    val livePhotoQualityMode: LivePhotoQualityMode = LivePhotoQualityMode.QUALITY,
     val droMode: String = "OFF",
     // 是否正在拍摄 Live Photo (用于 UI 动画)
     val isCapturingLivePhoto: Boolean = false,

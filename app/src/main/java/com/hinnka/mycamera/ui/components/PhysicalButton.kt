@@ -1,7 +1,8 @@
 package com.hinnka.mycamera.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ object PhysicalButtonDefaults {
 fun PhysicalButton(
     modifier: Modifier = Modifier.size(48.dp),
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     shape: Shape = CircleShape,
     backgroundColor: Color = PhysicalButtonDefaults.BackgroundColor,
@@ -34,11 +36,13 @@ fun PhysicalButton(
     contentShape: Shape = shape,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val clickModifier = if (onClick != null) {
-        Modifier.clickable(
+    val clickModifier = if (onClick != null || onLongClick != null) {
+        @OptIn(ExperimentalFoundationApi::class)
+        Modifier.combinedClickable(
             enabled = enabled,
             role = Role.Button,
-            onClick = onClick
+            onLongClick = onLongClick,
+            onClick = { onClick?.invoke() }
         )
     } else {
         Modifier

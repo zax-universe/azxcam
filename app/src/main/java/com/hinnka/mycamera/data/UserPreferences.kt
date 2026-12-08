@@ -139,6 +139,13 @@ class UserPreferences internal constructor(
     var useMultipleExposure by bool("use_multiple_exposure", false)  // 是否启用多重曝光
     var rawDigitalZoomResamplingEnabled by bool("raw_digital_zoom_resampling_enabled", false)
     var useLivePhoto by bool("use_live_photo", false)  // 是否启用 Live Photo (Motion Photo)
+
+    /**
+     * Live Photo quality mode:
+     * QUALITY = full-res single-frame still (build 28 behaviour, default),
+     * ECONOMY = legacy photo from the preview/ZSL slot frames (v2 path).
+     */
+    var livePhotoQualityMode by enum("live_photo_quality_mode", LivePhotoQualityMode.QUALITY)
     var developAnimationStyle by enum("develop_animation_style", DevelopAnimationStyle.FILM)
     var backgroundImage by string("background_image", "camera_bg")  // 背景图资源名或文件路径
     var captureButtonColor by int("capture_button_color", 0xFFFFFFFF.toInt())
