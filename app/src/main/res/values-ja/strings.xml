@@ -1082,10 +1082,7 @@
     <string name="settings_raw_color_engine_lumix">LUMIX</string>
     <string name="settings_raw_color_engine_lumix_description">LUMIX S9の色再現を使用し、フォトスタイルを選択できます。</string>
     <string name="settings_raw_lumix_photo_style">S9 フォトスタイル</string>
-    <string name="settings_raw_lumix_photo_style_description">LUMIX S9のフォトスタイルを選択します。デフォルトはスタンダードです。</string>
-    <string name="settings_color_palette">カラーパレット</string>
-    <string name="settings_color_palette_description">編集画面にカラーパレットを表示し、階調と彩度を同時に調整できます。</string>
-    <string name="settings_auto_rotate">自動回転</string>
+    <string name="settings_raw_lumix_photo_style_description">LUMIX S9のフォトスタイルを選択します。デフォルトはスタンダードです。</string>    <string name="settings_auto_rotate">自動回転</string>
     <string name="settings_auto_rotate_description">画面上の操作ボタンやプレビューを端末の向きに合わせて回転</string>
     <string name="settings_shutter_sound_single">単写音</string>
     <string name="settings_shutter_sound_burst">連写音</string>

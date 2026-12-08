@@ -304,10 +304,7 @@
     <string name="settings_raw_camera_color_matching_description">Corrige les couleurs selon les caractéristiques de l’appareil utilisé pour prendre la photo, par exemple votre téléphone, avant d’appliquer le style Hasselblad ou LUMIX. Si cette option est désactivée, le style sélectionné est appliqué directement, sans correction des couleurs liée à l’appareil de prise de vue.</string>
     <string name="settings_jpg_multi_frame_denoise_output_scale">Échelle de sortie de la réduction du bruit multi-image</string>
     <string name="settings_jpg_multi_frame_denoise_output_scale_description">1x conserve les dimensions d’origine. Jusqu’à 2x en largeur et en hauteur. S’applique uniquement à la réduction du bruit multi-image.</string>
-    <string name="settings_jpg_multi_frame_denoise_output_scale_value">%1$.2f×</string>
-    <string name="settings_color_palette">Palette de couleurs</string>
-    <string name="settings_color_palette_description">Afficher la palette sur la page de retouche pour ajuster ensemble le rendu tonal et la saturation.</string>
-    <string name="settings_auto_rotate">Rotation automatique</string>
+    <string name="settings_jpg_multi_frame_denoise_output_scale_value">%1$.2f×</string>    <string name="settings_auto_rotate">Rotation automatique</string>
     <string name="settings_auto_rotate_description">Faire pivoter les commandes et les aperçus selon l’orientation de l’appareil.</string>
     <string name="recipe_palette_tone">Rendu tonal</string>
     <string name="settings_shutter_sound_single">Son prise unique</string>

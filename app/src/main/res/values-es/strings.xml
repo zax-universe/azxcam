@@ -1210,10 +1210,7 @@
     <string name="video_log_format">Formato Log</string>
     <string name="video_log_color_space_auto">El espacio de color se ajusta automáticamente al formato Log.</string>
     <string name="settings_raw_camera_color_matching">Corrección de color</string>
-    <string name="settings_raw_camera_color_matching_description">Al activarla, se corrigen los colores según las características del dispositivo con el que se tomó la foto, como el teléfono, antes de aplicar el estilo Hasselblad o LUMIX. Si está desactivada, se aplica directamente el estilo seleccionado.</string>
-    <string name="settings_color_palette">Paleta de color</string>
-    <string name="settings_color_palette_description">Muestra la paleta de color en el editor para ajustar a la vez el tono y la saturación.</string>
-    <string name="settings_auto_rotate">Rotación automática</string>
+    <string name="settings_raw_camera_color_matching_description">Al activarla, se corrigen los colores según las características del dispositivo con el que se tomó la foto, como el teléfono, antes de aplicar el estilo Hasselblad o LUMIX. Si está desactivada, se aplica directamente el estilo seleccionado.</string>    <string name="settings_auto_rotate">Rotación automática</string>
     <string name="settings_auto_rotate_description">Gira los controles y las vistas previas según la orientación del dispositivo.</string>
     <string name="settings_shutter_sound_single">Sonido de disparo único</string>
     <string name="settings_shutter_sound_burst">Sonido de ráfaga</string>

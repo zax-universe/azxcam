@@ -318,10 +318,7 @@
     <string name="settings_jpg_multi_frame_denoise_output_scale_value">%1$.2f×</string>
     <string name="settings_hdr_plus_frame_count">Número de quadros por captura</string>
     <string name="settings_raw_max_default_luma_denoise">Redução de ruído de luminância</string>
-    <string name="settings_raw_max_default_chroma_denoise">Redução de ruído de cor</string>
-    <string name="settings_color_palette">Paleta de cores</string>
-    <string name="settings_color_palette_description">Mostrar a paleta no editor para ajustar o equilíbrio tonal e a saturação ao mesmo tempo.</string>
-    <string name="settings_auto_rotate">Girar automaticamente</string>
+    <string name="settings_raw_max_default_chroma_denoise">Redução de ruído de cor</string>    <string name="settings_auto_rotate">Girar automaticamente</string>
     <string name="settings_auto_rotate_description">Girar controles e prévias na tela conforme a orientação do dispositivo.</string>
     <string name="recipe_palette_tone">Equilíbrio tonal</string>
     <string name="settings_shutter_sound_single">Som de foto única</string>

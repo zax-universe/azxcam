@@ -1210,10 +1210,7 @@
     <string name="video_log_format">Формат Log</string>
     <string name="video_log_color_space_auto">Цветовое пространство автоматически подбирается под формат Log.</string>
     <string name="settings_raw_camera_color_matching">Коррекция цвета</string>
-    <string name="settings_raw_camera_color_matching_description">Перед применением стиля Hasselblad или LUMIX учитывает особенности цвета камеры, которой сделан снимок. При выключении стиль применяется напрямую.</string>
-    <string name="settings_color_palette">Цветовая палитра</string>
-    <string name="settings_color_palette_description">Показывать в редакторе палитру для совместной настройки тона и насыщенности.</string>
-    <string name="settings_auto_rotate">Автоповорот</string>
+    <string name="settings_raw_camera_color_matching_description">Перед применением стиля Hasselblad или LUMIX учитывает особенности цвета камеры, которой сделан снимок. При выключении стиль применяется напрямую.</string>    <string name="settings_auto_rotate">Автоповорот</string>
     <string name="settings_auto_rotate_description">Поворачивать элементы управления и предпросмотр вслед за устройством.</string>
     <string name="settings_shutter_sound_single">Звук одиночной съёмки</string>
     <string name="settings_shutter_sound_burst">Звук серийной съёмки</string>

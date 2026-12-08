@@ -319,10 +319,7 @@
     <string name="settings_jpg_multi_frame_denoise_output_scale_value">%1$.2f×</string>
     <string name="settings_hdr_plus_frame_count">Jumlah bingkai per bidikan</string>
     <string name="settings_raw_max_default_luma_denoise">Pengurangan noise luminans</string>
-    <string name="settings_raw_max_default_chroma_denoise">Pengurangan noise warna</string>
-    <string name="settings_color_palette">Palet warna</string>
-    <string name="settings_color_palette_description">Tampilkan palet warna di editor untuk menyesuaikan tonalitas dan saturasi secara bersamaan.</string>
-    <string name="settings_auto_rotate">Putar otomatis</string>
+    <string name="settings_raw_max_default_chroma_denoise">Pengurangan noise warna</string>    <string name="settings_auto_rotate">Putar otomatis</string>
     <string name="settings_auto_rotate_description">Putar kontrol dan pratinjau di layar mengikuti orientasi perangkat.</string>
     <string name="recipe_palette_tone">Tonalitas</string>
     <string name="settings_shutter_sound_single">Suara satu bidikan</string>
