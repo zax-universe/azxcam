@@ -1731,6 +1731,8 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
 
+                        val fps30Label = stringResource(R.string.settings_video_fps_mode_fps_30)
+                        val fps60Label = stringResource(R.string.settings_video_fps_mode_fps_60)
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_fps_mode),
                             description = stringResource(R.string.settings_video_fps_mode_description),
@@ -1750,10 +1752,12 @@ fun SettingsScreen(
                             isLoading = false,
                             onExpanded = {},
                             onOptionSelected = { selectedLabel ->
+                                val label30 = fps30Label
+                                val label60 = fps60Label
                                 videoFpsMode = when (selectedLabel) {
-                                    stringResource(R.string.settings_video_fps_mode_fps_30) ->
+                                    label30 ->
                                         com.hinnka.mycamera.data.VideoFpsMode.FPS_30
-                                    stringResource(R.string.settings_video_fps_mode_fps_60) ->
+                                    label60 ->
                                         com.hinnka.mycamera.data.VideoFpsMode.FPS_60
                                     else -> com.hinnka.mycamera.data.VideoFpsMode.AUTO
                                 }
@@ -2117,6 +2121,10 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
 
+                        val bakeInLutLabel = stringResource(R.string.video_log_lut_bake_in)
+                        val bitrateLabels = VideoBitratePreset.entries.map {
+                            stringResource(R.string.video_bitrate_value, it.bitrateMbps)
+                        }
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_log_lut_mode),
                             description = stringResource(
@@ -2141,7 +2149,7 @@ fun SettingsScreen(
                             onExpanded = {},
                             onOptionSelected = { selectedLabel ->
                                 val mode = if (
-                                    selectedLabel == stringResource(R.string.video_log_lut_bake_in)
+                                    selectedLabel == bakeInLutLabel
                                 ) {
                                     VideoLogLutMode.BAKE_IN
                                 } else {
@@ -2222,17 +2230,12 @@ fun SettingsScreen(
                                 R.string.video_bitrate_value,
                                 userPreferences.videoBitrate.bitrateMbps
                             ),
-                            options = VideoBitratePreset.entries.map {
-                                stringResource(R.string.video_bitrate_value, it.bitrateMbps)
-                            },
+                            options = bitrateLabels,
                             isLoading = false,
                             onExpanded = {},
                             onOptionSelected = { selectedLabel ->
-                                VideoBitratePreset.entries
-                                    .firstOrNull {
-                                        stringResource(R.string.video_bitrate_value, it.bitrateMbps) == selectedLabel
-                                    }
-                                    ?.let(viewModel::setVideoBitrate)
+                                val idx = bitrateLabels.indexOf(selectedLabel)
+                                if (idx >= 0) viewModel.setVideoBitrate(VideoBitratePreset.entries[idx])
                             },
                             enabled = videoSettingsEnabled,
                         )
@@ -2409,6 +2412,9 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
 
+                        val lpFollowVideoLabel = stringResource(R.string.settings_live_photo_resolution_follow_video)
+                        val lpHd720Label = stringResource(R.string.settings_live_photo_resolution_hd_720p)
+                        val lpFhd1080Label = stringResource(R.string.settings_live_photo_resolution_fhd_1080p)
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_live_photo_resolution),
                             description = stringResource(R.string.settings_live_photo_resolution_description),
@@ -2429,9 +2435,9 @@ fun SettingsScreen(
                             onExpanded = {},
                             onOptionSelected = { selectedLabel ->
                                 livePhotoResolution = when (selectedLabel) {
-                                    stringResource(R.string.settings_live_photo_resolution_hd_720p) ->
+                                    lpHd720Label ->
                                         com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P
-                                    stringResource(R.string.settings_live_photo_resolution_fhd_1080p) ->
+                                    lpFhd1080Label ->
                                         com.hinnka.mycamera.data.LivePhotoResolutionMode.FHD_1080P
                                     else -> com.hinnka.mycamera.data.LivePhotoResolutionMode.FOLLOW_VIDEO
                                 }

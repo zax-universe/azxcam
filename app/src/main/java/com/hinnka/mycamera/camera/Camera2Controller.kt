@@ -5658,7 +5658,7 @@ class Camera2Controller(private val context: Context) {
      * (upper, lower). Never hardcodes 30.
      */
     private fun resolveBestAutoFpsRange(
-        availableRanges: Array<android.util.Range<Int>>?,
+        availableRanges: Array<out android.util.Range<Int>>?,
     ): android.util.Range<Int>? {
         if (availableRanges == null || availableRanges.isEmpty()) return null
         val fixed = availableRanges.filter { it.lower == it.upper }
