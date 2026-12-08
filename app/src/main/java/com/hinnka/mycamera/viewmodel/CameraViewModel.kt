@@ -4904,7 +4904,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun setLivePhotoQualityMode(mode: LivePhotoQualityMode) {
         cameraController.setLivePhotoQualityMode(mode)
-        userPreferencesRepository.update { livePhotoQualityMode = mode }
+        viewModelScope.launch {
+            userPreferencesRepository.update { livePhotoQualityMode = mode }
+        }
     }
 
     /**
