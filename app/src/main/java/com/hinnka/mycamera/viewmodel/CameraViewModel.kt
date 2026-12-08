@@ -5721,7 +5721,6 @@ val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtu
             // 创建统一的 PhotoMetadata，包含编辑配置和拍摄信息
             val metadata = MediaMetadata(
                 lutId = lutIdToSave,
-                customProperties = if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 frameId = frameIdToSave,
                 colorRecipeParams = settings.recipe,
                 photoColorRecipeEdits = settings.photoColorRecipeEdits,
@@ -5745,7 +5744,7 @@ val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtu
                 customProperties = RawCaptureExposureCompensationMetadata.write(
                     rawProcessingMetadataProperties(userPrefs),
                     captureExposureCompensationEv,
-                ),
+                ) + if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
                 rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
                 rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,
@@ -6141,7 +6140,6 @@ val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtu
             // 创建统一的 PhotoMetadata，包含编辑配置和拍摄信息
             val metadata = MediaMetadata(
                 lutId = lutIdToSave,
-                customProperties = if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 frameId = frameIdToSave,
                 colorRecipeParams = settings.recipe,
                 photoColorRecipeEdits = settings.photoColorRecipeEdits,
@@ -6165,7 +6163,7 @@ val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtu
                 customProperties = RawCaptureExposureCompensationMetadata.write(
                     rawProcessingMetadataProperties(userPrefs),
                     captureExposureCompensationEv,
-                ),
+                ) + if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
                 rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
                 rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,

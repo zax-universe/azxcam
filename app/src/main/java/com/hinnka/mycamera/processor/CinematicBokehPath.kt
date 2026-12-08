@@ -1,7 +1,7 @@
 package com.hinnka.mycamera.processor
 
 import android.hardware.camera2.CameraCharacteristics
-import android.media.ImageFormat
+import android.graphics.ImageFormat
 import android.util.Size
 
 /**

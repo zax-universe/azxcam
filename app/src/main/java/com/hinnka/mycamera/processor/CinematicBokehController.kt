@@ -148,7 +148,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
      * Accepts ownership of one preview YUV lease; the previous pending frame is
      * closed so the reader never backs up. Call from the camera thread only.
      */
-    fun submitFrame(frame: StabilizationImageReader.AcquiredImage) {
+    internal fun submitFrame(frame: StabilizationImageReader.AcquiredImage) {
         if (!enabled) {
             frame.close()
             return
@@ -312,7 +312,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
                 val sx = (tx * downscale).coerceIn(0, srcWidth - 1)
                 val yIndex = yRow + sx * yPixelStride
                 val uvIndex = uvRow + (sx / 2) * uvPixelStride
-                if (yIndex >= yBuffer.limit || uvIndex >= uBuffer.limit || uvIndex >= vBuffer.limit) {
+                if (yIndex >= yBuffer.limit() || uvIndex >= uBuffer.limit() || uvIndex >= vBuffer.limit()) {
                     previewPixels[outIndex++] = 0xFF000000.toInt()
                     continue
                 }
@@ -345,7 +345,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
             if (slowFrames >= DEGRADE_TRIGGER_FRAMES && tierIndex < TIER_MASK_INTERVAL.size - 1) {
                 tierIndex += 1
                 slowFrames = 0
-                PLog.w(TAG, "fps protect: degraded to ${currentTier().label} ($protectionSummary())")
+                PLog.w(TAG, "fps protect: degraded to ${currentTier().label} (${protectionSummary()})")
             }
         } else {
             slowFrames = 0
@@ -353,7 +353,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
             if (healthyFrames >= UPGRADE_TRIGGER_FRAMES && tierIndex > 0) {
                 tierIndex -= 1
                 healthyFrames = 0
-                PLog.i(TAG, "fps protect: upgraded to ${currentTier().label} ($protectionSummary())")
+                PLog.i(TAG, "fps protect: upgraded to ${currentTier().label} (${protectionSummary()})")
             }
         }
     }

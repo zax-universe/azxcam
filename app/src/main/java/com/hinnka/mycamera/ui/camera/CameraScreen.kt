@@ -121,6 +121,7 @@ import com.hinnka.mycamera.video.VideoFpsPreset
 import com.hinnka.mycamera.video.VideoLogProfile
 import com.hinnka.mycamera.video.VideoResolutionPreset
 import com.hinnka.mycamera.video.VideoStabilizationMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
@@ -670,8 +671,8 @@ fun CameraScreen(
     }
 
     fun runPreviewTransition(
-        onSwitch: () -> Unit,
         revealMillis: Int = PreviewTransitionRevealDurationMillis,
+        onSwitch: () -> Unit,
     ) {
         cancelZoomStopAnimation()
         lensSwitchTransition.cancel()
@@ -1577,15 +1578,18 @@ fun CameraScreen(
                                             val heldLong =
                                                 change.uptimeMillis - swipeDownTime >= longPressTimeout
                                             if (!modeSwipeTracking && heldLong && latestModeSwipeEnabled) {
-                                                val mdx = change.position.x - swipeStart.x
-                                                val mdy = change.position.y - swipeStart.y
-                                                if (abs(mdx) > touchSlop && abs(mdx) > abs(mdy)) {
-                                                    modeSwipeTracking = true
-                                                    modeSwipeLastX = change.position.x
-                                                    modeSwipeState.begin(
-                                                        width = size.width,
-                                                        threshold = modeSwipeThreshold,
-                                                    )
+                                                val swipeOrigin = swipeStart
+                                                if (swipeOrigin != null) {
+                                                    val mdx = change.position.x - swipeOrigin.x
+                                                    val mdy = change.position.y - swipeOrigin.y
+                                                    if (abs(mdx) > touchSlop && abs(mdx) > abs(mdy)) {
+                                                        modeSwipeTracking = true
+                                                        modeSwipeLastX = change.position.x
+                                                        modeSwipeState.begin(
+                                                            width = size.width,
+                                                            threshold = modeSwipeThreshold,
+                                                        )
+                                                    }
                                                 }
                                             }
                                             if (modeSwipeTracking) {

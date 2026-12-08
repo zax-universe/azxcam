@@ -50,7 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.hinnka.mycamera.BuildConfig
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.about.AboutUpdateChecker
-import com.hinnka.mycamera.ui.theme.AppIcons
+import com.hinnka.mycamera.ui.icons.AppIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

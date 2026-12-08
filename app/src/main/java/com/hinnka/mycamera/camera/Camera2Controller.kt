@@ -229,7 +229,7 @@ class Camera2Controller(private val context: Context) {
         /** True while the torch pre-flash is lit (metering phase). */
         var torchActive: Boolean = false,
         /** iPhone-style live-photo behaviour: keep the torch lit through capture so it is recorded. */
-        val keepTorchThroughCapture: Boolean = false,
+        var keepTorchThroughCapture: Boolean = false,
     )
 
     private data class MultiFrameTorchWarmupRequestTag(
