@@ -359,7 +359,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
     }
 
     override fun close() {
-        setEnabled(false)
+        setPipelineEnabled(false)
         handler.post {
             thread.quitSafely()
         }
