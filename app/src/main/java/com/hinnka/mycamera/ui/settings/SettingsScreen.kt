@@ -168,8 +168,6 @@ import com.hinnka.mycamera.stabilization.MAX_VIDEO_STABILIZATION_LOOKAHEAD
 import com.hinnka.mycamera.stabilization.MIN_EXTERNAL_LENS_MAGNIFICATION
 import com.hinnka.mycamera.stabilization.normalizeStabilizationLookahead
 import com.hinnka.mycamera.stabilization.normalizeStabilizationStrength
-import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
-import com.hinnka.mycamera.ui.camera.LutEditorTarget
 import com.hinnka.mycamera.ui.camera.autoRotate
 import com.hinnka.mycamera.ui.camera.labelRes
 import com.hinnka.mycamera.ui.components.LogViewerDialog
@@ -3420,15 +3418,6 @@ fun SettingsScreen(
     LaunchedEffect(rawBaselineLutId) {
         if (rawBaselineLutId == null) {
             showRawBaselineRecipeEditor = false
-        }
-    }
-    if (showRawBaselineRecipeEditor) {
-        rawBaselineLutId?.let { lutId ->
-            LutEditBottomSheet(
-                lutId = lutId,
-                editorTarget = LutEditorTarget.BASELINE_RAW,
-                onDismiss = { showRawBaselineRecipeEditor = false }
-            )
         }
     }
 }

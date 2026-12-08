@@ -2239,19 +2239,6 @@ fun CameraScreen(
             contentTopPadding = CameraTopBarBaseTopPadding + topSafePadding
         )
 
-        if (activePanel == ActivePanel.EDIT && canEditCurrentLut) {
-            key(currentLutId) {
-                LutEditBottomSheet(
-                    lutId = currentLutId,
-                    initialParams = previewRecipeParams,
-                    onParamsPreviewChange = { previewRecipeParamsOverride = it },
-                    showEffects = true,
-                    backdrop = panelBackdrop,
-                    onDismiss = ::closeRecipeEditor,
-                )
-            }
-        }
-
         captureAnimationSnapshot?.let { snapshot ->
             CaptureAnimationOverlay(
                 snapshot = snapshot,

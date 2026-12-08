@@ -632,9 +632,11 @@
     <string name="recipe_color_basic">Basic</string>
     <string name="recipe_panel_advanced">Advanced</string>
     <string name="recipe_color_style">Style</string>    <string name="recipe_tab_light">Light</string>
+    <string name="histogram">Histogram</string>
     <string name="effects_group_light">Light FX</string>
     <string name="effects_group_optics">Optics</string>
     <string name="effects_group_texture">Texture</string>    <string name="recipe_tab_calibration">Calibration</string>
+    <string name="recipe_tab_lch">LCH</string>
     <string name="recipe_lch_skin">Skin</string>
     <string name="recipe_lch_red">Red</string>
     <string name="recipe_lch_orange">Orange</string>

@@ -8272,7 +8272,6 @@ class RawDemosaicProcessor {
         demosaicNoisePropagationCalibrator.release()
         vgnDemosaicAlgorithm.release()
         quadBayerReconstruction.release()
-        profileGainTableAlgorithm.release()
         linearRcdPass.release()
         warpRectilinearPass.release()
         linearUintToFloatPass.release()

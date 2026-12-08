@@ -2243,7 +2243,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         tone = resolveCaptureRawToneMappingParameters(prefs),
                         hncsFilmCurve = prefs.rawHncsFilmCurveMode,
                         filmStock = requireNotNull(film.stock), filmPrint = requireNotNull(film.print), filmTuning = film.tuning,
-                        fotufilmDocument = resolveRawFotufilmDocument(prefs),
                         adjustments = RawEnginePreviewAdjustments(
                             highlights = prefs.rawHighlightsAdjustment,
                             shadows = prefs.rawShadowsAdjustment,

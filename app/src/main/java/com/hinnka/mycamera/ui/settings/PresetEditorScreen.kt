@@ -46,8 +46,6 @@ import com.hinnka.mycamera.ui.components.RawDcpSelector
 import com.hinnka.mycamera.ui.components.RawEngineToneCurveControls
 import com.hinnka.mycamera.ui.components.SliderSettingItem
 import com.hinnka.mycamera.ui.components.rawDcpLensOptions
-import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
-import com.hinnka.mycamera.ui.camera.LutEditorTarget
 import com.hinnka.mycamera.viewmodel.CameraViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,7 +117,6 @@ fun PresetEditorScreen(
     // 折叠卡片展开控制
     var expandProfessionalSettings by remember { mutableStateOf(false) }
     var baselineRecipeEditLutId by remember { mutableStateOf<String?>(null) }
-    var baselineRecipeEditorTarget by remember { mutableStateOf<LutEditorTarget?>(null) }
 
     val encodedDocument by remember { derivedStateOf { FotufilmDocumentStorage.encode(rawFotufilmDocument) } }
     val editedPreset = sourcePreset.copy(
@@ -321,22 +318,6 @@ fun PresetEditorScreen(
                         if (matchedKey != null) {
                             aspectRatio = matchedKey.name
                         }
-                    }
-                )
-            }
-
-            val editBaselineRecipe: (String, LutEditorTarget) -> Unit = { lutId, target ->
-                baselineRecipeEditLutId = lutId
-                baselineRecipeEditorTarget = target
-            }
-
-            if (baselineRecipeEditLutId != null && baselineRecipeEditorTarget != null) {
-                LutEditBottomSheet(
-                    lutId = baselineRecipeEditLutId!!,
-                    editorTarget = baselineRecipeEditorTarget!!,
-                    onDismiss = {
-                        baselineRecipeEditLutId = null
-                        baselineRecipeEditorTarget = null
                     }
                 )
             }
@@ -657,7 +638,6 @@ fun PresetEditorScreen(
                     availableLuts = availableLuts,
                     thumbnail = null,
                     onSelectLut = { rawBaselineLutId = it },
-                    onEditRecipe = { editBaselineRecipe(it, LutEditorTarget.BASELINE_RAW) }
                 )
             }
         }

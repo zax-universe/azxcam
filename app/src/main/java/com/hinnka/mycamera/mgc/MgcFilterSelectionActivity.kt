@@ -40,7 +40,6 @@ import com.hinnka.mycamera.R
 import com.hinnka.mycamera.billing.BillingManagerImpl
 import com.hinnka.mycamera.data.ContentRepository
 import com.hinnka.mycamera.lut.sortLutsByUserOrder
-import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
 import com.hinnka.mycamera.ui.components.LutEditButton
 import com.hinnka.mycamera.ui.components.LutSelector
 import com.hinnka.mycamera.ui.components.PaymentDialog
@@ -177,10 +176,8 @@ private fun MgcFilterSelectionRoute(
         !presetLookActive && sortedLuts.any { it.id == id }
     }
     var editingLutId by remember(editableLutId) { mutableStateOf<String?>(null) }
-    val editLut = editableLutId?.let { id -> { editingLutId = id } }
+    val editLut: (() -> Unit)? = null
 
-    val openedLutId = editingLutId
-    if (openedLutId == null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         AppModalBottomSheet(
             containerColor = Color.Black.copy(alpha = 0.8f),
@@ -235,11 +232,4 @@ private fun MgcFilterSelectionRoute(
                     .height(12.dp),
             )
         }
-    } else {
-        LutEditBottomSheet(
-            lutId = openedLutId,
-            showEffects = true,
-            onDismiss = { editingLutId = null },
-        )
-    }
 }

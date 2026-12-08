@@ -9680,7 +9680,7 @@ class Camera2Controller(private val context: Context) {
                 // exposure foto tidak melompat di tengah rekaman video 3 detik.
                 // Burst multi-frame torch (flash) mengikuti perilaku lama.
                 if (currentState.isLivePhotoEnabled && !useMultiFrameTorch &&
-                    builder.get(CaptureRequest.CONTROL_AE_MODE) != CaptureRequest.CONTROL_AE_MODE_OFF
+                    this@apply.get(CaptureRequest.CONTROL_AE_MODE) != CaptureRequest.CONTROL_AE_MODE_OFF
                 ) {
                     val aeLockAvailable = getActiveOpenCameraCharacteristics()
                         ?.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true

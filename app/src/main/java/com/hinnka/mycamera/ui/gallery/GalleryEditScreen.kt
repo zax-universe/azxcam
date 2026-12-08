@@ -90,8 +90,6 @@ import com.hinnka.mycamera.raw.DngEmbeddedProfile
 import com.hinnka.mycamera.raw.RawAdaptiveExposureMode
 import com.hinnka.mycamera.processor.DenoiseStrength
 import com.hinnka.mycamera.processor.BokehStyle
-import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
-import com.hinnka.mycamera.ui.camera.LutEditorTarget
 import com.hinnka.mycamera.ui.components.*
 import com.hinnka.mycamera.ui.components.RawEditPanel
 import com.hinnka.mycamera.ui.components.RawBaselineColorCorrectionBottomSheet
@@ -2097,18 +2095,6 @@ fun GalleryEditScreen(
                 }
             }
         }
-    }
-
-    if (isBaselineLutEditSheetVisible) {
-        LutEditBottomSheet(
-            lutId = baselineLutEditId!!,
-            editorTarget = LutEditorTarget.BASELINE_RAW,
-            imageHistogram = imageHistogram,
-            onDismiss = {
-                showBaselineLutEditSheet = false
-                showRawBaselineLutSelectorSheet = true
-            }
-        )
     }
 
     if (showRawBaselineLutSelectorSheet) {

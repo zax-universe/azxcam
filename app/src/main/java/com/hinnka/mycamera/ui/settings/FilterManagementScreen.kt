@@ -55,7 +55,6 @@ import com.hinnka.mycamera.ui.components.FileLutImportDialog
 import com.hinnka.mycamera.ui.components.lutCategoryTitle
 import com.hinnka.mycamera.ui.components.sanitizeCustomLutCategoryInput
 import com.hinnka.mycamera.ui.camera.autoRotate
-import com.hinnka.mycamera.ui.camera.LutEditBottomSheet
 import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.ui.components.PaymentDialog
 import com.hinnka.mycamera.ui.components.showVipBadges
@@ -1201,18 +1200,6 @@ fun FilterManagementScreen(
             onDispose {
                 preferencesRepository.updateAsync { this.filterOrder = localLutList.map { it.id } }
             }
-        }
-
-        // 色彩配方编辑底部弹窗
-        if (showColorRecipeSheet && editingLutId != null) {
-            LutEditBottomSheet(
-                lutId = editingLutId!!,
-                containerColor = backgroundColor,
-                onDismiss = {
-                    showColorRecipeSheet = false
-                    editingLutId = null
-                }
-            )
         }
 
         // 分类管理页面 (弹出式)
