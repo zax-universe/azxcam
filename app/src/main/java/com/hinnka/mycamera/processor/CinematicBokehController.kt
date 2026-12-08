@@ -112,7 +112,7 @@ class CinematicBokehController(context: Context) : AutoCloseable {
     }
 
     /** Enables or disables the pipeline. Disposal of pending leases is immediate. */
-    fun setEnabled(value: Boolean) {
+    fun setPipelineEnabled(value: Boolean) {
         if (enabled == value) return
         enabled = value
         if (value) {

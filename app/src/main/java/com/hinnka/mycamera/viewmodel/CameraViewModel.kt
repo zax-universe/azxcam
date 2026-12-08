@@ -831,7 +831,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             userPreferencesRepository.update { cinematicBokehEnabled = enabled }
         }
-        cameraController.cinematicBokeh.setEnabled(
+        cameraController.cinematicBokeh.setPipelineEnabled(
             enabled && state.value.isProfessionalMode,
         )
     }
@@ -3936,7 +3936,7 @@ val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtu
             // Cinematic mode: keep the pro manual controls underneath, but apply the
             // cinematic look defaults (24 fps, gyro EIS NORMAL, live bokeh) once.
             val enteringCinematic = mode == CaptureMode.PHOTO && standardRaw == true
-            cinematicBokehController.setEnabled(
+            cinematicBokehController.setPipelineEnabled(
                 enteringCinematic && userPreferencesRepository.current.cinematicBokehEnabled,
             )
             if (enteringCinematic) applyCinematicDefaults()
