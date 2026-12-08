@@ -268,7 +268,7 @@
         "zh": "水蓝高清"
       },
       "path": "smoothcam/water_hd.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -278,7 +278,7 @@
         "zh": "VID JHK4"
       },
       "path": "smoothcam/vid_jhk4.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -288,7 +288,7 @@
         "zh": "柯达克罗姆64"
       },
       "path": "smoothcam/kodacrome_64.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -298,7 +298,7 @@
         "zh": "长滩清晨"
       },
       "path": "smoothcam/long_beach_morning.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -308,7 +308,7 @@
         "zh": "清透GV"
       },
       "path": "smoothcam/clean_gv.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -318,7 +318,7 @@
         "zh": "BM4"
       },
       "path": "smoothcam/bm4.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     },
     {
@@ -328,7 +328,7 @@
         "zh": "蓝色高清"
       },
       "path": "smoothcam/blue_hd.cube",
-      "category": "SmoothCam",
+      "category": "Default",
       "isVip": false
     }
   ]

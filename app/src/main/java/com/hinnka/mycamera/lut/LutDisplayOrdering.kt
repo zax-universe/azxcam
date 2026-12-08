@@ -2,9 +2,10 @@ package com.hinnka.mycamera.lut
 
 internal const val DIGITAL_LUT_CATEGORY = "Digital"
 internal const val FILM_LUT_CATEGORY = "Film"
-internal const val SMOOTHCAM_LUT_CATEGORY = "SmoothCam"
+// Kategori LUT bawaan untuk pak preset kamera; sebelumnya bernama "SmoothCam".
+internal const val DEFAULT_LUT_CATEGORY = "Default"
 internal val builtInLutCategories =
-    listOf(DIGITAL_LUT_CATEGORY, FILM_LUT_CATEGORY, "Log", SMOOTHCAM_LUT_CATEGORY)
+    listOf(DIGITAL_LUT_CATEGORY, FILM_LUT_CATEGORY, "Log", DEFAULT_LUT_CATEGORY)
 
 internal fun withDefaultBuiltInLutCategoryOrder(
     categoryOrder: List<String>,

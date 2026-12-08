@@ -1182,19 +1182,6 @@ fun SettingsScreen(
                         )
 
 
-                        SwitchSettingItem(
-                            title = stringResource(
-                                R.string.settings_photo_preview_stabilization
-                            ),
-                            description = stringResource(
-                                R.string.settings_photo_preview_stabilization_description
-                            ),
-                            checked = state.photoPreviewStabilizationEnabled,
-                            onCheckedChange = viewModel::setPhotoPreviewStabilizationEnabled,
-                            enabled = viewModel.realtimeStabilizationCoordinator
-                                .isCurrentCameraSupported,
-                        )
-
                         HorizontalDivider(
                             color = Color.White.copy(alpha = 0.1f),
                             modifier = Modifier.padding(vertical = 8.dp)
@@ -2453,6 +2440,26 @@ fun SettingsScreen(
                     SettingsSection(
                         title = stringResource(R.string.settings_photo_group_quality)
                     ) {
+                        // Stabilisasi preview (dipindah dari halaman ASSIST: ini adalah
+                        // pengaturan foto, bukan alat bantu umum).
+                        SwitchSettingItem(
+                            title = stringResource(
+                                R.string.settings_photo_preview_stabilization
+                            ),
+                            description = stringResource(
+                                R.string.settings_photo_preview_stabilization_description
+                            ),
+                            checked = state.photoPreviewStabilizationEnabled,
+                            onCheckedChange = viewModel::setPhotoPreviewStabilizationEnabled,
+                            enabled = viewModel.realtimeStabilizationCoordinator
+                                .isCurrentCameraSupported,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
                         SliderSettingItem(
                             title = stringResource(R.string.settings_multi_frame_denoise_frame_count),
                             description = stringResource(

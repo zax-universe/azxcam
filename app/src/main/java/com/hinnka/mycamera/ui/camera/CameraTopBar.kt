@@ -184,20 +184,6 @@ fun CameraTopBar(
                 }
             )
         }
-        // Long-press the Live Photo icon opens the still-quality chooser.
-        // Single tap keeps the plain ON/OFF toggle. The menu hosts itself here
-        // so it anchors under the button regardless of the bar layout.
-        Box {
-            LivePhotoQualityMenu(
-                expanded = showLivePhotoQualityMenu,
-                selected = livePhotoQualityMode,
-                onDismiss = { showLivePhotoQualityMenu = false },
-                onSelect = {
-                    onLivePhotoQualityModeChange(it)
-                    showLivePhotoQualityMenu = false
-                }
-            )
-        }
 
         // Filter / LUT preset button (moved here from the right of the shutter).
         // Icon matches its top-bar neighbours (same 36dp target, 20dp glyph).
@@ -224,6 +210,20 @@ fun CameraTopBar(
                 tint = Color.White
             )
         }
+        }
+        // Long-press the Live Photo icon opens the still-quality chooser.
+        // Hosted OUTSIDE the SpaceEvenly row: as a row child it consumed one of
+        // the even-spacing slots and pushed the Live Photo icon off-centre.
+        Box {
+            LivePhotoQualityMenu(
+                expanded = showLivePhotoQualityMenu,
+                selected = livePhotoQualityMode,
+                onDismiss = { showLivePhotoQualityMenu = false },
+                onSelect = {
+                    onLivePhotoQualityModeChange(it)
+                    showLivePhotoQualityMenu = false
+                }
+            )
         }
         // Fase 2b: stabilized preview chip; the composable self-hides when
         // inactive (vendor OIS present, gyro missing, or preference off).
@@ -284,7 +284,7 @@ private fun VideoTopBar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     VideoActionIcon(
-                        icon = if (videoConfig.torchEnabled) AppIcons.FlashlightOn else AppIcons.FlashlightOff,
+                        icon = if (videoConfig.torchEnabled) AppIcons.FlashOn else AppIcons.FlashOff,
                         active = videoConfig.torchEnabled,
                         enabled = videoCapabilities.supportsTorch,
                         onClick = onVideoTorchToggle,

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,11 +47,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.hinnka.mycamera.ui.icons.AppIcons
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.camera.CameraInfo
@@ -142,7 +139,9 @@ fun ZoomControlBar(
     modifier: Modifier = Modifier,
     onExpandedChange: (Boolean) -> Unit = {}
 ) {
-    val displayMode by viewModel.zoomDisplayMode.collectAsState()
+    // Tombol panah '<>' (toggle format tampilan zoom) dihapus dari bar horizontal:
+    // terlihat seperti dekorasi di samping preset 1x dan formatnya tetap bisa
+    // diubah dari bar vertikal XPAN.
 
     val currentCamera = availableCameras.find { it.cameraId == currentCameraId }
     val isCameraReady = currentCamera != null
@@ -224,24 +223,6 @@ fun ZoomControlBar(
                 strokeWidth = 2.dp
             )
         } else {
-            // Display Mode Toggle (Left)
-            IconButton(
-                onClick = { viewModel.saveZoomDisplayMode(displayMode.next()) },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 4.dp)
-                    .size(32.dp)
-            ) {
-                Icon(
-                    imageVector = AppIcons.SwapHoriz,
-                    contentDescription = stringResource(R.string.toggle_display_mode),
-                    modifier = Modifier
-                        .size(32.dp)
-                        .padding(8.dp),
-                    tint = Color.White
-                )
-            }
-
             // Metering Mode (Right)
             MeteringModeButton(
                 mode = cameraState.meteringMode,

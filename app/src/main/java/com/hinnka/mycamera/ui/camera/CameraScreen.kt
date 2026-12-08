@@ -150,6 +150,15 @@ private val CameraState.canChangeUltraHighResolutionMode: Boolean
 
 private const val InitialPreviewTransitionDelayMillis = 150L
 private const val PreviewTransitionRevealDurationMillis = 800
+/** Reveal preview setelah ganti mode: crossfade singkat, tanpa frame hitam. */
+private const val ModeSwitchPreviewRevealDurationMillis = 300
+/** Fade+slide ikon top/bottom bar saat ganti mode. */
+private const val ModeSwitchBarAnimationMillis = 300
+/** Swipe antar mode: tekan-tahan lalu geser horizontal di viewfinder. */
+private const val ModeSwipeThresholdFraction = 0.25f
+private const val ModeSwipeOverDragResistance = 0.35f
+private const val ModeSwipeCommitMillis = 180
+private const val ModeSwipeSettleMillis = 200
 private const val PreviewRevealDurationMillis = 280
 private const val ZoomStopAnimationCompletionThreshold = 0.001f
 private const val RawCaptureTapDebounceMillis = 1000L
@@ -327,6 +336,9 @@ fun CameraScreen(
     var previewTransitionToken by remember { mutableIntStateOf(0) }
     var previewTransitionAwaitingResume by remember { mutableStateOf(false) }
     var previewTransitionSawPause by remember { mutableStateOf(false) }
+    var previewTransitionRevealMillis by remember { mutableIntStateOf(PreviewTransitionRevealDurationMillis) }
+    val modeSwitchBarProgress = remember { Animatable(1f) }
+    val modeSwipeState = remember { ModeSwipeState(scope) }
     var hasPlayedInitialPreviewTransition by remember { mutableStateOf(false) }
     var rawCaptureTapLocked by remember { mutableStateOf(false) }
     var zoomStopAnimationJob by remember { mutableStateOf<Job?>(null) }
@@ -593,7 +605,7 @@ fun CameraScreen(
             snap()
         } else {
             tween(
-                durationMillis = PreviewTransitionRevealDurationMillis,
+                durationMillis = previewTransitionRevealMillis,
                 easing = FastOutSlowInEasing
             )
         },
@@ -654,9 +666,13 @@ fun CameraScreen(
         }
     }
 
-    fun runPreviewTransition(onSwitch: () -> Unit) {
+    fun runPreviewTransition(
+        onSwitch: () -> Unit,
+        revealMillis: Int = PreviewTransitionRevealDurationMillis,
+    ) {
         cancelZoomStopAnimation()
         lensSwitchTransition.cancel()
+        previewTransitionRevealMillis = revealMillis
         previewTransitionActive = true
         previewTransitionRevealing = false
         previewTransitionToken += 1
@@ -774,11 +790,32 @@ fun CameraScreen(
             return
         }
 
-        runPreviewTransition {
+        val applyModeSwitch = {
             if (targetCaptureMode == CaptureMode.VIDEO && state.aspectRatio == AspectRatio.XPAN) {
                 viewModel.setAspectRatio(AspectRatio.RATIO_4_3)
             }
             viewModel.setShootingMode(targetCaptureMode, targetUseRaw, ultraHighResolution = targetUltraHighResolution)
+        }
+        if (targetCaptureMode != state.captureMode) {
+            // Transisi mode: ikon top/bottom bar fade+slide keluar-masuk dulu,
+            // reconfig kamera baru dijalankan setelah animasi mulai (runPreviewTransition
+            // menunda satu frame), lalu preview crossfade reveal singkat (300 ms).
+            scope.launch {
+                modeSwitchBarProgress.snapTo(0f)
+                runPreviewTransition(
+                    onSwitch = applyModeSwitch,
+                    revealMillis = ModeSwitchPreviewRevealDurationMillis,
+                )
+                modeSwitchBarProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = ModeSwitchBarAnimationMillis,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            }
+        } else {
+            runPreviewTransition(onSwitch = applyModeSwitch)
         }
     }
 
@@ -1062,7 +1099,15 @@ fun CameraScreen(
             val gyroBadgeVisible = gyroLoggingEnabled &&
                 state.captureMode == CaptureMode.VIDEO &&
                 state.videoRecordingState.isRecording
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    // Fade+slide halus saat ganti mode (Foto/Cinematic/Video).
+                    val p = modeSwitchBarProgress.value
+                    alpha = 0.25f + 0.75f * p
+                    translationY = -(1f - p) * 10.dp.toPx()
+                }
+            ) {
                 val targetLensType = if (state.currentLensType == LensType.FRONT) LensType.BACK_MAIN else LensType.FRONT
                 CameraTopBar(
                 captureMode = state.captureMode,
@@ -1327,12 +1372,52 @@ fun CameraScreen(
             )
         }
 
+        // Swipe antar mode (tekan-tahan lalu geser): tetangga terdekat yang bisa dipilih.
+        fun modeSwipeSelectable(mode: CameraShootingMode): Boolean = when (mode) {
+            CameraShootingMode.PROFESSIONAL -> state.isRawSupported
+            CameraShootingMode.ULTRA_HIGH_RESOLUTION ->
+                (state.ultraHighResolutionSupported || state.ultraHighResolutionEnabled) &&
+                    state.canChangeUltraHighResolutionMode
+            else -> true
+        }
+        val currentSwipeMode = when {
+            state.captureMode == CaptureMode.VIDEO -> CameraShootingMode.VIDEO
+            state.ultraHighResolutionEnabled -> CameraShootingMode.ULTRA_HIGH_RESOLUTION
+            state.isProfessionalMode -> CameraShootingMode.PROFESSIONAL
+            else -> CameraShootingMode.PHOTO
+        }
+        val modeSwipePreviousMode = CameraShootingMode.entries
+            .filter { it.ordinal < currentSwipeMode.ordinal }
+            .lastOrNull { modeSwipeSelectable(it) }
+        val modeSwipeNextMode = CameraShootingMode.entries
+            .filter { it.ordinal > currentSwipeMode.ordinal }
+            .firstOrNull { modeSwipeSelectable(it) }
+        val modeSwipeEnabled = !isXpan &&
+            activePanel == ActivePanel.NONE &&
+            !state.videoRecordingState.isRecording &&
+            !state.videoRecordingState.isProcessing &&
+            !state.isCapturing &&
+            state.countdownValue == 0 &&
+            !previewTransitionActive &&
+            !lensSwitchTransition.isActive &&
+            (modeSwipePreviousMode != null || modeSwipeNextMode != null)
+        val modeSwipeTargets = ModeSwipeTargets(modeSwipePreviousMode, modeSwipeNextMode)
+        val latestModeSwipeTargets by rememberUpdatedState(modeSwipeTargets)
+        val latestModeSwipeEnabled by rememberUpdatedState(modeSwipeEnabled)
+        val latestOnModeSwipeSelected by rememberUpdatedState(
+            { mode: CameraShootingMode -> setShootingModeWithPreviewTransition(mode) }
+        )
+
         val viewfinder = @Composable {
             Card(
                 modifier = Modifier
                     .animateContentSize(alignment = Alignment.Center)
                     .width(cardWidth)
-                    .height(cardHeight),
+                    .height(cardHeight)
+                    .graphicsLayer {
+                        // Rubber-band swipe antar mode: preview ikut digeser (tetap live).
+                        translationX = modeSwipeState.offsetPx
+                    },
                 shape = RoundedCornerShape(if (isXpan) XpanViewfinderInnerBorder else 0.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.Black)
             ) {
@@ -1360,6 +1445,13 @@ fun CameraScreen(
                                 var swipeDecided = false
                                 var swipeTracking = false
                                 var pinchActive = false
+                                // Tekan-tahan lalu geser horizontal = swipe antar mode.
+                                var modeSwipeTracking = false
+                                var modeSwipeLastX = 0f
+                                val modeSwipeThreshold = max(
+                                    size.width * ModeSwipeThresholdFraction,
+                                    96.dp.toPx()
+                                )
                                 val velocityTracker = VelocityTracker()
                                 fun cancelSwipe() {
                                     if (swipeTracking) lutSwipeState.cancel()
@@ -1476,10 +1568,58 @@ fun CameraScreen(
                                                 lutSwipeState.cancel()
                                             }
                                         }
+
+                                        // Tekan-tahan lalu geser = swipe antar mode.
+                                        if (change.pressed && swipeStart != null && !swipeTracking) {
+                                            val heldLong =
+                                                change.uptimeMillis - swipeDownTime >= longPressTimeout
+                                            if (!modeSwipeTracking && heldLong && latestModeSwipeEnabled) {
+                                                val mdx = change.position.x - swipeStart.x
+                                                val mdy = change.position.y - swipeStart.y
+                                                if (abs(mdx) > touchSlop && abs(mdx) > abs(mdy)) {
+                                                    modeSwipeTracking = true
+                                                    modeSwipeLastX = change.position.x
+                                                    modeSwipeState.begin(
+                                                        width = size.width,
+                                                        threshold = modeSwipeThreshold,
+                                                    )
+                                                }
+                                            }
+                                            if (modeSwipeTracking) {
+                                                change.consume()
+                                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                val stepX = change.position.x - modeSwipeLastX
+                                                modeSwipeLastX = change.position.x
+                                                modeSwipeState.dragBy(stepX)
+                                            }
+                                        } else if (!change.pressed && modeSwipeTracking) {
+                                            change.consume()
+                                            modeSwipeTracking = false
+                                            val direction = modeSwipeState.release(
+                                                velocityX = velocityTracker.calculateVelocity().x,
+                                                flingVelocity = flingVelocity,
+                                                minFlingDistance = minFlingDistance,
+                                            )
+                                            val target = when {
+                                                direction < 0 -> latestModeSwipeTargets.next
+                                                direction > 0 -> latestModeSwipeTargets.previous
+                                                else -> null
+                                            }
+                                            if (target != null) {
+                                                modeSwipeState.commit(direction)
+                                                latestOnModeSwipeSelected(target)
+                                            } else {
+                                                modeSwipeState.cancel()
+                                            }
+                                        }
                                     }
 
                                     if (event.changes.all { !it.pressed }) {
                                         cancelSwipe()
+                                        if (modeSwipeTracking) {
+                                            modeSwipeTracking = false
+                                            modeSwipeState.cancel()
+                                        }
                                         viewModel.isZooming = false
                                         break
                                     }
@@ -1640,6 +1780,15 @@ fun CameraScreen(
                     }
 
                     LensSwitchTransitionOverlay(lensSwitchTransition, Modifier.fillMaxSize())
+
+                    if (modeSwipeState.active) {
+                        ModeSwipeOverlay(
+                            state = modeSwipeState,
+                            previousMode = latestModeSwipeTargets.previous,
+                            nextMode = latestModeSwipeTargets.next,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     val showLivePhotoIndicator = state.isLivePhotoEnabled
                     val showVirtualApertureIndicator =
@@ -2056,7 +2205,15 @@ fun CameraScreen(
             CameraBottomControlsLayout(
                 viewfinderBottom = viewfinderTop + cardHeight,
                 capturePlacement = capturePlacement,
-                modifier = Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Fade+slide ikon bottom bar saat ganti mode.
+                        val p = modeSwitchBarProgress.value
+                        alpha = 0.25f + 0.75f * p
+                        translationY = (1f - p) * 10.dp.toPx()
+                    }
+                    .onGloballyPositioned { coordinates ->
                     val bottomPadding = with(density) { CameraControlsLayoutDefaults.BottomPadding.roundToPx() }
                     // The expanded panel ends at the bottom of the controls, above their padding.
                     lutBackdropBottomLeft = coordinates.positionInRoot() +
@@ -3241,4 +3398,144 @@ private fun Context.findActivity(): Activity? {
         context = context.baseContext
     }
     return null
+}
+
+// ---------------------------------------------------------------------------
+// Swipe antar mode: tekan-tahan lalu geser horizontal di viewfinder.
+// Preview tetap live selama geser; rubber-band di luar threshold; reconfig
+// kamera baru dijalankan setelah animasi mulai (lewat setShootingModeWith...).
+// ---------------------------------------------------------------------------
+
+/** Tetangga yang bisa dituju saat swipe (di-resolve per rekomposisi). */
+private data class ModeSwipeTargets(
+    val previous: CameraShootingMode?,
+    val next: CameraShootingMode?,
+)
+
+@Stable
+private class ModeSwipeState(private val scope: CoroutineScope) {
+    /** True saat gesture swipe mode sedang menggerakkan preview. */
+    var active by mutableStateOf(false)
+        private set
+
+    /** Offset render preview (px), sudah mengalami resistensi di luar threshold. */
+    var offsetPx by mutableFloatStateOf(0f)
+        private set
+
+    /** Sudah melewati threshold — lepas jari langsung ganti mode. */
+    var armed by mutableStateOf(false)
+        private set
+
+    /** Progress 0..1 relatif threshold, untuk dim/label overlay. */
+    val progress: Float
+        get() = (abs(rawOffset) / thresholdPx).coerceIn(0f, 1f)
+
+    private var rawOffset = 0f
+    private var thresholdPx = 1f
+    private var widthPx = 1
+    private var settleJob: Job? = null
+
+    fun begin(width: Int, threshold: Float) {
+        settleJob?.cancel()
+        settleJob = null
+        widthPx = max(width, 1)
+        thresholdPx = threshold.coerceAtLeast(1f)
+        rawOffset = 0f
+        offsetPx = 0f
+        armed = false
+        active = true
+    }
+
+    fun dragBy(deltaPx: Float) {
+        if (!active) return
+        rawOffset += deltaPx
+        val absRaw = abs(rawOffset)
+        offsetPx = if (absRaw <= thresholdPx) {
+            rawOffset
+        } else {
+            val sign = if (rawOffset < 0f) -1f else 1f
+            sign * (thresholdPx + (absRaw - thresholdPx) * ModeSwipeOverDragResistance)
+        }
+        armed = absRaw >= thresholdPx
+    }
+
+    /** Lepas jari: kembalikan arah (-1 = next, 1 = previous, 0 = tetap). */
+    fun release(velocityX: Float, flingVelocity: Float, minFlingDistance: Float): Int {
+        if (!active) return 0
+        val distance = abs(rawOffset)
+        val direction = if (rawOffset < 0f) -1 else 1
+        val sameDirection = velocityX * rawOffset > 0f
+        return if (
+            distance >= thresholdPx ||
+            (sameDirection && distance >= minFlingDistance && abs(velocityX) >= flingVelocity)
+        ) {
+            direction
+        } else {
+            0
+        }
+    }
+
+    /** Commit: preview menyapu ke arah target lalu kembali ke tengah (mode sudah berganti). */
+    fun commit(direction: Int) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            val anim = Animatable(offsetPx)
+            anim.animateTo(
+                targetValue = direction.toFloat() * widthPx / 2f,
+                animationSpec = tween(ModeSwipeCommitMillis, easing = FastOutSlowInEasing),
+            ) { offsetPx = value }
+            offsetPx = 0f
+            armed = false
+            active = false
+        }
+    }
+
+    /** Batal: rubber-band kembali ke tengah. */
+    fun cancel() {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            val anim = Animatable(offsetPx)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(ModeSwipeSettleMillis, easing = FastOutSlowInEasing),
+            ) { offsetPx = value }
+            armed = false
+            active = false
+        }
+    }
+}
+
+@Composable
+private fun ModeSwipeOverlay(
+    state: ModeSwipeState,
+    previousMode: CameraShootingMode?,
+    nextMode: CameraShootingMode?,
+    modifier: Modifier = Modifier,
+) {
+    val progress = state.progress
+    if (progress <= 0.02f) return
+    val targetMode = if (state.offsetPx < 0f) nextMode else previousMode
+    if (targetMode == null) return
+    val label = stringResource(targetMode.labelRes)
+    val chevron = if (state.offsetPx < 0f) "›" else "‹"
+    Box(
+        modifier = modifier.background(Color.Black.copy(alpha = 0.45f * progress)),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = chevron,
+                color = if (state.armed) AccentColor else Color.White.copy(alpha = 0.7f),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                color = if (state.armed) AccentColor else Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
 }
