@@ -1504,9 +1504,27 @@ class Camera2Controller(private val context: Context) {
     private fun captureImageRequestCount(state: CameraState, reader: ImageReader): Int = when {
         shouldUseJpgMaxHdrCapture(state, isRawCaptureReader(reader)) && !shouldUseMultiFrameTorch(state) ->
             buildHdrBracketEvOffsets(resolveHdrBracketZeroEvFrameCount(state)).size
+        // Live Photo Quality: the 3s video keeps its lightweight preview path, so the
+        // still must not run a multi-frame burst that starves the live encoder.
+        // Single-frame full-res still; downstream processing applies light HDR on it.
+        shouldForceSingleFrameLivePhotoCapture(state) -> 1
         state.requiresMultiFrameCaptureSequence -> state.activeMultiFrameCount
         else -> 1
     }
+
+    /**
+     * Live Photo Quality: saat Live Photo aktif, foto diambil lewat jalur capture
+     * penuh terpisah sebagai SINGLE-FRAME (tanpa bracket/burst multi-frame) supaya
+     * video 3 detik dari jalur ringan tidak stutter. AE di-lock singkat pada
+     * request capture (lihat [performCapture]) agar exposure tidak melompat,
+     * dan crop/zoom sudah konsisten dengan preview EIS via applyZoomSettings
+     * (zoom x eisCrop pada isCapture=true). Bila capture ini gagal, fallback
+     * tetap jalur lama (frame cached dari slot preview / RAW ZSL).
+     */
+    private fun shouldForceSingleFrameLivePhotoCapture(state: CameraState): Boolean =
+        state.isLivePhotoEnabled &&
+            state.requiresMultiFrameCaptureSequence &&
+            !shouldUseMultiFrameTorch(state)
 
     private fun canAcquireImage(logPrefix: String): Boolean {
         val openImages = openImagesCount.get()
@@ -8799,12 +8817,13 @@ class Camera2Controller(private val context: Context) {
         state: CameraState,
         reader: ImageReader,
         shutterElapsedNs: Long,
+        frameLimitOverride: Int? = null,
     ): List<RawZslFrameCache.Frame> {
         if (reader !== rawPreviewReader || !canUseRawZsl(state) ||
             state.isFocusing || previewUpdateScheduled.get()
         ) return emptyList()
         val repeatingRequest = rawZslRepeatingRequest ?: return emptyList()
-        val frameCount = state.activeMultiFrameCount
+        val frameCount = frameLimitOverride ?: state.activeMultiFrameCount
         // Auto-exposure Live Photo keeps its existing AE mode throughout capture.
         val canTopUp = supportsManualSensorExposure && (!state.isLivePhotoEnabled || !usesCameraAutoExposure(state))
         val eligible = { frame: RawZslFrameCache.Frame ->
@@ -8916,7 +8935,17 @@ class Camera2Controller(private val context: Context) {
         val device = cameraDevice ?: return
         val reader = imageReader ?: return
         if (captureSession == null) return
-        val cachedFrames = ArrayDeque(takeRawZslFrames(state, reader, shutterElapsedNs))
+        // Live Photo Quality: single-frame still saat Live Photo aktif — jangan
+        // tarik N frame RAW ZSL (slot preview) untuk bracket, cukup 1 frame.
+        val livePhotoSingleFrameCapture = shouldForceSingleFrameLivePhotoCapture(state)
+        val cachedFrames = ArrayDeque(
+            takeRawZslFrames(
+                state,
+                reader,
+                shutterElapsedNs,
+                frameLimitOverride = if (livePhotoSingleFrameCapture) 1 else null,
+            )
+        )
         val cachedLivePhotoStart = if (state.isLivePhotoEnabled) {
             cachedFrames.peekLast()?.let { livePhotoRecorder.snapshotAt(it.timestampNs / 1_000L) }
         } else null
@@ -8994,7 +9023,11 @@ class Camera2Controller(private val context: Context) {
             // 只有在【自动曝光 + 单次闪光】时才使用预闪流程
             // 手动曝光模式下，AE_PRECAPTURE_TRIGGER 不生效（因为 AE_MODE=OFF），直接拍照
             val currentState = if (isRawCaptureReader(reader)) shot.state else _state.value
-            if (currentState.requiresMultiFrameCaptureSequence) {
+            // Live Photo single-frame still: no multi-frame merge, so the gyro
+            // exposure window recorder is not needed (video path is untouched).
+            if (currentState.requiresMultiFrameCaptureSequence &&
+                !shouldForceSingleFrameLivePhotoCapture(currentState)
+            ) {
                 burstGyroRecorder.start(cameraHandler)
             }
             prepareCaptureLighting(device, reader, baseExposureResult, currentState)
@@ -9585,6 +9618,7 @@ class Camera2Controller(private val context: Context) {
                 stillFlashCaptureState ?: _state.value
             }
             val useMultiFrameTorch = isMultiFrameTorchCaptureActive
+            val livePhotoSingleFrameCapture = shouldForceSingleFrameLivePhotoCapture(currentState)
             if (shouldUseJpgMaxHdrCapture(currentState, isRawCapture)) {
                 val session = captureSession ?: run {
                     PLog.e(TAG, "Failed to capture JPGmax bracket: capture session unavailable")
@@ -9640,6 +9674,19 @@ class Camera2Controller(private val context: Context) {
                 // single-frame flash capture must let the flash AE routine choose exposure.
                 if (!currentState.requiresMultiFrameCaptureSequence) {
                     set(CaptureRequest.CONTROL_AE_LOCK, false)
+                }
+
+                // Live Photo Quality: AE lock singkat pada still tunggal supaya
+                // exposure foto tidak melompat di tengah rekaman video 3 detik.
+                // Burst multi-frame torch (flash) mengikuti perilaku lama.
+                if (currentState.isLivePhotoEnabled && !useMultiFrameTorch &&
+                    builder.get(CaptureRequest.CONTROL_AE_MODE) != CaptureRequest.CONTROL_AE_MODE_OFF
+                ) {
+                    val aeLockAvailable = getActiveOpenCameraCharacteristics()
+                        ?.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
+                    if (aeLockAvailable) {
+                        set(CaptureRequest.CONTROL_AE_LOCK, true)
+                    }
                 }
 
                 if (useMultiFrameTorch) {
@@ -9719,8 +9766,9 @@ class Camera2Controller(private val context: Context) {
                 )
             }
 
-            if (currentState.requiresMultiFrameCaptureSequence) {
-                // Burst Mode
+            // Live Photo Quality: single frame instead of the multi-frame burst so
+            // the Live Photo video encoder is not starved during the still capture.
+            if (currentState.requiresMultiFrameCaptureSequence && !livePhotoSingleFrameCapture) {
                 val frameCount = currentState.activeMultiFrameCount
                 captureBuilder.setTag(MultiFrameCaptureRole.BASE)
                 val baseRequest = captureBuilder.build()
