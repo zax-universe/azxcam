@@ -2122,9 +2122,6 @@ fun SettingsScreen(
                         )
 
                         val bakeInLutLabel = stringResource(R.string.video_log_lut_bake_in)
-                        val bitrateLabels = VideoBitratePreset.entries.map {
-                            stringResource(R.string.video_bitrate_value, it.bitrateMbps)
-                        }
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_log_lut_mode),
                             description = stringResource(
@@ -2223,6 +2220,9 @@ fun SettingsScreen(
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
 
+                        val bitrateLabels = VideoBitratePreset.entries.map {
+                            stringResource(R.string.video_bitrate_value, it.bitrateMbps)
+                        }
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_bitrate),
                             description = stringResource(R.string.settings_video_bitrate_description),
