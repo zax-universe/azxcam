@@ -84,6 +84,57 @@ class PhotoProcessor(
     private val depthBokehProcessor: DepthBokehProcessor,
     private val userPreferencesRepository: UserPreferencesRepository,
 ) {
+    private val cinematicSoftwareBokeh = com.hinnka.mycamera.processor.CinematicSoftwareBokeh()
+
+    /** Segmentation model for the cinematic software bokeh path (lazy, single instance). */
+    private var cinematicSegmenter: com.hinnka.mycamera.ml.SelfieSegmenter? = null
+
+    /**
+     * Cinematic dual-path bokeh: photos flagged `cinematic_bokeh` on a
+     * software-path device render through the lightweight segmentation +
+     * falloff bokeh renderer; otherwise the depth pipeline applies.
+     */
+    private suspend fun applyCaptureBokeh(
+        context: Context,
+        photoId: String?,
+        bitmap: Bitmap,
+        metadata: MediaMetadata,
+    ): Bitmap {
+        val aperture = metadata.computationalAperture ?: return bitmap
+        if (!metadata.cinematicBokeh) {
+            return depthBokehProcessor.applyHighQualityBokeh(
+                context,
+                photoId,
+                bitmap,
+                metadata.focusPointX,
+                metadata.focusPointY,
+                aperture,
+                BokehStyle.fromPersistedName(metadata.computationalBokehStyle),
+                depthModel = metadata.bokehDepthModel,
+            )
+        }
+        val mask = runCatching { obtainCinematicMask(context, bitmap) }.getOrNull()
+            ?: return bitmap
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                cinematicSoftwareBokeh.applyToBitmap(bitmap, mask, 256, 256, aperture)
+            }.getOrElse { bitmap }
+        }
+    }
+
+    /** Runs the selfie segmenter at its native square input, sized from [bitmap]. */
+    private suspend fun obtainCinematicMask(context: Context, bitmap: Bitmap): FloatArray = withContext(Dispatchers.Default) {
+        val segmenter = cinematicSegmenter ?: com.hinnka.mycamera.ml.SelfieSegmenter(context.applicationContext)
+            .also { cinematicSegmenter = it }
+        val shortEdge = minOf(bitmap.width, bitmap.height).coerceAtMost(256)
+        val scaled = Bitmap.createScaledBitmap(bitmap, shortEdge, shortEdge, true)
+        try {
+            segmenter.segment(scaled).copyOf()
+        } finally {
+            if (scaled !== bitmap) scaled.recycle()
+        }
+    }
+
     private val colorCorrectionPipelineResolver = ColorCorrectionPipelineResolver(lutManager)
     private val azxDenoiseBaseMutex = Mutex()
     private val azxDenoiseSourceCrc = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -570,31 +621,13 @@ class PhotoProcessor(
         metadata.computationalAperture?.let { aperture ->
             if (preparedSdrBitmap == null) {
                 val unblurred = sdrBitmap
-                sdrBitmap = depthBokehProcessor.applyHighQualityBokeh(
-                    context,
-                    photoId,
-                    sdrBitmap,
-                    metadata.focusPointX,
-                    metadata.focusPointY,
-                    aperture,
-                    BokehStyle.fromPersistedName(metadata.computationalBokehStyle),
-                    depthModel = metadata.bokehDepthModel,
-                )
+                sdrBitmap = applyCaptureBokeh(context, photoId, sdrBitmap, metadata)
                 if (persistBokeh && photoId != null && sdrBitmap !== unblurred) {
                     GalleryManager.saveBokehPhoto(context, photoId, sdrBitmap, metadata)
                 }
             }
             hdrReferenceBitmap = hdrReferenceBitmap?.let {
-                depthBokehProcessor.applyHighQualityBokeh(
-                    context,
-                    photoId,
-                    it,
-                    metadata.focusPointX,
-                    metadata.focusPointY,
-                    aperture,
-                    BokehStyle.fromPersistedName(metadata.computationalBokehStyle),
-                    depthModel = metadata.bokehDepthModel,
-                )
+                applyCaptureBokeh(context, photoId, it, metadata)
             }
         }
 
@@ -1115,12 +1148,7 @@ class PhotoProcessor(
             var b = it
 
             metadata.computationalAperture?.let { aperture ->
-                b = depthBokehProcessor.applyHighQualityBokeh(
-                    context, photoId, b,
-                    metadata.focusPointX, metadata.focusPointY, aperture,
-                    BokehStyle.fromPersistedName(metadata.computationalBokehStyle),
-                    depthModel = metadata.bokehDepthModel,
-                )
+                b = applyCaptureBokeh(context, photoId, b, metadata)
                 if (photoId != null && b !== it) GalleryManager.saveBokehPhoto(context, photoId, b, metadata)
             }
 

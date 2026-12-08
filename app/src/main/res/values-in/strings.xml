@@ -642,4 +642,14 @@
     <string name="about_website_cam">Situs Web Kamera</string>
     <string name="about_gpl_attribution_title">Lisensi</string>
     <string name="about_gpl_attribution">Berdasarkan eszdman/PhotonCamera, dilisensikan di bawah GNU General Public License.</string>
+    <!-- Cinematic mode (rebranded Pro capture mode; append-only) -->
+    <string name="capture_mode_cinematic">Sinematik</string>
+    <string name="cinematic_bokeh_label">Bokeh sinematik</string>
+    <string name="cinematic_bokeh_description">Blur latar gaya lensa yang dirender langsung di viewfinder. Kualitas otomatis disesuaikan agar frame rate tetap mulus.</string>
+    <string name="cinematic_bokeh_quality_normal">Kualitas normal</string>
+    <string name="cinematic_bokeh_quality_high">Kualitas tinggi</string>
+    <string name="cinematic_bokeh_processing">Merender bokeh sinematik…</string>
+    <string name="cinematic_bokeh_unavailable">Bokeh sinematik tidak tersedia di lensa ini</string>
+    <string name="cinematic_fps_default_applied">Tampilan sinematik: 24 fps diterapkan</string>
+    <string name="cinematic_stabilizer_auto_enabled">Stabilizer sinematik: gyro EIS aktif (Normal)</string>
 </resources>

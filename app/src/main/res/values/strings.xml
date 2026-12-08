@@ -1663,4 +1663,14 @@
     <string name="about_website_cam">Camera Website</string>
     <string name="about_gpl_attribution_title">License</string>
     <string name="about_gpl_attribution">Based on eszdman/PhotonCamera, licensed under the GNU General Public License.</string>
+    <!-- Cinematic mode (rebranded Pro capture mode; append-only) -->
+    <string name="capture_mode_cinematic">Cinematic</string>
+    <string name="cinematic_bokeh_label">Cinematic bokeh</string>
+    <string name="cinematic_bokeh_description">Lens-style background defocus rendered live in the viewfinder. Quality auto-adjusts to keep the frame rate smooth.</string>
+    <string name="cinematic_bokeh_quality_normal">Normal quality</string>
+    <string name="cinematic_bokeh_quality_high">High quality</string>
+    <string name="cinematic_bokeh_processing">Rendering cinematic bokeh…</string>
+    <string name="cinematic_bokeh_unavailable">Cinematic bokeh unavailable on this lens</string>
+    <string name="cinematic_fps_default_applied">Cinematic look: 24 fps applied</string>
+    <string name="cinematic_stabilizer_auto_enabled">Cinematic stabilizer: gyro EIS on (Normal)</string>
 </resources>

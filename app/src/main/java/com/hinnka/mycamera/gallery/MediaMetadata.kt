@@ -154,6 +154,10 @@ data class MediaMetadata(
     val bokehDepthModel: DepthModel
         get() = DepthModel.fromPersistedName(computationalDepthModel)
 
+    /** Set at capture when Cinematic mode rendered the bokeh with the software path. */
+    val cinematicBokeh: Boolean
+        get() = customProperties["cinematic_bokeh"] == "1"
+
     internal fun hasSameBokehSettings(other: MediaMetadata): Boolean =
         computationalAperture == other.computationalAperture &&
             computationalBokehStyle == other.computationalBokehStyle &&

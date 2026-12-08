@@ -159,6 +159,14 @@ class UserPreferences internal constructor(
     /** Real-time gyro EIS (Fase 2) active while recording video. */
     var gyroVideoEisEnabled by bool("gyro_video_eis_enabled", false)
 
+    // ---- Cinematic mode (rebranded Pro) ----
+    /** Live bokeh active while Cinematic mode is selected. */
+    var cinematicBokehEnabled by bool("cinematic_bokeh_enabled", true)
+    /** Set when the user changes the fps while in Cinematic mode; stops re-applying the 24 fps default. */
+    var cinematicFpsUserAdjusted by bool("cinematic_fps_user_adjusted", false)
+    /** Set when the user changes stabilizer settings in Cinematic mode; stops re-applying gyro EIS defaults. */
+    var cinematicEisUserAdjusted by bool("cinematic_eis_user_adjusted", false)
+
     /**
      * Experimental OEM vendor EIS keys (Qualcomm/Samsung/OPPO/... , default OFF).
      * Mutually exclusive with gyro EIS: only one stabilizer may be active.

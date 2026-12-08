@@ -655,7 +655,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             (1_000L + EYE_FOCUS_MAX_AF_TRIGGER_FPS - 1L) / EYE_FOCUS_MAX_AF_TRIGGER_FPS
         private const val EYE_FOCUS_REFRESH_INTERVAL_MS = 1_800L
         private const val EYE_FOCUS_RETRY_INTERVAL_MS = 1_200L
-        private const val GYRO_PREFS = "gyro_logging"
+        /** Default simulated aperture driving cinematic bokeh strength (f/2.0 look). */
+    private const val CINEMATIC_BOKEH_APERTURE = 2.0f
+
+    private const val GYRO_PREFS = "gyro_logging"
         private const val HDR_PREFS = "smart_hdr_capture"
         private const val HDR_MODE_KEY = "smart_hdr_mode"
         private const val DETAIL_ENHANCEMENT_KEY = "detail_enhancement_enabled"
@@ -819,6 +822,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val livePhotoRecorder get() = cameraController.livePhotoRecorder
     val realtimeStabilizationCoordinator get() = cameraController.realtimeStabilizationCoordinator
     val previewYuvChannel get() = cameraController.previewYuvChannel
+    /** Cinematic bokeh pipeline exposed for the viewfinder overlay. */
+    val cinematicBokehController: com.hinnka.mycamera.processor.CinematicBokehController
+        get() = cameraController.cinematicBokeh
+
+    /** Toggles live cinematic bokeh (persisted so it survives restarts). */
+    fun setCinematicBokehEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.update { cinematicBokehEnabled = enabled }
+        }
+        cameraController.cinematicBokeh.setEnabled(
+            enabled && state.value.isProfessionalMode,
+        )
+    }
     val sharedEisRgbFrames get() = cameraController.sharedEisRgbFrames
     val isAlgorithmicStabilizationSupported: Boolean
         get() = cameraController.realtimeStabilizationCoordinator.isGyroscopeAvailable
@@ -2874,7 +2890,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val rotation = (baseRotation + orientationOffset) % 360
         val shouldMirror = lensFacing == CameraCharacteristics.LENS_FACING_FRONT &&
             settings.preferences.mirrorFrontCamera
-        val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else null
+        val cinematicBokehAperture = resolveCinematicBokehAperture(settings)
+val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else cinematicBokehAperture
 
         val rawToneMappingParameters = resolveCaptureRawToneMappingParameters(userPrefs)
         val defaultHdrEffectEnabled = defaultHdrEffectEnabled(
@@ -2910,7 +2927,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             rawExposureCompensation = userPrefs?.rawExposureCompensation ?: 0f,
             rawAutoExposure = effectiveRawAutoExposure,
             customProperties = rawProcessingMetadataProperties(userPrefs) +
-                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()),
+                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()) +
+                (if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap()),
             rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
             rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
             rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,
@@ -3915,7 +3933,44 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
             }
+            // Cinematic mode: keep the pro manual controls underneath, but apply the
+            // cinematic look defaults (24 fps, gyro EIS NORMAL, live bokeh) once.
+            val enteringCinematic = mode == CaptureMode.PHOTO && standardRaw == true
+            cinematicBokehController.setEnabled(
+                enteringCinematic && userPreferencesRepository.current.cinematicBokehEnabled,
+            )
+            if (enteringCinematic) applyCinematicDefaults()
         }
+    }
+
+    /** Cinematic defaults: FPS 24 film look + gyro EIS on NORMAL, skipped once the user overrides them. */
+    private fun applyCinematicDefaults() {
+        val prefs = userPreferencesRepository.current
+        if (!prefs.cinematicFpsUserAdjusted && prefs.videoFps != VideoFpsPreset.FPS_24) {
+            setVideoFps(VideoFpsPreset.FPS_24)
+        }
+        if (!prefs.cinematicEisUserAdjusted) {
+            val current = userPreferencesRepository.current
+            if (!current.gyroVideoEisEnabled || current.gyroEisLevel != com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel.STANDARD) {
+                viewModelScope.launch {
+                    userPreferencesRepository.update {
+                        gyroVideoEisEnabled = true
+                        // Single-stabilizer rule: gyro EIS owns stabilization in Cinematic mode.
+                        vendorEisEnabled = false
+                        gyroEisLevel = com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel.STANDARD
+                    }
+                }
+            }
+        }
+    }
+
+    /** Cinematic bokeh aperture used when the user has not chosen a virtual aperture. */
+    private fun resolveCinematicBokehAperture(settings: CaptureSettingsSnapshot): Float? {
+        val prefs = userPreferencesRepository.current
+        if (!prefs.cinematicBokehEnabled) return null
+        if (!settings.state.isProfessionalMode) return null
+        if (settings.state.captureMode != CaptureMode.PHOTO) return null
+        return CINEMATIC_BOKEH_APERTURE
     }
 
     fun setVideoResolution(resolution: VideoResolutionPreset) {
@@ -3935,6 +3990,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setVideoFps(fps: VideoFpsPreset) {
         cameraController.setVideoFps(fps)
+        cameraController.cinematicBokeh.targetFps = fps.fps
+        if (state.value.isProfessionalMode) {
+            viewModelScope.launch {
+                userPreferencesRepository.update { cinematicFpsUserAdjusted = true }
+            }
+        }
         reopenCamera()
         viewModelScope.launch {
             userPreferencesRepository.update {
@@ -3968,6 +4029,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 gyroVideoEisEnabled = enabled
                 // Single-stabilizer rule: enabling gyro EIS turns vendor EIS off.
                 if (enabled) vendorEisEnabled = false
+                if (state.value.isProfessionalMode) cinematicEisUserAdjusted = true
             }
         }
     }
@@ -3976,7 +4038,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun setGyroEisLevel(level: com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel) {
         if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
         viewModelScope.launch {
-            userPreferencesRepository.update { gyroEisLevel = level }
+            userPreferencesRepository.update {
+                gyroEisLevel = level
+                if (state.value.isProfessionalMode) cinematicEisUserAdjusted = true
+            }
         }
     }
 
@@ -5628,7 +5693,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             val shouldMirror = lensFacing == CameraCharacteristics.LENS_FACING_FRONT &&
                     settings.preferences.mirrorFrontCamera
 
-            val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else null
+            val cinematicBokehAperture = resolveCinematicBokehAperture(settings)
+val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else cinematicBokehAperture
             val baselineTarget = if (isRawCapture) {
                 BaselineColorCorrectionTarget.RAW
             } else {
@@ -5655,6 +5721,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             // 创建统一的 PhotoMetadata，包含编辑配置和拍摄信息
             val metadata = MediaMetadata(
                 lutId = lutIdToSave,
+                customProperties = if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 frameId = frameIdToSave,
                 colorRecipeParams = settings.recipe,
                 photoColorRecipeEdits = settings.photoColorRecipeEdits,
@@ -6050,7 +6117,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else null
+            val cinematicBokehAperture = resolveCinematicBokehAperture(settings)
+val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else cinematicBokehAperture
             val baselineTarget = if (isRawStack) {
                 BaselineColorCorrectionTarget.RAW
             } else {
@@ -6073,6 +6141,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             // 创建统一的 PhotoMetadata，包含编辑配置和拍摄信息
             val metadata = MediaMetadata(
                 lutId = lutIdToSave,
+                customProperties = if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap(),
                 frameId = frameIdToSave,
                 colorRecipeParams = settings.recipe,
                 photoColorRecipeEdits = settings.photoColorRecipeEdits,
@@ -6389,7 +6458,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val shouldMirror = lensFacing == CameraCharacteristics.LENS_FACING_FRONT &&
                 settings.preferences.mirrorFrontCamera
 
-        val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else null
+        val cinematicBokehAperture = resolveCinematicBokehAperture(settings)
+val aperture = if (settings.state.isVirtualApertureEnabled) settings.state.virtualAperture else cinematicBokehAperture
         val baselineTarget = if (isRawCapture) {
             BaselineColorCorrectionTarget.RAW
         } else {
@@ -6428,7 +6498,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             rawExposureCompensation = userPrefs?.rawExposureCompensation ?: 0f,
             rawAutoExposure = effectiveRawAutoExposure,
             customProperties = rawProcessingMetadataProperties(userPrefs) +
-                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()),
+                (settings.gyroWarpPose?.toCustomProperties() ?: emptyMap()) +
+                (if (cinematicBokehAperture != null) mapOf("cinematic_bokeh" to "1") else emptyMap()),
             rawHighlightsAdjustment = userPrefs?.rawHighlightsAdjustment ?: 0f,
             rawShadowsAdjustment = userPrefs?.rawShadowsAdjustment ?: 0f,
             rawBlackPointCorrection = userPrefs?.rawBlackPointCorrection ?: 0f,

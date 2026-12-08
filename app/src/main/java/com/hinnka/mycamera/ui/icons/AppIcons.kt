@@ -11,6 +11,53 @@ import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
 
 object AppIcons {
+    /** Film clapperboard icon for the Cinematic capture mode, stroke-based on the 24 dp grid. */
+    val Cinematic: ImageVector
+        get() {
+            _cinematic?.let { return it }
+            return ImageVector.Builder(
+                name = "AppIcons.Cinematic",
+                defaultWidth = 24f.dp,
+                defaultHeight = 24f.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                val strokeCap = StrokeCap.Round
+                val strokeJoin = StrokeJoin.Round
+                // Clapperboard body + hinge
+                addPath(
+                    pathData = addPathNodes(
+                        "M3,9h18 " +
+                            "M3,9v10a1,1 0,0 0,1 1h16a1,1 0,0 0,1 -1v-10 " +
+                            "M4,9 L3.2,5.2a1,1 0,0 1,0.8 -1.2l14.8,0a1,1 0,0 1,1 0.8l0.8,4.2 " +
+                            "M3,4l18,5"
+                    ),
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.7f,
+                    strokeLineCap = strokeCap,
+                    strokeLineJoin = strokeJoin,
+                )
+                // Clapper stripes
+                addPath(
+                    pathData = addPathNodes(
+                        "M8,3.9 L6.6,8.7 " +
+                            "M13,5.2 L11.6,9 " +
+                            "M18,6.5 L16.6,9.3"
+                    ),
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 1.4f,
+                    strokeLineCap = strokeCap,
+                    strokeLineJoin = strokeJoin,
+                )
+            }.build().also {
+                _cinematic = it
+            }
+        }
+
+    private var _cinematic: ImageVector? = null
+
     val Block: ImageVector
         get() {
             _block?.let { return it }

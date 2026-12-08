@@ -4,6 +4,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -1781,6 +1784,13 @@ fun CameraScreen(
 
                     LensSwitchTransitionOverlay(lensSwitchTransition, Modifier.fillMaxSize())
 
+                    // Cinematic live bokeh: drawn over the viewfinder as a plain
+                    // ImageView, so frame pushes never recompose the UI tree.
+                    CinematicBokehOverlay(
+                        controller = viewModel.cinematicBokehController,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     if (modeSwipeState.active) {
                         ModeSwipeOverlay(
                             state = modeSwipeState,
@@ -3186,6 +3196,7 @@ private fun CaptureModeSwitcher(
             modes.forEachIndexed { index, mode ->
                 ModeSwitcherItem(
                     label = stringResource(mode.labelRes),
+                    icon = if (mode == CameraShootingMode.PROFESSIONAL) AppIcons.Cinematic else null,
                     selected = mode == shootingMode,
                     enabled = isSelectable(mode),
                     onClick = { currentOnModeSelected(mode) },
@@ -3204,7 +3215,8 @@ private const val ModeSwitcherSettleTimeoutMillis = 1500L
 
 private val CameraShootingMode.labelRes: Int
     get() = when (this) {
-        CameraShootingMode.PROFESSIONAL -> R.string.capture_mode_professional
+        // Cinematic rebrand of the manual "Pro" mode; controls stay pro (ISO/shutter/focus/WB).
+        CameraShootingMode.PROFESSIONAL -> R.string.capture_mode_cinematic
         CameraShootingMode.PHOTO -> R.string.capture_mode_photo
         CameraShootingMode.ULTRA_HIGH_RESOLUTION -> R.string.capture_mode_ultra_high_resolution
         CameraShootingMode.VIDEO -> R.string.capture_mode_video
@@ -3217,6 +3229,7 @@ private fun ModeSwitcherItem(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
 ) {
     // The selected mode carries the capsule that used to frame the whole switcher.
     val capsuleBackground by animateColorAsState(
@@ -3250,14 +3263,24 @@ private fun ModeSwitcherItem(
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 12.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            icon?.let {
+                Icon(
+                    imageVector = it,
+                    contentDescription = null,
+                    tint = textColor,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
     }
 }
 

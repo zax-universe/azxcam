@@ -53,6 +53,7 @@ import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.processor.MgcRawMaxMode
 import com.hinnka.mycamera.stabilization.ExternalLensStabilizationConfig
 import com.hinnka.mycamera.stabilization.RealtimeStabilizationCoordinator
+import com.hinnka.mycamera.processor.CinematicBokehController
 import com.hinnka.mycamera.stabilization.StabilizationImageReader
 import com.hinnka.mycamera.stabilization.normalizeStabilizationLookahead
 import com.hinnka.mycamera.stabilization.normalizeStabilizationStrength
@@ -124,6 +125,10 @@ class Camera2Controller(private val context: Context) {
         private const val PRECAPTURE_TIMEOUT_MS = 3_000L
         private const val PRECAPTURE_MAX_WAIT_FRAMES = 60L
         private const val MULTI_FRAME_TORCH_WARMUP_TIMEOUT_MS = 2_000L
+
+        /** Cinematic pre-flash: short blink; metering is capped so the viewfinder blink stays minimal. */
+        private const val PRE_FLASH_METERING_TIMEOUT_MS = 900L
+        private const val PRE_FLASH_METERING_MAX_FRAMES = 30L
         private const val EIS_PLUS_INPUT_WATCHDOG_MS = 2_000L
         private const val OPTICAL_FRAME_HISTORY = 128
         private const val OPPO_SUPER_STABILIZATION_REAR_SESSION_MODE = 0x8028
@@ -196,6 +201,8 @@ class Camera2Controller(private val context: Context) {
     )
 
     private enum class StillFlashPhase {
+        /** Cinematic double-blink: slow torch pre-flash for metering before the main flash. */
+        PRE_FLASH_METERING,
         APPLYING_SESSION,
         WAITING_AF_CONVERGENCE,
         WAITING_AE_AF,
@@ -219,6 +226,10 @@ class Camera2Controller(private val context: Context) {
         var lastResult: TotalCaptureResult? = null,
         var aeReady: Boolean = false,
         var afReady: Boolean = false,
+        /** True while the torch pre-flash is lit (metering phase). */
+        var torchActive: Boolean = false,
+        /** iPhone-style live-photo behaviour: keep the torch lit through capture so it is recorded. */
+        val keepTorchThroughCapture: Boolean = false,
     )
 
     private data class MultiFrameTorchWarmupRequestTag(
@@ -290,6 +301,9 @@ class Camera2Controller(private val context: Context) {
     private var previewYuvReader: StabilizationImageReader? = null
     private var videoPreviewSurfaceSize: Size? = null
     val previewYuvChannel = PreviewYuvFrameChannel()
+
+    /** Cinematic mode bokeh pipeline (dual-path; preview + capture). */
+    val cinematicBokeh = CinematicBokehController(context.applicationContext)
     private var imageReader: ImageReader? = null
     val previewRawChannel = PreviewRawFrameChannel()
     private var rawPreviewReader: ImageReader? = null
@@ -1820,6 +1834,26 @@ class Camera2Controller(private val context: Context) {
                 "flash=${result.get(CaptureResult.FLASH_STATE)}",
         )
         when (pending.phase) {
+            StillFlashPhase.PRE_FLASH_METERING -> {
+                // Metering done once AE converged or reports flash required under
+                // the torch; then the blink ends (torch off) unless live photo
+                // keeps it lit for the recorded clip.
+                val meteringDone = aeState == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
+                    aeState == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED ||
+                    aeState == null
+                if (meteringDone) {
+                    pending.aeReady = aeState == null
+                    pending.torchActive = pending.keepTorchThroughCapture
+                    val continuousAf = pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
+                        pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                    submitStillFlashPhase(
+                        pending,
+                        if (pending.triggerAf && continuousAf) StillFlashPhase.WAITING_AF_CONVERGENCE
+                        else StillFlashPhase.WAITING_AE_AF,
+                    )
+                    return
+                }
+            }
             StillFlashPhase.APPLYING_SESSION -> {
                 val flashMode = result.get(CaptureResult.FLASH_MODE)
                 if (aeMode == request.get(CaptureRequest.CONTROL_AE_MODE) &&
@@ -1867,7 +1901,10 @@ class Camera2Controller(private val context: Context) {
                 }
             }
         }
-        if (result.frameNumber - pending.firstResultFrameNumber!! > PRECAPTURE_MAX_WAIT_FRAMES) {
+        val maxFrames =
+            if (pending.phase == StillFlashPhase.PRE_FLASH_METERING) PRE_FLASH_METERING_MAX_FRAMES
+            else PRECAPTURE_MAX_WAIT_FRAMES
+        if (result.frameNumber - pending.firstResultFrameNumber!! > maxFrames) {
             onStillFlashPhaseTimeout(pending, "frame limit")
         }
     }
@@ -1900,7 +1937,9 @@ class Camera2Controller(private val context: Context) {
         pending: StillFlashPrecapture,
         isTrigger: Boolean,
     ): CaptureRequest {
-        val triggerAe = isTrigger && pending.phase == StillFlashPhase.WAITING_AE_AF
+        val triggerAe = isTrigger &&
+            (pending.phase == StillFlashPhase.WAITING_AE_AF ||
+                pending.phase == StillFlashPhase.PRE_FLASH_METERING)
         return createPhotoPreparationRequestBuilder(device).apply {
             applyBaseCameraSettings(
                 builder = this,
@@ -1928,6 +1967,15 @@ class Camera2Controller(private val context: Context) {
             previewRequestBuilder?.let { preview ->
                 preview.get(CaptureRequest.CONTROL_AF_REGIONS)?.let { set(CaptureRequest.CONTROL_AF_REGIONS, it) }
                 preview.get(CaptureRequest.CONTROL_AE_REGIONS)?.let { set(CaptureRequest.CONTROL_AE_REGIONS, it) }
+            }
+            if (pending.torchActive) {
+                // Pre-flash: torch lit with plain AE (torch is invalid together with
+                // ON_ALWAYS_FLASH), so AE meters the torch-lit scene for the main flash.
+                set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH)
+                set(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    resolveSupportedAeMode(CaptureRequest.CONTROL_AE_MODE_ON),
+                )
             }
             setTag(StillFlashRequestTag(pending.generation, pending.phase, isTrigger))
         }.build()
@@ -1964,7 +2012,10 @@ class Camera2Controller(private val context: Context) {
                 }
             }
             precaptureTimeoutRunnable = timeout
-            handler.postDelayed(timeout, PRECAPTURE_TIMEOUT_MS)
+            val timeoutMs =
+                if (phase == StillFlashPhase.PRE_FLASH_METERING) PRE_FLASH_METERING_TIMEOUT_MS
+                else PRECAPTURE_TIMEOUT_MS
+            handler.postDelayed(timeout, timeoutMs)
             PLog.i(TAG, "Still flash phase submitted: generation=${pending.generation} phase=$phase " +
                 "afMode=${pending.afMode} triggerAf=${pending.triggerAf} " +
                 "aeMode=${repeating.get(CaptureRequest.CONTROL_AE_MODE)} " +
@@ -1983,6 +2034,17 @@ class Camera2Controller(private val context: Context) {
             return
         }
         when (pending.phase) {
+            StillFlashPhase.PRE_FLASH_METERING -> {
+                // The blink must stay short: proceed with whatever metering we have.
+                pending.torchActive = pending.keepTorchThroughCapture
+                val continuousAf = pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
+                    pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                submitStillFlashPhase(
+                    pending,
+                    if (pending.triggerAf && continuousAf) StillFlashPhase.WAITING_AF_CONVERGENCE
+                    else StillFlashPhase.WAITING_AE_AF,
+                )
+            }
             StillFlashPhase.APPLYING_SESSION -> abortStillFlashPrecapture("flash session did not apply")
             StillFlashPhase.WAITING_AF_CONVERGENCE -> submitStillFlashPhase(pending, StillFlashPhase.WAITING_AE_AF)
             StillFlashPhase.WAITING_AE_AF -> completePrecapture(pending.lastResult, reason)
@@ -2322,8 +2384,27 @@ class Camera2Controller(private val context: Context) {
         }
         isCaptureFocusFrozen = true
         previewModifiedForCapture = true
-        submitStillFlashPhase(pending, StillFlashPhase.APPLYING_SESSION)
+        // Cinematic double-blink flash (iPhone style): a brief torch pre-flash
+        // meters the scene first (slower), then the main flash fires fast and
+        // in sync with the capture in the phases below. Live Photo keeps the
+        // torch lit through the capture so the flash is recorded in the clip.
+        val usePreFlash = state.captureMode == CaptureMode.PHOTO &&
+            state.flashMode == CameraMetadata.FLASH_MODE_SINGLE &&
+            isFlashSupported &&
+            isTorchSupported() &&
+            usesCameraAutoExposure(state)
+        if (usePreFlash) {
+            pending.torchActive = true
+            pending.keepTorchThroughCapture = state.isLivePhotoEnabled
+            submitStillFlashPhase(pending, StillFlashPhase.PRE_FLASH_METERING)
+        } else {
+            submitStillFlashPhase(pending, StillFlashPhase.APPLYING_SESSION)
+        }
     }
+
+    /** Torch (pre-flash) support: FLASH_MODE_TORCH is legal with plain AE. */
+    private fun isTorchSupported(): Boolean =
+        isCaptureRequestKeyAvailable(CaptureRequest.FLASH_MODE.name)
 
     // ==================== 初始化 ====================
 
@@ -2698,6 +2779,8 @@ class Camera2Controller(private val context: Context) {
                             // Retain before publishing: preview may immediately consume and close its lease.
                             if (recordYuv) videoRecorder.submitYuvFrame(image.retain())
                             previewYuvChannel.publish(image)
+                            // Cinematic bokeh preview takes its own lease; never blocks the reader.
+                            if (cinematicBokeh.enabled) cinematicBokeh.submitFrame(image.retain())
                         }
                     }
                     if (!fifo) break
@@ -3092,6 +3175,7 @@ class Camera2Controller(private val context: Context) {
             try {
                 val openCharacteristics = getCameraCharacteristicsCached(openCameraId)
                 cacheActiveCameraCharacteristics(openCameraId, openCharacteristics)
+                cinematicBokeh.onCameraCharacteristics(openCharacteristics)
                 availableCaptureRequestKeyNames = loadAvailableCaptureRequestKeyNames(openCharacteristics)
 
                 // 缓存固定属性（传感器方向、镜头朝向、硬件级别）
