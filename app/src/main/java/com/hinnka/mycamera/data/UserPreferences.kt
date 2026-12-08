@@ -191,6 +191,23 @@ class UserPreferences internal constructor(
      * auto-inactive on devices with vendor OIS or vendor preview stabilization.
      */
     var stabilizedPreviewEnabled by bool("stabilized_preview_enabled", false)
+
+    // ---- Video FPS mode (FPS AUTO): applied to preview & video sessions by Camera2Controller ----
+    // AUTO picks the best AE fps range advertised by the system (prefer exact [30,30],
+    // else the highest stable fixed range). The legacy VideoFpsPreset pref is kept as-is.
+    var videoFpsMode by enum("video_fps_mode", com.hinnka.mycamera.data.VideoFpsMode.AUTO)
+
+    // ---- Live Photo motion clip encoder prefs ----
+    /** MediaFormat KEY_FRAME_RATE for the Live Photo motion clip. */
+    var livePhotoFps by int("live_photo_fps", 30, normalize = { it.coerceIn(24, 60) })
+
+    /**
+     * Live Photo motion clip resolution: FOLLOW_VIDEO keeps the incoming preview
+     * frame size (existing behaviour); HD_720P / FHD_1080P downscale (never
+     * upscale) via the encoder render target.
+     */
+    var livePhotoResolution by enum("live_photo_resolution", com.hinnka.mycamera.data.LivePhotoResolutionMode.FOLLOW_VIDEO)
+
     var rawCaptureFormat by enum("raw_capture_format", RawCaptureFormat.AUTO)
     var rawPreviewStream by enum("raw_preview_stream", RawPreviewStream.deviceDefault)
     var videoCodec by enum("video_codec", com.hinnka.mycamera.video.VideoCodec.H264)
@@ -1032,4 +1049,19 @@ internal object PreferenceKeys {
     val PREFERRED_MACRO_CAMERA_ID = stringPreferencesKey("preferred_macro_camera_id")
     val LOGICAL_CAMERA_BINDING_WHITELIST = stringPreferencesKey("logical_camera_binding_whitelist")
     val HIDDEN_FOCAL_LENGTHS = stringPreferencesKey("hidden_focal_lengths")
+}
+
+/** FPS mode applied to video sessions by Camera2Controller (preview & video). */
+enum class VideoFpsMode {
+    /** Best range supported by the system: [30,30] first, else the highest stable fixed range. */
+    AUTO,
+    FPS_30,
+    FPS_60
+}
+
+/** Live Photo motion clip resolution mode. */
+enum class LivePhotoResolutionMode {
+    FOLLOW_VIDEO,
+    HD_720P,
+    FHD_1080P
 }

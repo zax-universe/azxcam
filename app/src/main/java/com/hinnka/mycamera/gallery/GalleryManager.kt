@@ -2816,6 +2816,31 @@ object GalleryManager {
         return true
     }
 
+    /**
+     * Runs a heavy photo-processing block on [Dispatchers.Default] with a
+     * background thread priority while a Live Photo is recording, so the JPEG
+     * / YUV pipeline (900-1400 ms) never starves the GL render thread and the
+     * preview does not drop to 6-15 fps during capture.
+     */
+    private suspend fun <T> withLivePhotoAwarePriority(block: () -> T): T =
+        withContext(Dispatchers.Default) {
+            val livePhotoActive = com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoRecording
+            if (livePhotoActive) {
+                android.os.Process.setThreadPriority(
+                    android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE
+                )
+            }
+            try {
+                block()
+            } finally {
+                if (livePhotoActive) {
+                    android.os.Process.setThreadPriority(
+                        android.os.Process.THREAD_PRIORITY_DEFAULT
+                    )
+                }
+            }
+        }
+
     suspend fun saveYuvPhoto(
         context: Context,
         photoId: String,
@@ -2845,7 +2870,9 @@ object GalleryManager {
             var processedPreview: Bitmap? = null
             val nativeProcessElapsed = measureTimeMillis {
                 processedPreview = image.use {
-                    YuvProcessor.processAndToBitmap(it.image, aspectRatio, rotation)
+                    withLivePhotoAwarePriority {
+                        YuvProcessor.processAndToBitmap(it.image, aspectRatio, rotation)
+                    }
                 }
             }
             PLog.d(TAG, "saveYuvPhoto processAndToBitmap took ${nativeProcessElapsed}ms, success=${processedPreview != null}")
@@ -3609,7 +3636,9 @@ object GalleryManager {
             val sessionDir = getMultipleExposureSessionDir(context, sessionId, true)
             val frameFile = File(sessionDir, String.format(Locale.US, "frame_%02d.jpg", frameIndex))
             val previewBitmap = image.use {
-                YuvProcessor.processAndToBitmap(it.image, aspectRatio, rotation)
+                withLivePhotoAwarePriority {
+                    YuvProcessor.processAndToBitmap(it.image, aspectRatio, rotation)
+                }
             }
             val finalBitmap = if (shouldMirror) {
                 BitmapUtils.flipHorizontal(previewBitmap)

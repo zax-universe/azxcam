@@ -350,6 +350,9 @@ class StabilizationEngine private constructor(
     private var lastSampleNs = 0L
 
     /** Tracks the delivered sensor rate over 1 s windows (diagnostics + verification). */
+    private var rateLogWindows = 0
+    private var lastLoggedRateHz = 0f
+
     private fun trackSampleRate(tNs: Long) {
         if (rateWindowStartNs == 0L) {
             rateWindowStartNs = tNs
@@ -362,11 +365,20 @@ class StabilizationEngine private constructor(
             val hz = rateWindowSamples * 1_000_000_000f / windowNs
             measuredSampleRateHz = if (measuredSampleRateHz <= 0f) hz
             else measuredSampleRateHz + (hz - measuredSampleRateHz) * 0.5f
-            PLog.i(
-                TAG,
-                "sensor rate: " + "%.0f Hz".format(measuredSampleRateHz) +
-                    " (tier=$orientationTier sensor=${primarySensorName})",
-            )
+            // Log anti-spam: only when the rate moved >10% since the last log,
+            // or once every 10 windows (10 s) as a heartbeat. Zero-alloc.
+            rateLogWindows++
+            val changed = lastLoggedRateHz <= 0f ||
+                kotlin.math.abs(hz - lastLoggedRateHz) > lastLoggedRateHz * 0.1f
+            if (changed || rateLogWindows >= 10) {
+                PLog.i(
+                    TAG,
+                    "sensor rate: " + "%.0f Hz".format(measuredSampleRateHz) +
+                        " (tier=$orientationTier sensor=${primarySensorName})",
+                )
+                lastLoggedRateHz = measuredSampleRateHz
+                rateLogWindows = 0
+            }
             rateWindowStartNs = tNs
             rateWindowSamples = 0
         }
@@ -537,7 +549,7 @@ class StabilizationEngine private constructor(
     /** Applies a user-facing stabilization tier (see [GyroEisLevel]). */
     fun setLevel(level: GyroEisLevel) {
         strength = level.strength.coerceIn(0f, 1f)
-        cropScale = level.cropScale.coerceIn(1.02f, 1.6f)
+        cropScale = level.cropScale.coerceIn(1.02f, 2.0f)
         tauBase = level.tauBase.coerceIn(0.06f, 2f)
         levelName = level.name
     }

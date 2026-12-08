@@ -441,24 +441,28 @@ class VideoRecorder(
     private fun resolveGyroEisLevel(): GyroEisLevel? {
         requestedHorizonLockMode = HorizonLockMode.OFF
         requestedVendorEisDualMode = false
-        if (requestedEnhancedStabilization) return null
+        if (requestedEnhancedStabilization) {
+            PLog.i("GyroEis", "gyro EIS OFF for this recording: reason=EIS+ (enhanced) owns the pipeline")
+            return null
+        }
         return try {
             val prefs = ContentRepository.getInstance(context).userPreferencesRepository.current
-            if (!prefs.gyroVideoEisEnabled) return null
-            // Dual-mode integration: when the OEM/vendor EIS toggle is on, its
-            // keys are applied by Camera2Controller and (once the HAL echoes
-            // them back, see maybeUpdateVendorEisAccepted) the vendor owns
-            // translation stabilization. The gyro engine still runs, but the
-            // shared engine's vendorEisActive flag reduces it to a
-            // rotation/horizon-only warp (no double stabilization). If the
-            // HAL never accepts the vendor key, Camera2Controller flips the
-            // flag off and the GPU warp takes over fully.
+            if (!prefs.gyroVideoEisEnabled) {
+                PLog.i("GyroEis", "gyro EIS OFF for this recording: reason=gyro EIS disabled in settings")
+                return null
+            }
+            // Mutual exclusion: gyro EIS is the SINGLE stabilizer when enabled.
+            // The OEM vendor EIS dual-mode integration is removed — when the
+            // user turns gyro EIS on, Camera2Controller now zeroes the vendor
+            // keys and forces HAL video stabilization / lens OIS OFF, and the
+            // gyro warp runs FULL translation+rotation. No stacking, and no
+            // mid-recording mode flips when the vendor echo appears/disappears
+            // (the previous cause of the "flaky stabilizer").
             if (prefs.vendorEisEnabled) {
-                requestedVendorEisDualMode = true
-                PLog.i(TAG, "Gyro EIS dual-mode: vendor EIS keys applied; gyro warp runs ROTATION-ONLY")
-                val level = prefs.gyroEisLevel
-                requestedHorizonLockMode = prefs.horizonLockMode
-                return level
+                PLog.i(
+                    "GyroEis",
+                    "gyro EIS owns video: vendor EIS keys are suppressed (mutual exclusion, single stabilizer)"
+                )
             }
             if (prefs.videoStabilizationMode == VideoStabilizationMode.EIS ||
                 prefs.videoStabilizationMode == VideoStabilizationMode.ENHANCED
@@ -469,11 +473,14 @@ class VideoRecorder(
                 // gyro engine instead (never for EIS+ which requests OFF).
                 val halSilentDrop = prefs.videoStabilizationMode == VideoStabilizationMode.EIS &&
                     ContentRepository.getInstance(context).halVideoEisSilentDrop
-                if (!halSilentDrop) return null
-                PLog.i(TAG, "HAL EIS silent drop detected; gyro EIS fallback active for this session")
+                if (!halSilentDrop) {
+                    PLog.i("GyroEis", "gyro EIS OFF for this recording: reason=HAL EIS mode owns the pipeline")
+                    return null
+                }
+                PLog.i("GyroEis", "HAL EIS silent drop detected; gyro EIS fallback active for this session")
             }
             if (StabilizationEngine.isVendorOpticalStabilizationAvailable(context)) {
-                PLog.i(TAG, "Gyro EIS for recording disabled: vendor optical stabilization owns the frame")
+                PLog.i("GyroEis", "gyro EIS OFF for this recording: reason=vendor optical stabilization owns the frame")
                 requestedHorizonLockMode = HorizonLockMode.OFF
                 return null
             }
@@ -503,11 +510,11 @@ class VideoRecorder(
                 val sharedEngine = ContentRepository.getInstance(context).gyroEisEngine
                 sharedEngine.setLevel(level)
                 sharedEngine.setHorizonLockMode(requestedHorizonLockMode)
-                sharedEngine.setVendorEisActive(requestedVendorEisDualMode)
+                sharedEngine.setVendorEisActive(false)
                 PLog.i(
-                    TAG,
-                    "gyro EIS warp prepared: level=$level crop=${sharedEngine.effectiveCropScale} " +
-                        "vendorDual=$requestedVendorEisDualMode",
+                    "GyroEis",
+                    "gyro EIS ON for this recording: level=$level crop=${sharedEngine.effectiveCropScale} " +
+                        "horizon=$requestedHorizonLockMode (single stabilizer, full translation+rotation warp)"
                 )
                 GyroEisWarpPass.create(context, sharedEngine)
             } catch (e: Exception) {

@@ -137,6 +137,11 @@ class LivePhotoRecorder(
         lastEncoderPtsUs = Long.MIN_VALUE
         captureMinimumTimestampUs = null
         acceptingTorchFrames = false
+        // Reset the audio<->sensor clock calibration: each recording session
+        // re-anchors the offset (sensor clock domain vs elapsedRealtime).
+        audioClockOffsetUs = 0L
+        audioClockOffsetAnchorUs = 0L
+        audioClockCalibrated = false
         PLog.d(TAG, "Live Photo recording prepared")
     }
 
@@ -160,6 +165,46 @@ class LivePhotoRecorder(
         PLog.d(TAG, "Live Photo recording stopped")
     }
 
+    // ---- audio <-> sensor clock-domain calibration ----
+    // Audio encoder PTS live in the elapsedRealtimeNanos() domain while the
+    // video encoder PTS are camera sensor timestamps. On affected devices the
+    // two domains differ by a large (~64.5 s) constant offset, which made EVERY
+    // Live Photo come out with zero audio samples ("Audio samples exist but
+    // none match video range"). We calibrate the constant offset from preview
+    // frames (sensor ts vs elapsedRealtime taken at the same frame) and apply
+    // it to audio PTS at mux time. Zero-alloc: three primitive fields only.
+    @Volatile
+    private var audioClockOffsetUs: Long = 0L
+    @Volatile
+    private var audioClockOffsetAnchorUs: Long = 0L
+    @Volatile
+    private var audioClockCalibrated: Boolean = false
+
+    /** Called per accepted preview frame: anchor/verify the clock-domain offset. */
+    private fun maybeCalibrateAudioClock(sensorTimestampUs: Long) {
+        if (audioClockCalibrated) return
+        val nowElapsedUs = android.os.SystemClock.elapsedRealtimeNanos() / 1000
+        val candidate = sensorTimestampUs - nowElapsedUs
+        if (audioClockOffsetAnchorUs == 0L) {
+            audioClockOffsetAnchorUs = sensorTimestampUs
+            audioClockOffsetUs = candidate
+            return
+        }
+        // Second anchor (~a frame or more later): the pipeline latency shift is
+        // bounded, so a stable candidate (<=20 ms difference) is accepted.
+        if (kotlin.math.abs(candidate - audioClockOffsetUs) <= 20_000L) {
+            audioClockCalibrated = true
+            PLog.i(
+                TAG,
+                "Live Photo audio clock calibrated: offset=${audioClockOffsetUs}us " +
+                    "(sensor->elapsedRealtime domain mapping)"
+            )
+        } else {
+            // Keep the most recent candidate and re-verify on a later frame.
+            audioClockOffsetUs = candidate
+        }
+    }
+
     /**
      * 处理预览帧 (GL 线程调用)
      */
@@ -177,6 +222,8 @@ class LivePhotoRecorder(
         onFrameConsumed: (() -> Unit)? = null,
     ) {
         val timestampUs = timestampNs / 1000
+        // Cheap (primitive-only) clock-domain calibration on the GL thread.
+        if (!audioClockCalibrated) maybeCalibrateAudioClock(timestampUs)
         val frameReleased = AtomicBoolean(false)
         fun releasePendingFrame() {
             if (!frameReleased.compareAndSet(false, true)) return
@@ -321,6 +368,39 @@ class LivePhotoRecorder(
             if (w % 2 != 0) w--
             if (h % 2 != 0) h--
 
+            // User prefs for the Live Photo motion clip (fps + resolution).
+            // Resolution mode only ever downscales (never upscales) the incoming
+            // preview-sized frame; FOLLOW_VIDEO keeps the existing behaviour.
+            val prefs = try {
+                com.hinnka.mycamera.data.ContentRepository.getInstance(context)
+                    .userPreferencesRepository.current
+            } catch (e: Exception) {
+                null
+            }
+            val encoderFps = prefs?.livePhotoFps ?: frameRateHz
+            when (prefs?.livePhotoResolution) {
+                com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P -> {
+                    val short = minOf(w, h)
+                    if (short > 720) {
+                        val scale = 720f / short
+                        w = ((w * scale).toInt() / 2) * 2
+                        h = ((h * scale).toInt() / 2) * 2
+                    }
+                }
+                com.hinnka.mycamera.data.LivePhotoResolutionMode.FHD_1080P -> {
+                    val short = minOf(w, h)
+                    if (short > 1080) {
+                        val scale = 1080f / short
+                        w = ((w * scale).toInt() / 2) * 2
+                        h = ((h * scale).toInt() / 2) * 2
+                    }
+                }
+                else -> { /* FOLLOW_VIDEO */ }
+            }
+            if (encoderFps != frameRateHz || w != width || h != height) {
+                PLog.i(TAG, "Live Photo encoder prefs applied: fps=$encoderFps, output=${w}x$h (input=${width}x${height})")
+            }
+
             // Video Encoder
             val newVideoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO)
             val codecInfo = newVideoEncoder.codecInfo
@@ -337,7 +417,7 @@ class LivePhotoRecorder(
             val videoFormat = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
-                setInteger(MediaFormat.KEY_FRAME_RATE, frameRateHz)
+                setInteger(MediaFormat.KEY_FRAME_RATE, encoderFps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
                 // SmoothCam LivePreRoll parity: low-latency surface encoding.
                 setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
@@ -688,15 +768,28 @@ class LivePhotoRecorder(
                     "Still timestamp $centerTs outside Live Photo video [$finalVideoStartTs, $finalVideoEndTs]"
                 }
 
-                // 过滤出相同时间段的音频样本
+                // 过滤出相同时间段的音频样本. Audio PTS live in the
+                // elapsedRealtime domain while video PTS are sensor timestamps;
+                // map audio into the video domain with the calibrated constant
+                // offset (audioClockOffsetUs) so the ranges are comparable.
+                val audioPtsOffsetUs = audioClockOffsetUs
                 val muxAudioSamples = currentAudioSamples.filter {
-                    it.info.presentationTimeUs in finalVideoStartTs..finalVideoEndTs
+                    val mapped = it.info.presentationTimeUs + audioPtsOffsetUs
+                    mapped in finalVideoStartTs..finalVideoEndTs
+                }
+                if (audioPtsOffsetUs != 0L) {
+                    PLog.i(
+                        TAG,
+                        "Audio clock-domain mapping: audioOffsetUs=$audioPtsOffsetUs, " +
+                            "raw audio range=[${currentAudioSamples.first().info.presentationTimeUs}, " +
+                            "${currentAudioSamples.last().info.presentationTimeUs}]"
+                    )
                 }
 
                 if (muxAudioSamples.isEmpty() && !currentAudioSamples.isEmpty()) {
                     PLog.w(
                         TAG,
-                        "Audio samples exist but none match video range. Video: [$finalVideoStartTs, $finalVideoEndTs], Audio range: [${currentAudioSamples.first().info.presentationTimeUs}, ${currentAudioSamples.last().info.presentationTimeUs}]"
+                        "Audio samples exist but none match video range (after offset=$audioPtsOffsetUs). Video: [$finalVideoStartTs, $finalVideoEndTs], Audio raw range: [${currentAudioSamples.first().info.presentationTimeUs}, ${currentAudioSamples.last().info.presentationTimeUs}]"
                     )
                 }
 
@@ -710,7 +803,7 @@ class LivePhotoRecorder(
                 videoFile = outFile
 
                 // 封装 MP4
-                muxVideo(outFile, muxVideoSamples, muxAudioSamples)
+                muxVideo(outFile, muxVideoSamples, muxAudioSamples, audioPtsOffsetUs)
 
                 // 计算拍照时刻在视频中的相对时间戳
                 val presentationTimestampUs = centerTs - finalVideoStartTs
@@ -828,7 +921,8 @@ class LivePhotoRecorder(
     private fun muxVideo(
         outputFile: File,
         videoSamples: List<CircularSampleRecorder.Sample>,
-        audioSamples: List<CircularSampleRecorder.Sample>
+        audioSamples: List<CircularSampleRecorder.Sample>,
+        audioPtsOffsetUs: Long = 0L
     ) {
         val vFormat = synchronized(this) { videoFormat }
         val aFormat = synchronized(this) { audioFormat }
@@ -853,7 +947,14 @@ class LivePhotoRecorder(
             if (audioTrackIndex != -1) {
                 audioSamples.forEach { sample ->
                     val info = MediaCodec.BufferInfo()
-                    info.set(0, sample.info.size, sample.info.presentationTimeUs - baseTimeUs, sample.info.flags)
+                    // Map the audio PTS from the elapsedRealtime domain into the
+                    // video (sensor) domain with the calibrated constant offset.
+                    info.set(
+                        0,
+                        sample.info.size,
+                        sample.info.presentationTimeUs + audioPtsOffsetUs - baseTimeUs,
+                        sample.info.flags
+                    )
                     val buffer = ByteBuffer.wrap(sample.data)
                     muxer.writeSampleData(audioTrackIndex, buffer, info)
                 }

@@ -30,11 +30,17 @@ enum class GyroEisLevel(
         tauBase = 0.35f,
     ),
 
-    /** Aggressive smoothing (tauBase ~0.55 s) with a 50% crop margin (EIS 1.5x). */
+    /**
+     * Aggressive smoothing (tauBase ~0.65 s) with a 100% crop margin (EIS 2.0x).
+     * User-approved: heavy crop is acceptable as long as the result is genuinely
+     * stable — the SmoothCam margin + gain-shrink bisection still guarantees no
+     * corner ever snaps to the frame border, because the geometric margin is
+     * derived from this same cropScale (see [StabilizationEngine.geometricMargin]).
+     */
     HIGH(
         strength = 1.0f,
-        cropScale = 1.50f,
-        tauBase = 0.55f,
+        cropScale = 2.0f,
+        tauBase = 0.65f,
     );
 
     companion object {

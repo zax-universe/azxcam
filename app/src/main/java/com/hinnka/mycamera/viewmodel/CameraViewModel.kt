@@ -3920,26 +3920,27 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setVideoResolution(resolution: VideoResolutionPreset) {
         cameraController.setVideoResolution(resolution)
-        val resolvedConfig = state.value.videoConfig
         reopenCamera()
         viewModelScope.launch {
             userPreferencesRepository.update {
-                videoStabilizationMode = resolvedConfig.stabilizationMode
-                videoResolution = resolvedConfig.resolution
-                videoFps = resolvedConfig.fps
+                // Single source of truth: the user's chosen stabilization mode
+                // stays in the pref. Writing the per-session resolved mode back
+                // here made the prefs collector re-push a different mode than
+                // the live session had, causing the "Discarding stale video
+                // capabilities: requested=OIS <-> current=EIS" ping-pong.
+                videoResolution = resolution
             }
         }
     }
 
     fun setVideoFps(fps: VideoFpsPreset) {
         cameraController.setVideoFps(fps)
-        val resolvedConfig = state.value.videoConfig
         reopenCamera()
         viewModelScope.launch {
             userPreferencesRepository.update {
-                videoStabilizationMode = resolvedConfig.stabilizationMode
-                videoResolution = resolvedConfig.resolution
-                videoFps = resolvedConfig.fps
+                // Same single-source-of-truth rule as setVideoResolution: never
+                // echo the resolved stabilization mode back into the pref.
+                videoFps = fps
             }
         }
     }

@@ -3731,7 +3731,7 @@ class Camera2Controller(private val context: Context) {
     private fun getAperturePriorityShutterRange(state: CameraState): Range<Long> {
         val range = state.getManualShutterSpeedRange()
         val limit = if (state.captureMode == CaptureMode.VIDEO) {
-            1_000_000_000L / state.videoConfig.fps.fps
+            1_000_000_000L / resolveEffectiveVideoFps()
         } else {
             getMaxPreviewExposureTime(state)
         }
@@ -5640,10 +5640,70 @@ class Camera2Controller(private val context: Context) {
                 state.flashMode != CameraMetadata.FLASH_MODE_SINGLE
     }
 
+    /**
+     * True when the user picked FPS AUTO: Camera2Controller then picks the best
+     * AE fps range the system advertises instead of pinning the preset value.
+     */
+    private fun isFpsAuto(): Boolean = try {
+        ContentRepository.getInstance(context).userPreferencesRepository.current.videoFpsMode ==
+            com.hinnka.mycamera.data.VideoFpsMode.AUTO
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * FPS AUTO range selection from CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES.
+     * Priority: exact [30,30]; else the highest *stable* fixed range ([n,n])
+     * by upper bound (tie-break: higher lower bound); else the widest range by
+     * (upper, lower). Never hardcodes 30.
+     */
+    private fun resolveBestAutoFpsRange(
+        availableRanges: Array<android.util.Range<Int>>?,
+    ): android.util.Range<Int>? {
+        if (availableRanges == null || availableRanges.isEmpty()) return null
+        val fixed = availableRanges.filter { it.lower == it.upper }
+        fixed.firstOrNull { it.lower == 30 }?.let { return it }
+        val stable: List<android.util.Range<Int>> = fixed.ifEmpty { availableRanges.toList() }
+        return stable.maxWithOrNull(
+            compareBy({ it.upper }, { it.lower })
+        )
+    }
+
+    /**
+     * Effective video fps handed to the encoder / shutter math: the AUTO range
+     * upper bound when FPS AUTO is active, otherwise the selected preset.
+     */
+    private fun resolveEffectiveVideoFps(): Int {
+        if (isFpsAuto()) {
+            try {
+                val characteristics = getActiveOpenCameraCharacteristics()
+                val ranges = characteristics?.readMetadataOrNull(
+                    CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES
+                )
+                resolveBestAutoFpsRange(ranges.orEmpty())?.let { return it.upper }
+            } catch (e: Exception) {
+                PLog.w(TAG, "FPS AUTO: failed to read ranges; falling back to preset", e)
+            }
+            return _state.value.videoConfig.fps.fps
+        }
+        return _state.value.videoConfig.fps.fps
+    }
+
     private fun applyVideoFpsRange(builder: CaptureRequest.Builder, targetFps: Int) {
         val characteristics = getActiveOpenCameraCharacteristics() ?: return
         val availableRanges =
             characteristics.readMetadataOrNull(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: return
+
+        // FPS AUTO: apply the best system-advertised range directly (no forcing).
+        if (isFpsAuto()) {
+            val autoRange = resolveBestAutoFpsRange(availableRanges)
+            if (autoRange != null) {
+                builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, autoRange)
+            } else {
+                PLog.w(TAG, "FPS AUTO: no AE fps ranges advertised; request left at template default")
+            }
+            return
+        }
 
         // 寻找完全匹配的固定帧率区间，例如 [60, 60]
         val exactRange = availableRanges.firstOrNull { it.lower == targetFps && it.upper == targetFps }
@@ -5862,9 +5922,9 @@ class Camera2Controller(private val context: Context) {
             if (isCapture && eisCropScale > 1f) {
                 PLog.i(
                     TAG,
-                    "Still-capture EIS crop: previewZoom=$requestedRatio eisCrop=%.2f " +
-                        "captureZoom=$combinedRatio (sensor crop matches stabilized preview)"
-                        .format(eisCropScale)
+                    "Still-capture EIS crop: previewZoom=$requestedRatio eisCrop=" +
+                        "%.2f".format(eisCropScale) +
+                        " captureZoom=$combinedRatio (sensor crop matches stabilized preview)"
                 )
             }
 
@@ -5992,6 +6052,26 @@ class Camera2Controller(private val context: Context) {
             // OEM vendor EIS is active: exactly one stabilizer must run, so disable
             // the standard hardware stabilization pipeline (SmoothCam behavior).
             if (state.captureMode == CaptureMode.VIDEO && isVendorEisEnabled()) {
+                if (isCaptureRequestKeyAvailable(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE.name)) {
+                    builder.set(
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                        CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+                    )
+                }
+                if (isCaptureRequestKeyAvailable(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE.name)) {
+                    builder.set(
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF,
+                    )
+                }
+                applyOisDataMode(builder, false)
+                return
+            }
+            // Mutual exclusion: when the app-level gyro EIS owns the video
+            // pipeline, exactly ONE stabilizer may run — force HAL video
+            // stabilization, lens OIS and OIS data OFF (vendor keys are zeroed
+            // in [applyVendorEisKeys]). Decision logged per session change.
+            if (state.captureMode == CaptureMode.VIDEO && isGyroEisActiveForVideo()) {
                 if (isCaptureRequestKeyAvailable(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE.name)) {
                     builder.set(
                         CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
@@ -8211,7 +8291,7 @@ class Camera2Controller(private val context: Context) {
         val started = videoRecorder.startRecording(
             size = outputSize,
             cameraInputSize = cameraInputSize,
-            fps = _state.value.videoConfig.fps.fps,
+            fps = resolveEffectiveVideoFps(),
             bitrateMbps = _state.value.videoConfig.bitrate.bitrateMbps,
             codecMime = _state.value.videoConfig.codec.mimeType,
             colorConfig = VideoEncoderColorRequest(
@@ -8316,6 +8396,34 @@ class Camera2Controller(private val context: Context) {
         return prefs.vendorEisEnabled
     }
 
+    /**
+     * Single source of truth for "the app-level gyro EIS owns the video
+     * pipeline": mirrors [VideoRecorder.resolveGyroEisLevel] gating. When true,
+     * NO other stabilizer (HAL video stab, lens OIS, vendor keys) may run.
+     */
+    private var lastGyroEisActiveDecision: Boolean? = null
+    private fun isGyroEisActiveForVideo(): Boolean {
+        val active = try {
+            val prefs = ContentRepository.getInstance(context).userPreferencesRepository.current
+            prefs.gyroVideoEisEnabled &&
+                prefs.videoStabilizationMode != VideoStabilizationMode.EIS &&
+                prefs.videoStabilizationMode != VideoStabilizationMode.ENHANCED &&
+                !StabilizationEngine.isVendorOpticalStabilizationAvailable(context)
+        } catch (e: Exception) {
+            false
+        }
+        if (lastGyroEisActiveDecision != active) {
+            lastGyroEisActiveDecision = active
+            PLog.i(
+                "GyroEis",
+                if (active) "gyro EIS OWNS video pipeline: HAL video stabilization + lens OIS forced OFF " +
+                    "(mutual exclusion, single stabilizer)"
+                else "gyro EIS does NOT own video pipeline: HAL/vendor stabilization allowed"
+            )
+        }
+        return active
+    }
+
     /** Generic vendor EIS key discovery (SmoothCam-style), cached per camera id. */
     private fun ensureVendorEisDiscovery(): VendorEisKeys.Discovery? {
         val cameraId = getActiveOpenCameraId() ?: return null
@@ -8341,7 +8449,12 @@ class Camera2Controller(private val context: Context) {
 
     private fun applyVendorEisKeys(builder: CaptureRequest.Builder, target: String) {
         val discovery = ensureVendorEisDiscovery()
-        if (!isVendorEisEnabled()) {
+        // Feature off OR gyro EIS owns the video pipeline: after a mid-session
+        // toggle, explicitly zero known vendor EIS mode keys so the OEM pipeline
+        // does not keep stabilizing (mutual exclusion: single stabilizer).
+        if (!isVendorEisEnabled() ||
+            (_state.value.captureMode == CaptureMode.VIDEO && isGyroEisActiveForVideo())
+        ) {
             // Feature off: after a mid-session toggle, explicitly zero known vendor
             // EIS mode keys so the OEM pipeline does not keep stabilizing.
             if (vendorEisAppliedKeys.isNotEmpty()) {
@@ -8381,6 +8494,12 @@ class Camera2Controller(private val context: Context) {
     private fun maybeUpdateVendorEisAccepted(value: Boolean) {
         if (_state.value.vendorEisKeyAccepted != value) {
             _state.update { it.copy(vendorEisKeyAccepted = value) }
+            PLog.i(
+                "GyroEis",
+                "vendor EIS key echo " +
+                    (if (value) "ACCEPTED by HAL" else "LOST (no echo)") +
+                    " -> gyro warp mode updated"
+            )
         }
         // Dual-mode: drive the shared gyro engine from the HAL's actual echo —
         // vendor accepted -> gyro warp rotation-only; not accepted -> full GPU warp.
