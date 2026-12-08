@@ -122,6 +122,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.hinnka.mycamera.BuildConfig
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.data.BackupCategory
+import com.hinnka.mycamera.data.LivePhotoQualityMode
 import com.hinnka.mycamera.data.BackupManager
 import com.hinnka.mycamera.data.RawTuningConfiguration
 import com.hinnka.mycamera.data.RawTuningOverride
@@ -187,6 +188,13 @@ import com.hinnka.mycamera.utils.DeviceUtil
 import com.hinnka.mycamera.utils.CrashLogger
 import com.hinnka.mycamera.viewmodel.CameraViewModel
 import com.hinnka.mycamera.video.VideoInputMode
+import com.hinnka.mycamera.video.VideoResolutionPreset
+import com.hinnka.mycamera.video.VideoFpsPreset
+import com.hinnka.mycamera.video.VideoCodec
+import com.hinnka.mycamera.video.VideoBitratePreset
+import com.hinnka.mycamera.video.VideoLogProfile
+import com.hinnka.mycamera.video.VideoLogLutMode
+import com.hinnka.mycamera.video.VIDEO_AUDIO_INPUT_AUTO
 import com.hinnka.mycamera.video.VideoRecordingPath
 import com.hinnka.mycamera.video.VideoStabilizationMode
 import com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel
@@ -370,7 +378,9 @@ fun SettingsScreen(
     var videoEdgeLevel by rememberPreference(UserPreferences::videoEdgeLevel)
     val vendorCaptureSettingsByLens by preferenceValue { it.vendorCaptureSettingsByLens }
     val customVendorKeySettings by preferenceValue { it.customVendorKeySettings }
-    val useRaw by preferenceValue { it.useRaw }
+    var useRaw by rememberPreference(UserPreferences::useRaw)
+    var livePhotoQualityMode by rememberPreference(UserPreferences::livePhotoQualityMode)
+    var useLivePhoto by rememberPreference(UserPreferences::useLivePhoto)
     var exportDngWithRawExport by rememberPreference(UserPreferences::exportDngWithRawExport)
     var defaultFocalLength by rememberPreference(UserPreferences::defaultFocalLength)
     val customLensIds by preferenceValue { it.customLensIds }
@@ -1677,9 +1687,66 @@ fun SettingsScreen(
                         .firstOrNull { it.first == state.videoConfig.stabilizationMode }
                         ?.second
                         ?: state.videoConfig.stabilizationMode.displayName
+                    val videoAudioInputOptions by viewModel.videoAudioInputOptions.collectAsState()
+                    val audioInputLabels = buildList {
+                        add(VIDEO_AUDIO_INPUT_AUTO to stringResource(R.string.video_microphone_auto))
+                        videoAudioInputOptions.forEach { option ->
+                            add(option.id to (option.productName ?: stringResource(R.string.video_microphone_auto)))
+                        }
+                    }
+                    val resolutionLabels = VideoResolutionPreset.entries
+                        .filter { it.isAvailableFor(userPreferences.videoAspectRatio) }
+                        .map { preset ->
+                            preset to if (preset == VideoResolutionPreset.MAX) {
+                                stringResource(R.string.video_resolution_max)
+                            } else {
+                                preset.displayName
+                            }
+                        }
                     SettingsSection(
-                        title = stringResource(R.string.settings_section_video),
-                        showTitle = false
+                        title = stringResource(R.string.settings_video_group_resolution)
+                    ) {
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_resolution),
+                            description = stringResource(R.string.settings_video_resolution_description),
+                            value = resolutionLabels
+                                .firstOrNull { it.first == userPreferences.videoResolution }?.second
+                                ?: userPreferences.videoResolution.displayName,
+                            options = resolutionLabels.map { it.second },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                resolutionLabels.firstOrNull { it.second == selectedLabel }
+                                    ?.first?.let(viewModel::setVideoResolution)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_fps),
+                            description = stringResource(R.string.settings_video_fps_description),
+                            value = "${userPreferences.videoFps.fps} fps",
+                            options = VideoFpsPreset.entries.map { "${it.fps} fps" },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                VideoFpsPreset.entries
+                                    .firstOrNull { "${it.fps} fps" == selectedLabel }
+                                    ?.let(viewModel::setVideoFps)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_video_group_quality)
                     ) {
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_input_mode),
@@ -1741,12 +1808,13 @@ fun SettingsScreen(
                             onLevelSelected = { videoEdgeLevel = it },
                             enabled = videoSettingsEnabled,
                         )
+                    }
 
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.1f),
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
+                    Spacer(modifier = Modifier.height(24.dp))
 
+                    SettingsSection(
+                        title = stringResource(R.string.settings_video_group_stabilizer)
+                    ) {
                         DropdownSettingItem(
                             title = stringResource(R.string.settings_video_stabilization_default),
                             description = stringResource(
@@ -1978,10 +2046,71 @@ fun SettingsScreen(
                             enabled = viewModel.isAlgorithmicStabilizationSupported,
                             onClick = { showExternalLensStabilizationDialog = true },
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_video_group_hdr_lut)
+                    ) {
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_log_profile),
+                            description = stringResource(R.string.settings_video_log_profile_description),
+                            value = userPreferences.videoLogProfile.displayName,
+                            options = VideoLogProfile.entries.map { it.displayName },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                VideoLogProfile.entries
+                                    .firstOrNull { it.displayName == selectedLabel }
+                                    ?.let(viewModel::setVideoLogProfile)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
 
                         HorizontalDivider(
                             color = Color.White.copy(alpha = 0.1f),
-                            modifier = Modifier.padding(vertical = 8.dp)
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_log_lut_mode),
+                            description = stringResource(
+                                if (userPreferences.videoLogLutMode == VideoLogLutMode.MONITOR_ONLY) {
+                                    R.string.video_log_lut_monitor_hint
+                                } else {
+                                    R.string.video_log_lut_bake_hint
+                                }
+                            ),
+                            value = stringResource(
+                                if (userPreferences.videoLogLutMode == VideoLogLutMode.MONITOR_ONLY) {
+                                    R.string.video_log_lut_monitor_only
+                                } else {
+                                    R.string.video_log_lut_bake_in
+                                }
+                            ),
+                            options = listOf(
+                                stringResource(R.string.video_log_lut_monitor_only),
+                                stringResource(R.string.video_log_lut_bake_in),
+                            ),
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                val mode = if (
+                                    selectedLabel == stringResource(R.string.video_log_lut_bake_in)
+                                ) {
+                                    VideoLogLutMode.BAKE_IN
+                                } else {
+                                    VideoLogLutMode.MONITOR_ONLY
+                                }
+                                viewModel.setVideoLogLutMode(mode)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
 
                         SwitchSettingItem(
@@ -2013,12 +2142,85 @@ fun SettingsScreen(
                                 onClick = onVideoFilterManagementClick
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_video_group_encoder)
+                    ) {
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_codec),
+                            description = stringResource(R.string.settings_video_codec_description),
+                            value = userPreferences.videoCodec.displayName,
+                            options = VideoCodec.entries.map { it.displayName },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                VideoCodec.entries
+                                    .firstOrNull { it.displayName == selectedLabel }
+                                    ?.let { codec ->
+                                        preferencesRepository.updateAsync { this.videoCodec = codec }
+                                    }
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
 
                         HorizontalDivider(
                             color = Color.White.copy(alpha = 0.1f),
-                            modifier = Modifier.padding(vertical = 8.dp)
+                            modifier = Modifier.padding(vertical = 12.dp)
                         )
 
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_bitrate),
+                            description = stringResource(R.string.settings_video_bitrate_description),
+                            value = stringResource(
+                                R.string.video_bitrate_value,
+                                userPreferences.videoBitrate.bitrateMbps
+                            ),
+                            options = VideoBitratePreset.entries.map {
+                                stringResource(R.string.video_bitrate_value, it.bitrateMbps)
+                            },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                VideoBitratePreset.entries
+                                    .firstOrNull {
+                                        stringResource(R.string.video_bitrate_value, it.bitrateMbps) == selectedLabel
+                                    }
+                                    ?.let(viewModel::setVideoBitrate)
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        DropdownSettingItem(
+                            title = stringResource(R.string.video_microphone_title),
+                            description = stringResource(R.string.settings_video_audio_description),
+                            value = audioInputLabels
+                                .firstOrNull { it.first == userPreferences.videoAudioInputId }?.second
+                                ?: stringResource(R.string.video_microphone_auto),
+                            options = audioInputLabels.map { it.second },
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                audioInputLabels.firstOrNull { it.second == selectedLabel }
+                                    ?.first?.let { audioInputId ->
+                                        preferencesRepository.updateAsync { this.videoAudioInputId = audioInputId }
+                                    }
+                            },
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_video_group_other)
+                    ) {
                         SwitchSettingItem(
                             title = stringResource(R.string.settings_video_lock_lens),
                             description = stringResource(R.string.settings_video_lock_lens_description),
@@ -2075,8 +2277,78 @@ fun SettingsScreen(
                 SettingsPage.PHOTO_MODE -> {
                     // 照片模式设置
                     SettingsSection(
-                        title = stringResource(R.string.settings_section_photo_mode),
-                        showTitle = false
+                        title = stringResource(R.string.settings_photo_group_format)
+                    ) {
+                        SwitchSettingItem(
+                            title = stringResource(R.string.settings_use_raw),
+                            description = stringResource(R.string.settings_use_raw_description),
+                            checked = useRaw,
+                            onCheckedChange = { useRaw = it }
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        if (state.isP010Supported) {
+                            SwitchSettingItem(
+                                title = stringResource(R.string.settings_use_p010),
+                                description = stringResource(R.string.settings_use_p010_description),
+                                checked = useP010,
+                                onCheckedChange = { useP010 = it }
+                            )
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.1f),
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+
+                        if (state.isP3Supported) {
+                            SwitchSettingItem(
+                                title = stringResource(R.string.settings_use_p3_color_space),
+                                description = stringResource(R.string.settings_use_p3_color_space_description),
+                                checked = useP3ColorSpace,
+                                onCheckedChange = { viewModel.setUseP3ColorSpace(it) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_photo_group_live_photo)
+                    ) {
+                        SwitchSettingItem(
+                            title = stringResource(R.string.settings_use_live_photo),
+                            description = stringResource(R.string.settings_use_live_photo_description),
+                            checked = useLivePhoto,
+                            onCheckedChange = { useLivePhoto = it }
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        QualityLevelSetting(
+                            title = stringResource(R.string.live_photo_quality_title),
+                            description = stringResource(R.string.live_photo_quality_description),
+                            levels = listOf(
+                                LivePhotoQualityMode.QUALITY to stringResource(R.string.live_photo_quality_high),
+                                LivePhotoQualityMode.ECONOMY to stringResource(R.string.live_photo_quality_economy),
+                            ),
+                            currentLevel = livePhotoQualityMode,
+                            onLevelSelected = { livePhotoQualityMode = it },
+                            enabled = useLivePhoto,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    SettingsSection(
+                        title = stringResource(R.string.settings_photo_group_quality)
                     ) {
                         SliderSettingItem(
                             title = stringResource(R.string.settings_multi_frame_denoise_frame_count),
@@ -2156,35 +2428,6 @@ fun SettingsScreen(
                             currentLevel = edgeLevel,
                             onLevelSelected = { edgeLevel = it }
                         )
-
-                        if (state.isP010Supported) {
-                            HorizontalDivider(
-                                color = Color.White.copy(alpha = 0.1f),
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-
-                            SwitchSettingItem(
-                                title = stringResource(R.string.settings_use_p010),
-                                description = stringResource(R.string.settings_use_p010_description),
-                                checked = useP010,
-                                onCheckedChange = { useP010 = it }
-                            )
-                        }
-
-                        if (state.isP3Supported) {
-                            HorizontalDivider(
-                                color = Color.White.copy(alpha = 0.1f),
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-
-                            SwitchSettingItem(
-                                title = stringResource(R.string.settings_use_p3_color_space),
-                                description = stringResource(R.string.settings_use_p3_color_space_description),
-                                checked = useP3ColorSpace,
-                                onCheckedChange = { viewModel.setUseP3ColorSpace(it) }
-                            )
-                        }
-
                     }
                 }
 
@@ -3433,7 +3676,50 @@ private fun SettingsCategoryOverview(
         Spacer(modifier = Modifier.height(24.dp))
     }
 
-    SettingsSection(title = stringResource(R.string.settings_tab_camera)) {
+    SettingsSection(title = stringResource(R.string.settings_overview_video)) {
+        NavigationSettingItem(
+            title = stringResource(R.string.settings_section_video),
+            description = listOf(
+                stringResource(R.string.settings_video_resolution),
+                stringResource(R.string.settings_video_fps),
+                stringResource(R.string.settings_video_stabilization_default),
+                stringResource(R.string.settings_video_bitrate),
+            ).joinToString(" · "),
+            onClick = { onPageSelected(SettingsPage.VIDEO) }
+        )
+    }
+
+    Spacer(modifier = Modifier.height(24.dp))
+
+    SettingsSection(title = stringResource(R.string.settings_overview_photo)) {
+        NavigationSettingItem(
+            title = stringResource(R.string.settings_section_capture_storage),
+            description = listOf(
+                stringResource(R.string.settings_top_sheet_aspect_ratios),
+                stringResource(R.string.settings_multiple_exposure_count),
+                stringResource(R.string.settings_photo_quality),
+                stringResource(R.string.settings_auto_save),
+            ).joinToString(" · "),
+            onClick = { onPageSelected(SettingsPage.CAPTURE_STORAGE) }
+        )
+
+        SettingsCategoryDivider()
+
+        NavigationSettingItem(
+            title = stringResource(R.string.settings_section_photo_mode),
+            description = listOf(
+                stringResource(R.string.settings_use_raw),
+                stringResource(R.string.settings_use_live_photo),
+                stringResource(R.string.settings_nr_level),
+                stringResource(R.string.settings_edge_level)
+            ).joinToString(" · "),
+            onClick = { onPageSelected(SettingsPage.PHOTO_MODE) }
+        )
+    }
+
+    Spacer(modifier = Modifier.height(24.dp))
+
+    SettingsSection(title = stringResource(R.string.settings_overview_camera)) {
         NavigationSettingItem(
             title = stringResource(R.string.settings_section_assist),
             description = listOf(
@@ -3456,54 +3742,6 @@ private fun SettingsCategoryOverview(
                 stringResource(R.string.settings_add_isz_lens)
             ).joinToString(" · "),
             onClick = { onPageSelected(SettingsPage.FOCUS_LENS) }
-        )
-
-        SettingsCategoryDivider()
-
-        NavigationSettingItem(
-            title = stringResource(R.string.settings_section_capture_storage),
-            description = listOf(
-                stringResource(R.string.settings_top_sheet_aspect_ratios),
-                stringResource(R.string.settings_multiple_exposure_count),
-                stringResource(R.string.settings_photo_quality),
-                stringResource(R.string.settings_auto_save),
-                stringResource(R.string.settings_save_location)
-            ).joinToString(" · "),
-            onClick = { onPageSelected(SettingsPage.CAPTURE_STORAGE) }
-        )
-
-        SettingsCategoryDivider()
-
-        NavigationSettingItem(
-            title = stringResource(R.string.settings_section_video),
-            description = listOf(
-                stringResource(R.string.settings_nr_level),
-                stringResource(R.string.settings_edge_level),
-                stringResource(R.string.settings_separate_video_lut),
-                stringResource(R.string.settings_video_lock_lens),
-                stringResource(R.string.settings_video_lock_white_balance),
-                stringResource(
-                    R.string.settings_storage_path_title,
-                    stringResource(R.string.settings_storage_path_video_title_arg)
-                )
-            ).joinToString(" · "),
-            onClick = { onPageSelected(SettingsPage.VIDEO) }
-        )
-
-    }
-
-    Spacer(modifier = Modifier.height(24.dp))
-
-    SettingsSection(title = stringResource(R.string.imaging)) {
-        NavigationSettingItem(
-            title = stringResource(R.string.settings_section_photo_mode),
-            description = listOf(
-                stringResource(R.string.settings_multi_frame_denoise_frame_count),
-                stringResource(R.string.settings_jpg_multi_frame_denoise_output_scale),
-                stringResource(R.string.settings_nr_level),
-                stringResource(R.string.settings_edge_level)
-            ).joinToString(" · "),
-            onClick = { onPageSelected(SettingsPage.PHOTO_MODE) }
         )
 
         SettingsCategoryDivider()
@@ -3552,7 +3790,7 @@ private fun SettingsCategoryOverview(
 
     Spacer(modifier = Modifier.height(24.dp))
 
-    SettingsSection(title = stringResource(R.string.settings_tab_system)) {
+    SettingsSection(title = stringResource(R.string.settings_overview_display)) {
         NavigationSettingItem(
             title = stringResource(R.string.settings_section_interface),
             description = listOf(
@@ -3587,9 +3825,11 @@ private fun SettingsCategoryOverview(
             ).joinToString(" · "),
             onClick = { onPageSelected(SettingsPage.SYSTEM_CONTROL) }
         )
+    }
 
-        SettingsCategoryDivider()
+    Spacer(modifier = Modifier.height(24.dp))
 
+    SettingsSection(title = stringResource(R.string.settings_overview_about)) {
         NavigationSettingItem(
             title = stringResource(R.string.settings_section_data_maintenance),
             description = listOf(
