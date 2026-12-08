@@ -4,6 +4,7 @@ import com.hinnka.mycamera.ui.prefs.rememberUserPreferencesRepository
 import com.hinnka.mycamera.data.UserPreferences
 import com.hinnka.mycamera.ui.prefs.preferenceValue
 import com.hinnka.mycamera.ui.components.AppModalBottomSheet
+import com.hinnka.mycamera.ui.components.GlassScrimSurface
 
 import android.content.Context
 import android.content.Intent
@@ -381,6 +382,9 @@ fun SettingsScreen(
     var useRaw by rememberPreference(UserPreferences::useRaw)
     var livePhotoQualityMode by rememberPreference(UserPreferences::livePhotoQualityMode)
     var useLivePhoto by rememberPreference(UserPreferences::useLivePhoto)
+    var videoFpsMode by rememberPreference(UserPreferences::videoFpsMode)
+    var livePhotoFps by rememberPreference(UserPreferences::livePhotoFps)
+    var livePhotoResolution by rememberPreference(UserPreferences::livePhotoResolution)
     var exportDngWithRawExport by rememberPreference(UserPreferences::exportDngWithRawExport)
     var defaultFocalLength by rememberPreference(UserPreferences::defaultFocalLength)
     val customLensIds by preferenceValue { it.customLensIds }
@@ -1728,8 +1732,47 @@ fun SettingsScreen(
                         )
 
                         DropdownSettingItem(
+                            title = stringResource(R.string.settings_video_fps_mode),
+                            description = stringResource(R.string.settings_video_fps_mode_description),
+                            value = when (videoFpsMode) {
+                                com.hinnka.mycamera.data.VideoFpsMode.AUTO ->
+                                    stringResource(R.string.settings_video_fps_mode_auto)
+                                com.hinnka.mycamera.data.VideoFpsMode.FPS_30 ->
+                                    stringResource(R.string.settings_video_fps_mode_fps_30)
+                                com.hinnka.mycamera.data.VideoFpsMode.FPS_60 ->
+                                    stringResource(R.string.settings_video_fps_mode_fps_60)
+                            },
+                            options = listOf(
+                                stringResource(R.string.settings_video_fps_mode_auto),
+                                stringResource(R.string.settings_video_fps_mode_fps_30),
+                                stringResource(R.string.settings_video_fps_mode_fps_60),
+                            ),
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                videoFpsMode = when (selectedLabel) {
+                                    stringResource(R.string.settings_video_fps_mode_fps_30) ->
+                                        com.hinnka.mycamera.data.VideoFpsMode.FPS_30
+                                    stringResource(R.string.settings_video_fps_mode_fps_60) ->
+                                        com.hinnka.mycamera.data.VideoFpsMode.FPS_60
+                                    else -> com.hinnka.mycamera.data.VideoFpsMode.AUTO
+                                }
+                            },
+                            enabled = videoSettingsEnabled,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        DropdownSettingItem(
                             title = stringResource(R.string.settings_video_fps),
-                            description = stringResource(R.string.settings_video_fps_description),
+                            description = if (videoFpsMode == com.hinnka.mycamera.data.VideoFpsMode.AUTO) {
+                                stringResource(R.string.settings_video_fps_description)
+                            } else {
+                                stringResource(R.string.settings_video_fps_preset_disabled_hint)
+                            },
                             value = "${userPreferences.videoFps.fps} fps",
                             options = VideoFpsPreset.entries.map { "${it.fps} fps" },
                             isLoading = false,
@@ -1739,7 +1782,8 @@ fun SettingsScreen(
                                     .firstOrNull { "${it.fps} fps" == selectedLabel }
                                     ?.let(viewModel::setVideoFps)
                             },
-                            enabled = videoSettingsEnabled,
+                            enabled = videoSettingsEnabled &&
+                                videoFpsMode == com.hinnka.mycamera.data.VideoFpsMode.AUTO,
                         )
                     }
 
@@ -2341,6 +2385,57 @@ fun SettingsScreen(
                             ),
                             currentLevel = livePhotoQualityMode,
                             onLevelSelected = { livePhotoQualityMode = it },
+                            enabled = useLivePhoto,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        SliderSettingItem(
+                            title = stringResource(R.string.settings_live_photo_fps),
+                            description = stringResource(R.string.settings_live_photo_fps_description),
+                            value = livePhotoFps.toFloat(),
+                            valueRange = 24f..60f,
+                            onValueChange = { livePhotoFps = it.roundToInt().coerceIn(24, 60) },
+                            valueTextFormatter = { "${it.roundToInt()} fps" },
+                            resetValue = 30f,
+                            enabled = useLivePhoto,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        DropdownSettingItem(
+                            title = stringResource(R.string.settings_live_photo_resolution),
+                            description = stringResource(R.string.settings_live_photo_resolution_description),
+                            value = when (livePhotoResolution) {
+                                com.hinnka.mycamera.data.LivePhotoResolutionMode.FOLLOW_VIDEO ->
+                                    stringResource(R.string.settings_live_photo_resolution_follow_video)
+                                com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P ->
+                                    stringResource(R.string.settings_live_photo_resolution_hd_720p)
+                                com.hinnka.mycamera.data.LivePhotoResolutionMode.FHD_1080P ->
+                                    stringResource(R.string.settings_live_photo_resolution_fhd_1080p)
+                            },
+                            options = listOf(
+                                stringResource(R.string.settings_live_photo_resolution_follow_video),
+                                stringResource(R.string.settings_live_photo_resolution_hd_720p),
+                                stringResource(R.string.settings_live_photo_resolution_fhd_1080p),
+                            ),
+                            isLoading = false,
+                            onExpanded = {},
+                            onOptionSelected = { selectedLabel ->
+                                livePhotoResolution = when (selectedLabel) {
+                                    stringResource(R.string.settings_live_photo_resolution_hd_720p) ->
+                                        com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P
+                                    stringResource(R.string.settings_live_photo_resolution_fhd_1080p) ->
+                                        com.hinnka.mycamera.data.LivePhotoResolutionMode.FHD_1080P
+                                    else -> com.hinnka.mycamera.data.LivePhotoResolutionMode.FOLLOW_VIDEO
+                                }
+                            },
                             enabled = useLivePhoto,
                         )
                     }
@@ -3973,12 +4068,14 @@ fun SettingsSection(
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.05f))
+        GlassScrimSurface(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 12.dp,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+            ) {
             if (isExpandable) {
                 Row(
                     modifier = Modifier
@@ -4025,6 +4122,7 @@ fun SettingsSection(
                 Column(modifier = Modifier.padding(16.dp)) {
                     content()
                 }
+            }
             }
         }
     }

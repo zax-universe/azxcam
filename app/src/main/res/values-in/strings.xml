@@ -88,7 +88,7 @@
     <string name="datetime_label">Tanggal/Waktu (DATETIME)</string>
     <string name="default_from_photo">Default dari foto</string>
     <string name="font_option">Font</string>
-    <string name="default_text">Default</string>
+    <string name="default_text">Bawaan</string>
     <string name="custom_import">Impor...</string>
     
     <!-- Settings -->
@@ -118,7 +118,7 @@
     <string name="settings_develop_animation_style">Gaya animasi</string>    <string name="settings_develop_animation_style_film">Pengembangan film</string>    <string name="settings_section_frame">Tanda Air Bingkai</string>
     <string name="settings_frame_style">Gaya Bingkai</string>
     <string name="settings_frame_description">Tambahkan bingkai dekoratif dan tanda air ke foto</string>
-    <string name="settings_section_software_processing">Fine Tuning</string>
+    <string name="settings_section_software_processing">Penyetelan Halus</string>
     <string name="settings_shutter_sound">Suara Rana</string>
     <string name="settings_shutter_sound_description">Mainkan suara saat mengambil foto</string>
     <string name="settings_vibration">Getaran</string>
@@ -231,7 +231,7 @@
     <string name="filter_management_title">Manajemen LUT</string>
     <string name="frame_management_title">Manajemen Bingkai</string>
     <string name="category_custom">Kustom</string>
-    <string name="current_default">Default</string>
+    <string name="current_default">Bawaan</string>
     <string name="rename">Ganti Nama</string>
     <string name="import_filter">Impor LUT</string>
     <string name="import_frame_json">Impor Konfig Bingkai</string>
@@ -328,7 +328,7 @@
     <string name="settings_shutter_sound_single">Suara satu bidikan</string>
     <string name="settings_shutter_sound_burst">Suara beruntun</string>
     <string name="settings_shutter_sound_custom_description">Impor klip audio hingga 3 detik, 48 kHz, mono atau stereo. Audio beruntun akan diulang selama pemotretan.</string>
-    <string name="settings_shutter_sound_default">Default</string>
+    <string name="settings_shutter_sound_default">Bawaan</string>
     <string name="settings_shutter_sound_choose">Pilih audio</string>
     <string name="settings_shutter_sound_preview">Pratinjau</string>
     <string name="settings_shutter_sound_reset">Pulihkan default</string>
@@ -363,7 +363,7 @@
     <string name="settings_raw_color_engine_spectral_film_description">Reproduksi warna negatif-dan-cetak spektral dari data film dan kertas, dengan penyetelan halus densitas sian, magenta, dan kuning.</string>
     <string name="settings_raw_leica_color_matrix">Matriks warna</string>
     <string name="settings_raw_leica_color_matrix_description">Pilih matriks warna kamera yang digunakan atau matriks M9 untuk mengoreksi warna.</string>
-    <string name="settings_raw_leica_color_matrix_device">Default</string>
+    <string name="settings_raw_leica_color_matrix_device">Bawaan</string>
     <string name="settings_raw_leica_color_matrix_m9">M9</string>
     <string name="camera_focus_point_label">Fokus</string>
     <string name="camera_metering_point_label">Pengukuran</string>
@@ -511,8 +511,8 @@
     <string name="hdr_chip_auto">HDR AUTO</string>
     <string name="hdr_chip_on">HDR ON</string>
     <string name="hdr_chip_off">HDR OFF</string>
-    <string name="settings_detail_enhancement">Detail Enhancement</string>
-    <string name="settings_smart_hdr_shadow_lift">Smart HDR · Shadow lift</string>
+    <string name="settings_detail_enhancement">Peningkatan Detail</string>
+    <string name="settings_smart_hdr_shadow_lift">Smart HDR · Angkat bayangan</string>
     <string name="settings_smart_hdr_shadow_lift_description">Menerangkan shadow pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
     <string name="settings_smart_hdr_highlight_recovery">Smart HDR · Pemulihan highlight</string>
     <string name="settings_smart_hdr_highlight_recovery_description">Memulihkan highlight terang pada hasil fusi HDR. 0,50 adalah default seimbang.</string>
@@ -522,12 +522,12 @@
     <string name="settings_gyro_eis_level_description">Diterapkan ke preview dan dibakar ke dalam file video hasil rekaman. Tingkat lebih tinggi = video lebih halus, crop lebih besar.</string>
     <string name="settings_gyro_eis_level_standard">Standar</string>
     <string name="settings_gyro_eis_level_high">Tinggi</string>
-    <string name="settings_horizon_lock">Horizon Lock</string>
+    <string name="settings_horizon_lock">Kunci Horizon</string>
     <string name="settings_horizon_lock_description">Menjaga horizon tetap rata memakai arah gravitasi saat EIS giro aktif (koreksi dibatasi ±30°, dibaurkan 50%). Eksperimental: mungkin belum stabil di beberapa perangkat.</string>
     <string name="settings_horizon_lock_off">Mati</string>
     <string name="settings_horizon_lock_level">Level</string>
     <string name="settings_horizon_lock_360">360°</string>
-    <string name="oem_eis_title">OEM EIS (Super Stabilization)</string>
+    <string name="oem_eis_title">EIS OEM (Super Stabilization)</string>
     <string name="oem_eis_description">Eksperimental: mengirim key stabilisasi vendor yang tidak terdokumentasi (Qualcomm EISv3/Realtime, Samsung VDIS, OPPO/Oplus, Motorola, Sony) ke HAL kamera untuk preview dan video. Diabaikan otomatis di perangkat yang tidak mendukung, sehingga chip EIS hanya muncul bila perangkat benar-benar menerima key-nya. Tidak bisa digabung dengan EIS giro aplikasi — mengaktifkan salah satu akan mematikan yang lain.</string>
 
     <string name="settings_crash_report_title">Laporan crash</string>
@@ -548,14 +548,14 @@
     <string name="sensor_diag_none">tidak ada</string>
     <string name="sensor_diag_measuring">mengukur...</string>
     <string name="sensor_diag_engine_status_title">Status Engine EIS (GyroEis)</string>
-    <string name="sensor_diag_engine">Engine</string>
+    <string name="sensor_diag_engine">Mesin</string>
     <string name="sensor_diag_engine_unavailable">tidak tersedia</string>
     <string name="sensor_diag_engine_dead">mati</string>
     <string name="sensor_diag_orientation_tier">Tier orientasi</string>
     <string name="sensor_diag_active_sensor">Sensor aktif</string>
-    <string name="sensor_diag_sampling_rate">Sampling rate</string>
+    <string name="sensor_diag_sampling_rate">Laju sampling</string>
     <string name="sensor_diag_active_crop">Crop aktif</string>
-    <string name="sensor_diag_vendor_eis_dual">Vendor EIS dual-mode</string>
+    <string name="sensor_diag_vendor_eis_dual">Mode ganda EIS vendor</string>
     <string name="sensor_diag_vendor_active">aktif (rotasi saja)</string>
     <string name="sensor_diag_vendor_inactive">nonaktif</string>
     <string name="sensor_diag_correction_telemetry_1s">Telemetri korreksi (1s)</string>
@@ -564,7 +564,7 @@
     <string name="sensor_diag_engine_not_running">engine tidak berjalan</string>
     <string name="sensor_diag_level_tau">Level / tau</string>
     <string name="sensor_diag_vendor_section">Vendor EIS (keys HAL)</string>
-    <string name="sensor_diag_discovery">Discovery</string>
+    <string name="sensor_diag_discovery">Deteksi</string>
     <string name="sensor_diag_checking">memeriksa...</string>
     <string name="sensor_diag_vendor_family">Famili vendor</string>
     <string name="sensor_diag_detected_keys">Keys terdeteksi</string>
@@ -574,7 +574,7 @@
     <string name="sensor_diag_perf_preview_gap">Gap frame maksimum</string>
     <string name="sensor_diag_perf_degrade">Level kualitas preview</string>
     <string name="sensor_diag_perf_degrade_level">level %1$d (0 = penuh)</string>
-    <string name="sensor_diag_perf_live_photo">Live photo</string>
+    <string name="sensor_diag_perf_live_photo">Foto live</string>
     <string name="sensor_diag_perf_recording">MEREKAM</string>
     <string name="sensor_diag_perf_idle">idle</string>
     <string name="sensor_diag_perf_warp_path">Jalur warp</string>
@@ -589,7 +589,7 @@
     <string name="settings_overview_about">Tentang</string>
     <string name="settings_video_group_resolution">Resolusi &amp; FPS</string>
     <string name="settings_video_group_quality">Kualitas Gambar</string>
-    <string name="settings_video_group_stabilizer">Stabilizer</string>
+    <string name="settings_video_group_stabilizer">Stabilisasi</string>
     <string name="settings_video_group_hdr_lut">HDR &amp; LUT</string>
     <string name="settings_video_group_encoder">Encoder &amp; Audio</string>
     <string name="settings_video_group_other">Lainnya</string>
@@ -597,6 +597,24 @@
     <string name="settings_video_resolution_description">Resolusi output saat merekam video.</string>
     <string name="settings_video_fps">FPS Video</string>
     <string name="settings_video_fps_description">Laju frame perekaman. Jika kamera tidak mendukung, laju terdekat yang didukung akan dipakai.</string>
+    <string name="settings_stabilizer_menu_gyro">Gyro EIS AzxCam</string>
+    <string name="settings_stabilizer_menu_gyro_level_normal">   Normal</string>
+    <string name="settings_stabilizer_menu_gyro_level_high">   Tinggi (2×)</string>
+    <string name="settings_stabilizer_menu_vendor">EIS OEM / Vendor</string>
+    <string name="settings_stabilizer_menu_exclusive_hint">Pilih salah satu saja; mode lain otomatis dinonaktifkan.</string>
+    <string name="settings_video_fps_mode">Mode FPS</string>
+    <string name="settings_video_fps_mode_description">AUTO memilih laju frame paling stabil yang didukung; mode tetap memaksa 30 atau 60 fps.</string>
+    <string name="settings_video_fps_mode_auto">Otomatis</string>
+    <string name="settings_video_fps_mode_fps_30">30 fps (tetap)</string>
+    <string name="settings_video_fps_mode_fps_60">60 fps (tetap)</string>
+    <string name="settings_video_fps_preset_disabled_hint">Ubah Mode FPS ke Otomatis untuk memilih laju frame preset.</string>
+    <string name="settings_live_photo_fps">FPS Foto Live</string>
+    <string name="settings_live_photo_fps_description">Laju frame klip gerak Foto Live (24–60).</string>
+    <string name="settings_live_photo_resolution">Resolusi Foto Live</string>
+    <string name="settings_live_photo_resolution_description">Resolusi klip gerak Foto Live.</string>
+    <string name="settings_live_photo_resolution_follow_video">Ikuti video</string>
+    <string name="settings_live_photo_resolution_hd_720p">HD 720p</string>
+    <string name="settings_live_photo_resolution_fhd_1080p">FHD 1080p</string>
     <string name="settings_video_log_profile">Profil Log</string>
     <string name="settings_video_log_profile_description">Rekam dengan kurva log untuk grading; ruang warna mengikuti profil yang dipilih.</string>
     <string name="settings_video_log_lut_mode">Mode LUT Log</string>
@@ -606,7 +624,7 @@
     <string name="settings_video_bitrate_description">Bitrate lebih tinggi menyimpan lebih banyak detail tapi berkas lebih besar.</string>
     <string name="settings_video_audio_description">Mikrofon yang dipakai untuk audio perekaman video.</string>
     <string name="settings_photo_group_format">Format &amp; HDR</string>
-    <string name="settings_photo_group_live_photo">Live Photo</string>
+    <string name="settings_photo_group_live_photo">Foto Live</string>
     <string name="settings_photo_group_quality">Kualitas Gambar</string>
     <string name="live_photo_quality_description">Kualitas Tinggi menyimpan frame resolusi penuh; Hemat menghemat penyimpanan.</string>
 </resources>

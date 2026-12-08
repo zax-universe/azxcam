@@ -3964,7 +3964,33 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun setGyroVideoEisEnabled(enabled: Boolean) {
         if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
         viewModelScope.launch {
-            userPreferencesRepository.update { gyroVideoEisEnabled = enabled }
+            userPreferencesRepository.update {
+                gyroVideoEisEnabled = enabled
+                // Single-stabilizer rule: enabling gyro EIS turns vendor EIS off.
+                if (enabled) vendorEisEnabled = false
+            }
+        }
+    }
+
+    /** Fase 2c: gyro EIS strength tier (STANDARD vs HIGH 2×); ignored mid-recording. */
+    fun setGyroEisLevel(level: com.hinnka.mycamera.gyro.stabilizer.GyroEisLevel) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        viewModelScope.launch {
+            userPreferencesRepository.update { gyroEisLevel = level }
+        }
+    }
+
+    /**
+     * Experimental OEM vendor EIS. Guarded while recording and mutually exclusive
+     * with gyro EIS: enabling vendor EIS turns gyro EIS video off (and vice versa).
+     */
+    fun setVendorEisEnabled(enabled: Boolean) {
+        if (state.value.videoRecordingState.isRecording || state.value.videoRecordingState.isProcessing) return
+        viewModelScope.launch {
+            userPreferencesRepository.update {
+                vendorEisEnabled = enabled
+                if (enabled) gyroVideoEisEnabled = false
+            }
         }
     }
 

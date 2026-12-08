@@ -484,7 +484,7 @@ private fun VideoStabilizationMenu(
             HorizontalDivider()
             // 2) Gyro EIS AzxCam + sub-pilihan Normal / Tinggi (2×)
             DropdownMenuItem(
-                text = { Text("Gyro EIS AzxCam") },
+                text = { Text(stringResource(R.string.settings_stabilizer_menu_gyro)) },
                 onClick = {
                     expanded = false
                     vendorEnabled = false
@@ -500,7 +500,7 @@ private fun VideoStabilizationMenu(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = if (level == GyroEisLevel.HIGH) "   Tinggi (2×)" else "   Normal",
+                            text = if (level == GyroEisLevel.HIGH) stringResource(R.string.settings_stabilizer_menu_gyro_level_high) else stringResource(R.string.settings_stabilizer_menu_gyro_level_normal),
                             color = if (gyroEnabled) Color.White else Color.White.copy(alpha = 0.38f)
                         )
                     },
@@ -522,7 +522,7 @@ private fun VideoStabilizationMenu(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "EIS OEM / Vendor",
+                        text = stringResource(R.string.settings_stabilizer_menu_vendor),
                         color = if (vendorEisActive) Color.White else Color.White.copy(alpha = 0.38f)
                     )
                 },
@@ -557,7 +557,7 @@ private fun VideoStabilizationMenu(
                 }
             HorizontalDivider()
             Text(
-                text = "Pilih salah satu saja; mode lain otomatis dinonaktifkan.",
+                text = stringResource(R.string.settings_stabilizer_menu_exclusive_hint),
                 color = Color.White.copy(alpha = 0.55f),
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
