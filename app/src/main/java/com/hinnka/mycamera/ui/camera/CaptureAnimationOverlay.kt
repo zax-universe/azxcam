@@ -52,10 +52,6 @@ fun CaptureAnimationOverlay(
     modifier: Modifier = Modifier,
     onFinished: () -> Unit
 ) {
-    if (snapshot.style == DevelopAnimationStyle.INSTANT_PRINT) {
-        InstantPrintAnimationOverlay(snapshot, modifier, onFinished)
-        return
-    }
     BoxWithConstraints(modifier = modifier) {
         val density = LocalDensity.current
         val rootWidth = constraints.maxWidth.toFloat()

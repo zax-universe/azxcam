@@ -78,11 +78,7 @@ import com.hinnka.mycamera.lut.creator.LutCreatorViewModel
 import com.hinnka.mycamera.screencapture.ScreenCaptureRenderConfigStore
 import com.hinnka.mycamera.ui.camera.CameraScreen
 import com.hinnka.mycamera.data.FilmData
-import com.hinnka.mycamera.ui.camera.ColorWalkScreen
-import com.hinnka.mycamera.ui.camera.FilmDetailScreen
-import com.hinnka.mycamera.ui.camera.FilmLibraryScreen
 import com.hinnka.mycamera.ui.camera.ToolboxScreen
-import com.hinnka.mycamera.ui.camera.PuzzleScreen
 import com.hinnka.mycamera.ui.gallery.BurstDetailScreen
 import com.hinnka.mycamera.ui.gallery.GalleryDetailScreen
 import com.hinnka.mycamera.ui.gallery.GalleryScreen
@@ -124,7 +120,6 @@ object Routes {
     const val LUT_CREATOR = "lut_creator"
     const val LUT_SYNTHESIS = "lut_synthesis"
     const val TOOLBOX = "toolbox"
-    const val PUZZLE = "puzzle"
     const val PRESET_EDITOR = "preset_editor?presetId={presetId}"
     const val PRESET_MANAGEMENT = "preset_management"
     const val SENSOR_DIAGNOSTICS = "sensor_diagnostics"
@@ -133,11 +128,6 @@ object Routes {
         return if (presetId != null) "preset_editor?presetId=$presetId" else "preset_editor"
     }
     const val PHANTOM_PIP_CROP = "phantom_pip_crop"
-    const val COLOR_WALK = "color_walk"
-    const val FILM_LIBRARY = "film_library"
-    const val FILM_DETAIL = "film_detail/{filmId}"
-
-    fun filmDetail(filmId: String) = "film_detail/$filmId"
 
     fun photoDetail(tab: GalleryTab = GalleryTab.AZX, index: Int = 0, photoId: String? = null) =
         "photo_detail/$tab/$index" + (if (photoId != null) "?photoId=$photoId" else "")
@@ -1032,46 +1022,7 @@ fun NavigationHost(
                 ToolboxScreen(
                     onBack = { navController.popBackStack() },
                     onLutCreatorClick = { navController.navigate(Routes.LUT_CREATOR) },
-                    onLutSynthesisClick = { navController.navigate(Routes.LUT_SYNTHESIS) },
-                    onColorWalkClick = { navController.navigate(Routes.COLOR_WALK) },
-                    onFilmLibraryClick = { navController.navigate(Routes.FILM_LIBRARY) },
-                    onPuzzleClick = { navController.navigate(Routes.PUZZLE) }
-                )
-            }
-
-            composable(Routes.PUZZLE) {
-                PuzzleScreen(
-                    onBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(Routes.FILM_LIBRARY) {
-                FilmLibraryScreen(
-                    onBack = { navController.popBackStack() },
-                    onFilmClick = { film ->
-                        navController.navigate(Routes.filmDetail(film.id ?: ""))
-                    }
-                )
-            }
-
-            composable(
-                route = Routes.FILM_DETAIL,
-                arguments = listOf(navArgument("filmId") { type = NavType.StringType })
-            ) { backStackEntry ->
-                val filmId = backStackEntry.arguments?.getString("filmId") ?: ""
-                val film = FilmData.getFilmById(filmId)
-                if (film != null) {
-                    FilmDetailScreen(
-                        film = film,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-
-            composable(Routes.COLOR_WALK) {
-                ColorWalkScreen(
-                    viewModel = cameraViewModel,
-                    onBack = { navController.popBackStack() }
+                    onLutSynthesisClick = { navController.navigate(Routes.LUT_SYNTHESIS) }
                 )
             }
 

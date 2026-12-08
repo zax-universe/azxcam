@@ -112,11 +112,7 @@
     <string name="settings_use_live_photo">Foto Live</string>
     <string name="settings_use_live_photo_description">Tangkap klip video pendek bersama foto Anda untuk efek foto live yang dinamis.</string>
     <string name="settings_develop_animation_description">Tampilkan animasi foto setelah mengambil gambar.</string>
-    <string name="settings_develop_animation_style">Gaya animasi</string>
-    <string name="settings_develop_animation_style_description">Pilih efek pengembangan film atau cetak foto dengan bingkai yang dipilih.</string>
-    <string name="settings_develop_animation_style_film">Pengembangan film</string>
-    <string name="settings_develop_animation_style_instant_print">Cetak instan</string>
-    <string name="settings_section_frame">Tanda Air Bingkai</string>
+    <string name="settings_develop_animation_style">Gaya animasi</string>    <string name="settings_develop_animation_style_film">Pengembangan film</string>    <string name="settings_section_frame">Tanda Air Bingkai</string>
     <string name="settings_frame_style">Gaya Bingkai</string>
     <string name="settings_frame_description">Tambahkan bingkai dekoratif dan tanda air ke foto</string>
     <string name="settings_section_software_processing">Fine Tuning</string>
@@ -211,14 +207,7 @@
     <string name="edit_color_and_effects">Sesuaikan warna dan efek</string>
     <string name="recipe_tab_color">Warna</string>
     <string name="recipe_color_basic">Dasar</string>
-    <string name="recipe_color_style">Gaya</string>
-    <string name="recipe_color_grading">Gradasi</string>
-    <string name="recipe_grading_midtones">Nada Tengah</string>
-    <string name="recipe_grading_luminance">Luminans</string>
-    <string name="recipe_grading_balance">Keseimbangan</string>
-    <string name="recipe_grading_blending">Transisi</string>
-    <string name="recipe_tab_light">Cahaya</string>
-    <string name="effects_group_light">Efek Cahaya</string>
+    <string name="recipe_color_style">Gaya</string>    <string name="effects_group_light">Efek Cahaya</string>
     <string name="effects_group_optics">Optik</string>
     <string name="effects_group_texture">Tekstur</string>
     <string name="recipe_tab_post">Pasca</string>

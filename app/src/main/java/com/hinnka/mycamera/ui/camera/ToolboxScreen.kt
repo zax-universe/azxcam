@@ -38,9 +38,6 @@ fun ToolboxScreen(
     onBack: () -> Unit,
     onLutCreatorClick: () -> Unit,
     onLutSynthesisClick: () -> Unit,
-    onColorWalkClick: () -> Unit,
-    onFilmLibraryClick: () -> Unit,
-    onPuzzleClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
@@ -56,24 +53,6 @@ fun ToolboxScreen(
             icon = AppIcons.Layers,
             onClick = onLutSynthesisClick
         ),
-        ToolboxItem(
-            titleRes = R.string.toolbox_puzzle_title,
-            descriptionRes = R.string.toolbox_puzzle_desc,
-            icon = AppIcons.AddPhotoAlternate,
-            onClick = onPuzzleClick
-        ),
-        ToolboxItem(
-            titleRes = R.string.color_walk_title,
-            descriptionRes = R.string.color_walk_short_desc,
-            icon = AppIcons.DirectionsWalk,
-            onClick = onColorWalkClick
-        ),
-        ToolboxItem(
-            titleRes = R.string.film_library_title,
-            descriptionRes = R.string.film_library_desc,
-            icon = AppIcons.FilterFrames,
-            onClick = onFilmLibraryClick
-        )
     )
 
     Scaffold(

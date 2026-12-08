@@ -11,19 +11,7 @@
     <string name="camera_ultra_high_resolution_retry">本次超清拍摄未完成，请再次按下快门。</string>
     <string name="camera_ultra_high_resolution_unavailable">当前镜头无法使用超清模式，已切回标准分辨率。</string>
     <string name="toolbox_title">工具箱</string>
-    <string name="toolbox_description">实用工具与创意功能</string>
-    <string name="film_library_title">胶卷库</string>
-    <string name="film_library_desc">探索各种经典胶卷及其特性。</string>
-    <string name="color_walk_title">Color Walk</string>
-    <string name="color_walk_desc">“Color Walk（色彩漫步）”是一种观察世界的正念练习。通过专注于特定的颜色，我们能够放慢脚步，在平凡的日常中发现被忽视的美。选择一个此刻最能触动你的颜色，开启一段专属于你的视觉探索之旅。</string>
-    <string name="color_walk_short_desc">开启一段专注色彩的正念观察之旅</string>
-    <string name="color_walk_recommendations">推荐滤镜</string>
-    <string name="color_walk_random">遇见惊喜</string>
-    <string name="color_walk_recommended_frame">推荐边框</string>
-    <string name="color_walk_apply_frame">应用边框</string>
-    <string name="color_walk_select_color">选择一种颜色</string>
-    <string name="histogram">直方图</string>
-    <string name="back">返回</string>
+    <string name="toolbox_description">实用工具与创意功能</string>    <string name="back">返回</string>
     <string name="unknown">未知</string>
     <string name="take_photo">拍照</string>
     <string name="capture_mode_professional">专业</string>
@@ -312,11 +300,7 @@
     <string name="settings_use_live_photo_description">在拍照时同时录制一段短视频，让照片动起来。</string>
     <string name="settings_develop_animation">显影动画</string>
     <string name="settings_develop_animation_description">拍摄后显示照片动画。</string>
-    <string name="settings_develop_animation_style">动画样式</string>
-    <string name="settings_develop_animation_style_description">选择胶片显影，或带有所选边框的相纸打印效果。</string>
-    <string name="settings_develop_animation_style_film">胶片显影</string>
-    <string name="settings_develop_animation_style_instant_print">相纸打印</string>
-    <string name="settings_section_frame">边框水印</string>
+    <string name="settings_develop_animation_style">动画样式</string>    <string name="settings_develop_animation_style_film">胶片显影</string>    <string name="settings_section_frame">边框水印</string>
     <string name="settings_frame_style">边框样式</string>
     <string name="settings_frame_description">为拍摄的照片添加装饰性边框和水印</string>
     <string name="settings_section_software_processing">细节微调</string>
@@ -582,19 +566,10 @@
     <string name="recipe_tab_color">颜色</string>
     <string name="recipe_color_basic">基础</string>
     <string name="recipe_panel_advanced">高级</string>
-    <string name="recipe_color_style">风格</string>
-    <string name="recipe_color_grading">色彩分级</string>
-    <string name="recipe_grading_midtones">中间调</string>
-    <string name="recipe_grading_luminance">明亮度</string>
-    <string name="recipe_grading_balance">平衡</string>
-    <string name="recipe_grading_blending">过渡</string>
-    <string name="recipe_tab_lch">LCH</string>
-    <string name="recipe_tab_light">亮度</string>
+    <string name="recipe_color_style">风格</string>    <string name="recipe_tab_light">亮度</string>
     <string name="effects_group_light">光效</string>
     <string name="effects_group_optics">光学</string>
-    <string name="effects_group_texture">质感</string>
-    <string name="recipe_tab_curve">曲线</string>
-    <string name="recipe_tab_calibration">校准</string>
+    <string name="effects_group_texture">质感</string>    <string name="recipe_tab_calibration">校准</string>
     <string name="recipe_lch_skin">肤色</string>
     <string name="recipe_lch_red">红</string>
     <string name="recipe_lch_orange">橙</string>
@@ -1058,9 +1033,7 @@
     <!-- LUT Creator & UI -->
     <string name="lut_creator_title">仿色</string>
     <string name="lut_creator_desc">用原图和效果图配对，复刻色彩风格并生成专属 LUT。</string>
-    <string name="lut_creator_tab_local">原图 / 效果图配对</string>
-    <string name="lut_creator_select_images">选择图片</string>
-    <string name="lut_creator_local_mode_desc">添加一组或多组图片，每组包含同一场景的一张原图和一张调色后的效果图。</string>
+    <string name="lut_creator_tab_local">原图 / 效果图配对</string>    <string name="lut_creator_local_mode_desc">添加一组或多组图片，每组包含同一场景的一张原图和一张调色后的效果图。</string>
     <string name="lut_creator_local_pairs_hint">配对越多，构图和曝光越一致，生成的 LUT 越准确。</string>
     <string name="lut_creator_select_source_image">选择原图</string>
     <string name="lut_creator_select_effect_image">选择效果图</string>
@@ -1117,9 +1090,7 @@
     <string name="depth_model_download_failed">模型下载或校验失败，请检查网络连接后重试。</string>
     <string name="depth_model_download_ready">深度模型已就绪。</string>
     <string name="depth_model_retry">重试</string>
-    <string name="depth_model_done">完成</string>
-    <string name="recipe_tab_palette">调色盘</string>
-    <string name="ai_denoise_title">AI 深度降噪</string>
+    <string name="depth_model_done">完成</string>    <string name="ai_denoise_title">AI 深度降噪</string>
     <string name="ai_denoise_description">使用神经网络重构画质细节</string>
     <string name="ai_denoise_processing">正在处理... %1$.1f%%</string>
     <string name="ai_denoise_failed">AI 降噪失败</string>
@@ -1133,12 +1104,7 @@
     <string name="metering_highlight_priority">高光优先</string>
     <string name="frame_editor_text_type_filter_name">滤镜名称</string>
 
-    <!-- 胶卷详情 -->
-    <string name="film_specs">规格参数</string>
-    <string name="film_example_photos">样片展示</string>
-    <string name="set_as_reference">设为参考</string>
-    <string name="reference_photo_set_success">已设为编辑参考图。下次进入编辑界面时将显示该悬浮图片！</string>
-    <string name="zoom_in">放大</string>
+    <!-- 胶卷详情 -->    <string name="zoom_in">放大</string>
     <string name="zoom_out">缩小</string>
     <string name="close">关闭</string>
 
@@ -1161,24 +1127,7 @@
     <string name="lut_synthesis_mask_skin">肤色</string>
     <string name="lut_synthesis_mask_sky">天空</string>
 
-    <!-- Puzzle/Collage -->
-    <string name="toolbox_puzzle_title">拼图</string>
-    <string name="toolbox_puzzle_desc">智能瀑布流排版，一键拼接照片</string>
-    <string name="puzzle_select_photos">选择照片</string>
-    <string name="puzzle_columns">列数</string>
-    <string name="puzzle_corner_radius">照片圆角</string>
-    <string name="puzzle_padding">照片间距</string>
-    <string name="puzzle_frame_watermark">边框水印</string>
-    <string name="puzzle_save">保存</string>
-    <string name="puzzle_save_success">已保存至系统相册</string>
-    <string name="puzzle_save_fail">保存失败</string>
-    <string name="puzzle_no_photos">请先选择照片</string>
-    <string name="puzzle_background">背景颜色</string>
-    <string name="puzzle_background_white">纯白</string>
-    <string name="puzzle_background_black">纯黑</string>
-    <string name="edit_embedded_video_simultaneously">同时编辑内嵌视频</string>
-    <string name="apply_frame_success">应用边框成功</string>
-
+    <!-- Puzzle/Collage -->    <string name="edit_embedded_video_simultaneously">同时编辑内嵌视频</string>
     <!-- Presets Panel -->
     <string name="preset_title">预设</string>
     <string name="preset_new">新建预设</string>

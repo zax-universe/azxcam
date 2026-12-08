@@ -11,19 +11,7 @@
     <string name="camera_ultra_high_resolution_retry">The Ultra HD shot did not complete. Press the shutter again.</string>
     <string name="camera_ultra_high_resolution_unavailable">Ultra HD is unavailable for this lens. The camera has returned to standard resolution.</string>
     <string name="toolbox_title">Toolbox</string>
-    <string name="toolbox_description">Utility tools and creative features</string>
-    <string name="film_library_title">Film Library</string>
-    <string name="film_library_desc">Explore a wide range of film stocks and their characteristics.</string>
-    <string name="color_walk_title">Color Walk</string>
-    <string name="color_walk_desc">A Color Walk is a form of mindfulness. By focusing on a specific color, we slow down and discover the hidden beauty in our daily surroundings. Choose a color that resonates with your mood today, and let it guide your perspective.</string>
-    <string name="color_walk_short_desc">Discover mindfulness through a journey of colors.</string>
-    <string name="color_walk_recommendations">Recommended Filters</string>
-    <string name="color_walk_random">Surprise Me</string>
-    <string name="color_walk_recommended_frame">Recommended Frame</string>
-    <string name="color_walk_apply_frame">Apply Frame</string>
-    <string name="color_walk_select_color">Select a Color</string>
-    <string name="histogram">Histogram</string>
-    <string name="back">Back</string>
+    <string name="toolbox_description">Utility tools and creative features</string>    <string name="back">Back</string>
     <string name="unknown">Unknown</string>
     <string name="take_photo">Take Photo</string>
     <string name="capture_mode_professional">Pro</string>
@@ -365,11 +353,7 @@
     <string name="settings_use_live_photo_description">Capture a short video clip along with your photo for a dynamic live photo effect.</string>
     <string name="settings_develop_animation">Develop Animation</string>
     <string name="settings_develop_animation_description">Show a photo animation after capture.</string>
-    <string name="settings_develop_animation_style">Animation style</string>
-    <string name="settings_develop_animation_style_description">Choose film development or a photo printing effect with your selected frame.</string>
-    <string name="settings_develop_animation_style_film">Film development</string>
-    <string name="settings_develop_animation_style_instant_print">Instant print</string>
-    <string name="settings_section_frame">Frame Watermark</string>
+    <string name="settings_develop_animation_style">Animation style</string>    <string name="settings_develop_animation_style_film">Film development</string>    <string name="settings_section_frame">Frame Watermark</string>
     <string name="settings_frame_style">Frame Style</string>
     <string name="settings_frame_description">Add decorative frame and watermark to photos</string>
     <string name="settings_section_software_processing">Fine Tuning</string>
@@ -647,19 +631,10 @@
     <string name="recipe_tab_color">Color</string>
     <string name="recipe_color_basic">Basic</string>
     <string name="recipe_panel_advanced">Advanced</string>
-    <string name="recipe_color_style">Style</string>
-    <string name="recipe_color_grading">Grading</string>
-    <string name="recipe_grading_midtones">Midtones</string>
-    <string name="recipe_grading_luminance">Luminance</string>
-    <string name="recipe_grading_balance">Balance</string>
-    <string name="recipe_grading_blending">Blending</string>
-    <string name="recipe_tab_lch">LCH</string>
-    <string name="recipe_tab_light">Light</string>
+    <string name="recipe_color_style">Style</string>    <string name="recipe_tab_light">Light</string>
     <string name="effects_group_light">Light FX</string>
     <string name="effects_group_optics">Optics</string>
-    <string name="effects_group_texture">Texture</string>
-    <string name="recipe_tab_curve">Curve</string>
-    <string name="recipe_tab_calibration">Calibration</string>
+    <string name="effects_group_texture">Texture</string>    <string name="recipe_tab_calibration">Calibration</string>
     <string name="recipe_lch_skin">Skin</string>
     <string name="recipe_lch_red">Red</string>
     <string name="recipe_lch_orange">Orange</string>
@@ -1104,8 +1079,6 @@
     <string name="settings_phantom_save_as_new">Save as New Image</string>
     <string name="settings_phantom_save_as_new_description">When enabled, the app will save the edited photo as a new image instead of overwriting the original one.</string>
     <string name="color_space">Color Space</string>
-    <string name="recipe_tab_palette">Palette</string>
-
     <string name="settings_widget_theme">Widget Theme</string>
     <string name="settings_widget_theme_description">Set the color scheme for the home screen widget</string>
     <string name="settings_widget_theme_system">Follow System</string>
@@ -1115,9 +1088,7 @@
     <!-- LUT Creator & UI -->
     <string name="lut_creator_title">LUT Creator</string>
     <string name="lut_creator_desc">Pair originals with styled images to recreate a color style as a custom LUT.</string>
-    <string name="lut_creator_tab_local">Original / Styled Pairs</string>
-    <string name="lut_creator_select_images">Select Images</string>
-    <string name="lut_creator_local_mode_desc">Add one or more image pairs. Each pair is an original and a color-graded version of the same scene.</string>
+    <string name="lut_creator_tab_local">Original / Styled Pairs</string>    <string name="lut_creator_local_mode_desc">Add one or more image pairs. Each pair is an original and a color-graded version of the same scene.</string>
     <string name="lut_creator_local_pairs_hint">More pairs with closely matching framing and exposure give a more accurate LUT.</string>
     <string name="lut_creator_select_source_image">Select Original Image</string>
     <string name="lut_creator_select_effect_image">Select Styled Image</string>
@@ -1192,12 +1163,7 @@
     <string name="metering_highlight_priority">Highlight</string>
     <string name="frame_editor_text_type_filter_name">Filter Name</string>
 
-    <!-- Film Detail -->
-    <string name="film_specs">Specs</string>
-    <string name="film_example_photos">Example Photos</string>
-    <string name="set_as_reference">Set as Reference</string>
-    <string name="reference_photo_set_success">Set as reference photo. It will display in next edit!</string>
-    <string name="zoom_in">Enlarge</string>
+    <!-- Film Detail -->    <string name="zoom_in">Enlarge</string>
     <string name="zoom_out">Shrink</string>
     <string name="close">Close</string>
 
@@ -1220,24 +1186,7 @@
     <string name="lut_synthesis_mask_skin">Skin</string>
     <string name="lut_synthesis_mask_sky">Sky</string>
 
-    <!-- Puzzle/Collage -->
-    <string name="toolbox_puzzle_title">Collage</string>
-    <string name="toolbox_puzzle_desc">Smart staggered collage, one-click layout</string>
-    <string name="puzzle_select_photos">Select Photos</string>
-    <string name="puzzle_columns">Columns</string>
-    <string name="puzzle_corner_radius">Corner Radius</string>
-    <string name="puzzle_padding">Spacing</string>
-    <string name="puzzle_frame_watermark">Frame Watermark</string>
-    <string name="puzzle_save">Save</string>
-    <string name="puzzle_save_success">Collage saved to gallery</string>
-    <string name="puzzle_save_fail">Save failed</string>
-    <string name="puzzle_no_photos">Please select photos first</string>
-    <string name="puzzle_background">Background Color</string>
-    <string name="puzzle_background_white">White</string>
-    <string name="puzzle_background_black">Black</string>
-    <string name="edit_embedded_video_simultaneously">Simultaneously edit embedded video</string>
-    <string name="apply_frame_success">Apply frame success</string>
-
+    <!-- Puzzle/Collage -->    <string name="edit_embedded_video_simultaneously">Simultaneously edit embedded video</string>
     <!-- Presets Panel -->
     <string name="preset_title">Presets</string>
     <string name="preset_new">New Preset</string>

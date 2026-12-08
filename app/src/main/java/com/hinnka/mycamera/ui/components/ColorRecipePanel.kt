@@ -1,6 +1,5 @@
 package com.hinnka.mycamera.ui.components
 
-import com.hinnka.mycamera.ui.prefs.preferenceValue
 import com.hinnka.mycamera.ui.theme.AccentColor
 
 import androidx.compose.animation.animateColorAsState
@@ -60,13 +59,11 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 private enum class RecipePanelMode(val titleRes: Int) {
-    PALETTE(R.string.recipe_tab_palette),
     BASIC(R.string.recipe_color_basic),
     ADVANCED(R.string.recipe_panel_advanced),
 }
 
 private enum class RecipePanelTab {
-    CURVE,
     COLOR,
     EFFECTS,
     REMARKS,
@@ -74,7 +71,6 @@ private enum class RecipePanelTab {
 
 private enum class ColorPanelSection {
     CALIBRATION,
-    GRADING,
     LCH,
     STYLE,
 }
@@ -153,22 +149,17 @@ fun ColorRecipePanel(
         param != RecipeParam.LOW_RES
     }
 
-    val paletteEnabled by preferenceValue { it.colorPaletteEnabled }
-    var activeMode by remember(paletteEnabled) {
-        mutableStateOf(if (paletteEnabled) RecipePanelMode.PALETTE else RecipePanelMode.BASIC)
-    }
-    var selectedTab by remember { mutableStateOf(RecipePanelTab.CURVE) }
+    var activeMode by remember { mutableStateOf(RecipePanelMode.BASIC) }
+    var selectedTab by remember { mutableStateOf(RecipePanelTab.COLOR) }
     var selectedBasicControl by remember { mutableStateOf(BasicRecipeControl.EXPOSURE) }
     var selectedColorSection by remember { mutableStateOf(ColorPanelSection.CALIBRATION) }
     var selectedEffectSection by remember { mutableStateOf(EffectPanelSection.LIGHT) }
     var selectedLchTabIndex by remember { mutableIntStateOf(0) }
     var selectedCalibrationTabIndex by remember { mutableIntStateOf(0) }
-    var isCurveDragging by remember { mutableStateOf(false) }
 
     val showEffects = !hideNonBakeable || (currentEffects != null && onEffectsChange != null)
 
     val tabs = buildList {
-        add(RecipePanelTab.CURVE to R.string.recipe_tab_curve)
         add(RecipePanelTab.COLOR to R.string.recipe_tab_color)
         if (showEffects) add(RecipePanelTab.EFFECTS to R.string.effects_title)
         if (!hideNonBakeable) add(RecipePanelTab.REMARKS to R.string.recipe_tab_remarks)
@@ -259,14 +250,6 @@ fun ColorRecipePanel(
 
     fun resetTab(tab: RecipePanelTab) {
         when (tab) {
-            RecipePanelTab.CURVE -> onParamsChange(
-                currentParams.copy(
-                    masterCurvePoints = null,
-                    redCurvePoints = null,
-                    greenCurvePoints = null,
-                    blueCurvePoints = null
-                )
-            )
             RecipePanelTab.COLOR -> {
                 val colorParams = colorStyleParams +
                     calibrationGroups.flatMap { it.second } +
@@ -388,10 +371,10 @@ fun ColorRecipePanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(containerShape)
-                .background(if (isCurveDragging) Color.Transparent else containerColor)
+                .background(containerColor)
                 .border(
                     0.5.dp,
-                    Color.White.copy(alpha = if (isCurveDragging || containerColor == Color.Transparent) 0f else 0.08f),
+                    Color.White.copy(alpha = if (containerColor == Color.Transparent) 0f else 0.08f),
                     containerShape
                 )
                 .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
@@ -408,7 +391,6 @@ fun ColorRecipePanel(
             ) {
                 RecipeFlatModeToggle(
                     selectedMode = activeMode,
-                    paletteEnabled = paletteEnabled,
                     onModeChange = { activeMode = it },
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -452,13 +434,7 @@ fun ColorRecipePanel(
                 }
             }
 
-            if (activeMode == RecipePanelMode.PALETTE) {
-                ColorRecipePalettePanel(
-                    currentParams = currentParams,
-                    onParamsChange = onParamsChange,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else if (activeMode == RecipePanelMode.BASIC) {
+            if (activeMode == RecipePanelMode.BASIC) {
                 // 基础模式：4 x 3 无边框参数矩阵，数值为主、名称为辅
                 BasicRecipeGrid(
                     controls = basicRecipeControls,
@@ -505,17 +481,6 @@ fun ColorRecipePanel(
                 )
 
                 when (selectedTab) {
-                    RecipePanelTab.CURVE -> {
-                        CurveEditorPanel(
-                            currentParams = currentParams,
-                            onCurveChange = onCurveChange,
-                            imageHistogram = imageHistogram,
-                            onDragStateChange = { isDragging ->
-                                isCurveDragging = isDragging
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
                     RecipePanelTab.COLOR -> {
                         ColorSectionTabs(
                             selectedSection = selectedColorSection,
@@ -545,13 +510,6 @@ fun ColorRecipePanel(
                                         )
                                     }
                                 }
-                            }
-                            ColorPanelSection.GRADING -> {
-                                ColorGradingPanel(
-                                    currentParams = currentParams,
-                                    onParamsChange = onParamsChange,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                             ColorPanelSection.LCH -> {
                                 ColorRingTabs(
@@ -722,7 +680,6 @@ private fun getBasicControlColor(control: BasicRecipeControl): Color = when (con
 @Composable
 private fun RecipeFlatModeToggle(
     selectedMode: RecipePanelMode,
-    paletteEnabled: Boolean,
     onModeChange: (RecipePanelMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -735,7 +692,7 @@ private fun RecipeFlatModeToggle(
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RecipePanelMode.entries.filter { paletteEnabled || it != RecipePanelMode.PALETTE }.forEach { mode ->
+        RecipePanelMode.entries.forEach { mode ->
             val selected = mode == selectedMode
             Box(
                 modifier = Modifier
@@ -1326,7 +1283,6 @@ private fun ColorSectionTabs(
 ) {
     val tabs = listOf(
         ColorPanelSection.CALIBRATION to R.string.recipe_tab_calibration,
-        ColorPanelSection.GRADING to R.string.recipe_color_grading,
         ColorPanelSection.LCH to R.string.recipe_tab_lch,
         ColorPanelSection.STYLE to R.string.recipe_color_style,
     )

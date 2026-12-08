@@ -9,9 +9,7 @@
     <string name="timer">タイマー</string>
     <string name="capture_mode_ultra_high_resolution">超高解像度</string>
     <string name="camera_ultra_high_resolution_retry">超高解像度での撮影が完了しませんでした。もう一度シャッターを押してください。</string>
-    <string name="camera_ultra_high_resolution_unavailable">このレンズでは超高解像度を利用できないため、標準解像度に戻しました。</string>
-    <string name="color_walk_select_color">色を選択</string>
-    <string name="histogram">ヒストグラム</string>
+    <string name="camera_ultra_high_resolution_unavailable">このレンズでは超高解像度を利用できないため、標準解像度に戻しました。</string>    <string name="histogram">ヒストグラム</string>
     <string name="back">戻る</string>
     
     <!-- Exposure Controls -->
@@ -118,11 +116,7 @@
     <string name="settings_use_live_photo">ライブフォト</string>
     <string name="settings_use_live_photo_description">写真と一緒に短い動画を撮影し、動きのあるライブフォト効果を作成します。</string>
     <string name="settings_develop_animation_description">撮影後に写真アニメーションを表示します。</string>
-    <string name="settings_develop_animation_style">アニメーションスタイル</string>
-    <string name="settings_develop_animation_style_description">選択したフレームでフィルム現像または写真プリントの効果を選択します。</string>
-    <string name="settings_develop_animation_style_film">フィルム現像</string>
-    <string name="settings_develop_animation_style_instant_print">インスタントプリント</string>
-    <string name="settings_section_frame">フレームと透かし</string>
+    <string name="settings_develop_animation_style">アニメーションスタイル</string>    <string name="settings_develop_animation_style_film">フィルム現像</string>    <string name="settings_section_frame">フレームと透かし</string>
     <string name="settings_frame_style">フレームスタイル</string>
     <string name="settings_frame_description">写真に装飾フレームや透かしを追加します</string>
     <string name="settings_section_software_processing">微調整</string>
@@ -230,14 +224,7 @@
     <string name="recipe_tab_color">カラー</string>
     <string name="recipe_color_basic">基本</string>
     <string name="recipe_panel_advanced">詳細</string>
-    <string name="recipe_color_style">スタイル</string>
-    <string name="recipe_color_grading">グレーディング</string>
-    <string name="recipe_grading_midtones">中間調</string>
-    <string name="recipe_grading_luminance">輝度</string>
-    <string name="recipe_grading_balance">バランス</string>
-    <string name="recipe_grading_blending">ブレンド</string>
-    <string name="recipe_tab_light">ライト</string>
-    <string name="effects_group_light">光効果</string>
+    <string name="recipe_color_style">スタイル</string>    <string name="effects_group_light">光効果</string>
     <string name="effects_group_optics">光学</string>
     <string name="effects_group_texture">テクスチャ</string>
     <string name="recipe_tab_lens">雰囲気</string>
@@ -351,18 +338,7 @@
     <string name="settings_video_nr_level_description">動画のプレビューと録画のハードウェアノイズ低減を、写真とは個別に設定します。</string>
     <string name="settings_video_edge_level_description">動画のプレビューと録画のハードウェアシャープネスを、写真とは個別に設定します。</string>
     <string name="toolbox_title">ツールボックス</string>
-    <string name="toolbox_description">撮影・クリエイティブツール</string>
-    <string name="film_library_title">フィルムライブラリ</string>
-    <string name="film_library_desc">さまざまなフィルム銘柄と、その写りの特徴をチェックできます。</string>
-    <string name="color_walk_title">カラーウォーク</string>
-    <string name="color_walk_desc">カラーウォークは、特定の「色」に意識を向けながら歩くマインドフルネスのひとつです。ひとつの色に注目することで、歩調をゆるめ、いつもの景色の中に隠れた美しさを見つけていきます。今日の気分に合う色をひとつ選び、その色を手がかりに景色を切り取ってみましょう。</string>
-    <string name="color_walk_short_desc">色をたどるフォトウォークで、日常の景色を見つめ直してみましょう。</string>
-    <string name="color_walk_recommendations">おすすめフィルター</string>
-    <string name="color_walk_random">おまかせ</string>
-    <string name="color_walk_recommended_frame">おすすめフレーム</string>
-    <string name="color_walk_apply_frame">フレームを適用</string>
-    <string name="unknown">不明</string>
-    <string name="take_photo">撮影</string>
+    <string name="toolbox_description">撮影・クリエイティブツール</string>    <string name="take_photo">撮影</string>
     <string name="capture_mode_professional">プロ</string>
     <string name="capture_mode_photo">写真</string>
     <string name="capture_mode_video">動画</string>
@@ -661,9 +637,7 @@
     <string name="recipe_param_primary_green_saturation">緑プライマリ・彩度</string>
     <string name="recipe_param_primary_green_lightness">緑プライマリ・明度</string>
     <string name="recipe_param_primary_blue_hue">青プライマリ・色相</string>
-    <string name="recipe_param_primary_blue_saturation">青プライマリ・彩度</string>
-    <string name="recipe_tab_curve">カーブ</string>
-    <string name="recipe_tab_calibration">キャリブレーション</string>
+    <string name="recipe_param_primary_blue_saturation">青プライマリ・彩度</string>    <string name="recipe_tab_calibration">キャリブレーション</string>
     <string name="recipe_lch_skin">肌色</string>
     <string name="recipe_lch_red">赤</string>
     <string name="recipe_lch_orange">オレンジ</string>
@@ -907,9 +881,7 @@
     <string name="settings_widget_theme_dark">ダーク</string>
     <string name="lut_creator_title">LUTクリエイター</string>
     <string name="lut_creator_desc">オリジナルと仕上がり画像のペアから色調を再現し、カスタムLUTを生成</string>
-    <string name="lut_creator_tab_local">オリジナル／仕上がりペア</string>
-    <string name="lut_creator_select_images">画像を選択</string>
-    <string name="lut_creator_local_mode_desc">1組以上の画像ペアを追加します。各ペアは同じシーンのオリジナル画像とカラーグレーディング済み画像です。</string>
+    <string name="lut_creator_tab_local">オリジナル／仕上がりペア</string>    <string name="lut_creator_local_mode_desc">1組以上の画像ペアを追加します。各ペアは同じシーンのオリジナル画像とカラーグレーディング済み画像です。</string>
     <string name="lut_creator_local_pairs_hint">ペアが多く、構図と露出が近いほど、より正確なLUTが生成されます。</string>
     <string name="lut_creator_select_source_image">オリジナル画像を選択</string>
     <string name="lut_creator_select_effect_image">スタイル画像を選択</string>
@@ -975,12 +947,7 @@
     <string name="metering_system_default">システム既定</string>
     <string name="metering_average">平均</string>
     <string name="metering_highlight_priority">ハイライト</string>
-    <string name="frame_editor_text_type_filter_name">フィルター名</string>
-    <string name="film_specs">スペック</string>
-    <string name="film_example_photos">作例</string>
-    <string name="set_as_reference">リファレンスに設定</string>
-    <string name="reference_photo_set_success">リファレンス写真に設定しました。次回の編集時に表示されます。</string>
-    <string name="zoom_in">拡大</string>
+    <string name="frame_editor_text_type_filter_name">フィルター名</string>    <string name="zoom_in">拡大</string>
     <string name="zoom_out">縮小</string>
     <string name="close">閉じる</string>
     <string name="lut_synthesis_title">LUT合成</string>
@@ -999,24 +966,7 @@
     <string name="lut_synthesis_name_label">LUT名</string>
     <string name="lut_synthesis_mask_all">すべて</string>
     <string name="lut_synthesis_mask_skin">肌色</string>
-    <string name="lut_synthesis_mask_sky">空</string>
-    <string name="toolbox_puzzle_title">コラージュ</string>
-    <string name="toolbox_puzzle_desc">写真を自動で段違いに配置し、ワンタップでコラージュを作成</string>
-    <string name="puzzle_select_photos">写真を選択</string>
-    <string name="puzzle_columns">列数</string>
-    <string name="puzzle_corner_radius">角丸</string>
-    <string name="puzzle_padding">間隔</string>
-    <string name="puzzle_frame_watermark">フレームウォーターマーク</string>
-    <string name="puzzle_save">保存</string>
-    <string name="puzzle_save_success">コラージュをギャラリーに保存しました</string>
-    <string name="puzzle_save_fail">保存に失敗しました</string>
-    <string name="puzzle_no_photos">先に写真を選択してください</string>
-    <string name="puzzle_background">背景色</string>
-    <string name="puzzle_background_white">白</string>
-    <string name="puzzle_background_black">黒</string>
-    <string name="edit_embedded_video_simultaneously">埋め込み動画も同時編集</string>
-    <string name="apply_frame_success">フレームを適用しました</string>
-    <string name="preset_title">プリセット</string>
+    <string name="lut_synthesis_mask_sky">空</string>    <string name="edit_embedded_video_simultaneously">埋め込み動画も同時編集</string>    <string name="preset_title">プリセット</string>
     <string name="preset_new">新規プリセット</string>
     <string name="preset_delete_confirm">このプリセットを削除しますか？</string>
     <string name="preset_name_hint">プリセット名</string>

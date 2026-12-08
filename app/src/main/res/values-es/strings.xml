@@ -11,19 +11,7 @@
     <string name="camera_ultra_high_resolution_retry">La captura en Ultra HD no se completó. Pulsa el disparador de nuevo.</string>
     <string name="camera_ultra_high_resolution_unavailable">Ultra HD no está disponible para este objetivo. La cámara ha vuelto a la resolución estándar.</string>
     <string name="toolbox_title">Herramientas</string>
-    <string name="toolbox_description">Utilidades y funciones creativas</string>
-    <string name="film_library_title">Biblioteca de películas</string>
-    <string name="film_library_desc">Explora distintos tipos de película fotográfica y sus características.</string>
-    <string name="color_walk_title">Paseo cromático</string>
-    <string name="color_walk_desc">Un paseo cromático es una práctica de atención plena. Concentrarse en un color ayuda a bajar el ritmo y descubrir la belleza oculta en lo cotidiano. Elige un color que refleje tu estado de ánimo y deja que guíe tu mirada.</string>
-    <string name="color_walk_short_desc">Practica la atención plena en un recorrido por los colores.</string>
-    <string name="color_walk_recommendations">Filtros recomendados</string>
-    <string name="color_walk_random">Sorpréndeme</string>
-    <string name="color_walk_recommended_frame">Marco recomendado</string>
-    <string name="color_walk_apply_frame">Aplicar marco</string>
-    <string name="color_walk_select_color">Seleccionar un color</string>
-    <string name="histogram">Histograma</string>
-    <string name="back">Atrás</string>
+    <string name="toolbox_description">Utilidades y funciones creativas</string>    <string name="back">Atrás</string>
     <string name="unknown">Desconocido</string>
     <string name="take_photo">Tomar una foto</string>
     <string name="capture_mode_professional">Pro</string>
@@ -318,11 +306,7 @@
     <string name="settings_use_live_photo_description">Graba un vídeo corto junto a la foto para darle movimiento.</string>
     <string name="settings_develop_animation">Animación de revelado</string>
     <string name="settings_develop_animation_description">Muestra una animación después de tomar la foto.</string>
-    <string name="settings_develop_animation_style">Estilo de animación</string>
-    <string name="settings_develop_animation_style_description">Elige entre el revelado de película y un efecto de impresión fotográfica con el marco seleccionado.</string>
-    <string name="settings_develop_animation_style_film">Revelado de película</string>
-    <string name="settings_develop_animation_style_instant_print">Impresión instantánea</string>
-    <string name="settings_section_frame">Marco y marca de agua</string>
+    <string name="settings_develop_animation_style">Estilo de animación</string>    <string name="settings_develop_animation_style_film">Revelado de película</string>    <string name="settings_section_frame">Marco y marca de agua</string>
     <string name="settings_frame_style">Estilo de marco</string>
     <string name="settings_frame_description">Añade un marco decorativo y una marca de agua a las fotos.</string>
     <string name="settings_section_software_processing">Ajustes finos</string>
@@ -597,19 +581,10 @@
     <string name="recipe_tab_color">Color</string>
     <string name="recipe_color_basic">Básico</string>
     <string name="recipe_panel_advanced">Avanzado</string>
-    <string name="recipe_color_style">Estilo</string>
-    <string name="recipe_color_grading">Gradación de color</string>
-    <string name="recipe_grading_midtones">Tonos medios</string>
-    <string name="recipe_grading_luminance">Luminancia</string>
-    <string name="recipe_grading_balance">Equilibrio</string>
-    <string name="recipe_grading_blending">Mezcla</string>
-    <string name="recipe_tab_lch">LCH</string>
-    <string name="recipe_tab_light">Luz</string>
+    <string name="recipe_color_style">Estilo</string>    <string name="recipe_tab_light">Luz</string>
     <string name="effects_group_light">Efectos de luz</string>
     <string name="effects_group_optics">Óptica</string>
-    <string name="effects_group_texture">Textura</string>
-    <string name="recipe_tab_curve">Curva</string>
-    <string name="recipe_tab_calibration">Calibración</string>
+    <string name="effects_group_texture">Textura</string>    <string name="recipe_tab_calibration">Calibración</string>
     <string name="recipe_lch_skin">Piel</string>
     <string name="recipe_lch_red">Rojo</string>
     <string name="recipe_lch_orange">Naranja</string>
@@ -1052,8 +1027,6 @@
     <string name="settings_phantom_save_as_new">Guardar como imagen nueva</string>
     <string name="settings_phantom_save_as_new_description">Guarda una copia de la foto editada y conserva el archivo original.</string>
     <string name="color_space">Espacio de color</string>
-    <string name="recipe_tab_palette">Paleta</string>
-
     <string name="settings_widget_theme">Tema del widget</string>
     <string name="settings_widget_theme_description">Elige los colores del widget de la pantalla de inicio.</string>
     <string name="settings_widget_theme_system">Según el sistema</string>
@@ -1063,9 +1036,7 @@
     <!-- LUT Creator & UI -->
     <string name="lut_creator_title">Creador de LUT</string>
     <string name="lut_creator_desc">Combina imágenes originales y editadas para reproducir un estilo de color como LUT personalizada.</string>
-    <string name="lut_creator_tab_local">Pares de original y edición</string>
-    <string name="lut_creator_select_images">Seleccionar imágenes</string>
-    <string name="lut_creator_local_mode_desc">Añade uno o más pares. Cada par contiene una imagen original y una versión de la misma escena con el color ajustado.</string>
+    <string name="lut_creator_tab_local">Pares de original y edición</string>    <string name="lut_creator_local_mode_desc">Añade uno o más pares. Cada par contiene una imagen original y una versión de la misma escena con el color ajustado.</string>
     <string name="lut_creator_local_pairs_hint">Añadir más pares con encuadres y exposiciones similares mejora la precisión de la LUT.</string>
     <string name="lut_creator_select_source_image">Seleccionar imagen original</string>
     <string name="lut_creator_select_effect_image">Seleccionar imagen editada</string>
@@ -1137,12 +1108,7 @@
     <string name="metering_highlight_priority">Prioridad a las altas luces</string>
     <string name="frame_editor_text_type_filter_name">Nombre del filtro</string>
 
-    <!-- Film Detail -->
-    <string name="film_specs">Características</string>
-    <string name="film_example_photos">Fotos de ejemplo</string>
-    <string name="set_as_reference">Usar como referencia</string>
-    <string name="reference_photo_set_success">Foto de referencia guardada. Aparecerá la próxima vez que edites.</string>
-    <string name="zoom_in">Ampliar</string>
+    <!-- Film Detail -->    <string name="zoom_in">Ampliar</string>
     <string name="zoom_out">Reducir</string>
     <string name="close">Cerrar</string>
 
@@ -1165,24 +1131,7 @@
     <string name="lut_synthesis_mask_skin">Piel</string>
     <string name="lut_synthesis_mask_sky">Cielo</string>
 
-    <!-- Puzzle/Collage -->
-    <string name="toolbox_puzzle_title">Collage</string>
-    <string name="toolbox_puzzle_desc">Crea un collage escalonado con un toque</string>
-    <string name="puzzle_select_photos">Seleccionar fotos</string>
-    <string name="puzzle_columns">Columnas</string>
-    <string name="puzzle_corner_radius">Radio de las esquinas</string>
-    <string name="puzzle_padding">Espaciado</string>
-    <string name="puzzle_frame_watermark">Marco con marca de agua</string>
-    <string name="puzzle_save">Guardar</string>
-    <string name="puzzle_save_success">Collage guardado en la galería</string>
-    <string name="puzzle_save_fail">No se pudo guardar</string>
-    <string name="puzzle_no_photos">Selecciona primero las fotos</string>
-    <string name="puzzle_background">Color de fondo</string>
-    <string name="puzzle_background_white">Blanco</string>
-    <string name="puzzle_background_black">Negro</string>
-    <string name="edit_embedded_video_simultaneously">Editar también el vídeo integrado</string>
-    <string name="apply_frame_success">Marco aplicado</string>
-
+    <!-- Puzzle/Collage -->    <string name="edit_embedded_video_simultaneously">Editar también el vídeo integrado</string>
     <!-- Presets Panel -->
     <string name="preset_title">Preajustes</string>
     <string name="preset_new">Nuevo preajuste</string>

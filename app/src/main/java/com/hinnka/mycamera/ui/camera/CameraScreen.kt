@@ -103,7 +103,6 @@ import com.hinnka.mycamera.camera.LensType
 import com.hinnka.mycamera.camera.MeteringMode
 import com.hinnka.mycamera.camera.PhotoCaptureProgress
 import com.hinnka.mycamera.data.CaptureButtonStyle
-import com.hinnka.mycamera.data.DevelopAnimationStyle
 import com.hinnka.mycamera.model.CameraPreset
 import com.hinnka.mycamera.model.ColorRecipeParams
 import com.hinnka.mycamera.model.LutSelectorMode
@@ -556,11 +555,7 @@ fun CameraScreen(
                 captureAnimationJob = scope.launch {
                     var processedBitmap: Bitmap? = null
                     try {
-                        processedBitmap = if (animationStyle == DevelopAnimationStyle.INSTANT_PRINT) {
-                            viewModel.renderCaptureAnimationFrame(bitmap, metadata)
-                        } else {
-                            viewModel.applyCaptureLook(bitmap, metadata)
-                        }
+                        processedBitmap = viewModel.applyCaptureLook(bitmap, metadata)
                         processedBitmap.copyForCaptureAnimation()?.let {
                             captureAnimationSnapshot = CaptureAnimationSnapshot(
                                 bitmap = it.asImageBitmap(),

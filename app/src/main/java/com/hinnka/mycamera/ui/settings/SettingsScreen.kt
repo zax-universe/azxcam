@@ -2991,9 +2991,7 @@ fun SettingsScreen(
                                 description = null,
                                 levels = listOf(
                                     com.hinnka.mycamera.data.DevelopAnimationStyle.FILM to
-                                        stringResource(R.string.settings_develop_animation_style_film),
-                                    com.hinnka.mycamera.data.DevelopAnimationStyle.INSTANT_PRINT to
-                                        stringResource(R.string.settings_develop_animation_style_instant_print)
+                                        stringResource(R.string.settings_develop_animation_style_film)
                                 ),
                                 currentLevel = developAnimationStyle,
                                 onLevelSelected = { preferencesRepository.updateAsync { this.developAnimationStyle = it } },

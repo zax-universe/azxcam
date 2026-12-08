@@ -11,19 +11,7 @@
     <string name="camera_ultra_high_resolution_retry">Съёмка в режиме «Ультра HD» не завершилась. Нажмите кнопку спуска ещё раз.</string>
     <string name="camera_ultra_high_resolution_unavailable">Для этого объектива режим «Ультра HD» недоступен. Камера вернулась к стандартному разрешению.</string>
     <string name="toolbox_title">Инструменты</string>
-    <string name="toolbox_description">Вспомогательные инструменты и творческие функции</string>
-    <string name="film_library_title">Каталог фотоплёнок</string>
-    <string name="film_library_desc">Узнайте больше о разных фотоплёнках и их особенностях.</string>
-    <string name="color_walk_title">Цветная прогулка</string>
-    <string name="color_walk_desc">Цветная прогулка — это практика осознанности. Сосредоточившись на одном цвете, вы сбавляете темп и замечаете красоту в привычных вещах. Выберите цвет под настроение и взгляните на мир по-новому.</string>
-    <string name="color_walk_short_desc">Цветное путешествие для практики осознанности.</string>
-    <string name="color_walk_recommendations">Рекомендуемые фильтры</string>
-    <string name="color_walk_random">Удивите меня</string>
-    <string name="color_walk_recommended_frame">Рекомендуемая рамка</string>
-    <string name="color_walk_apply_frame">Применить рамку</string>
-    <string name="color_walk_select_color">Выбрать цвет</string>
-    <string name="histogram">Гистограмма</string>
-    <string name="back">Назад</string>
+    <string name="toolbox_description">Вспомогательные инструменты и творческие функции</string>    <string name="back">Назад</string>
     <string name="unknown">Неизвестно</string>
     <string name="take_photo">Сделать снимок</string>
     <string name="capture_mode_professional">ПРО</string>
@@ -318,11 +306,7 @@
     <string name="settings_use_live_photo_description">Вместе с фото записывается короткий видеоролик, который оживляет снимок.</string>
     <string name="settings_develop_animation">Анимация проявки</string>
     <string name="settings_develop_animation_description">Показывать анимацию после съёмки.</string>
-    <string name="settings_develop_animation_style">Стиль анимации</string>
-    <string name="settings_develop_animation_style_description">Выберите проявку плёнки или эффект печати снимка с выбранной рамкой.</string>
-    <string name="settings_develop_animation_style_film">Проявка плёнки</string>
-    <string name="settings_develop_animation_style_instant_print">Моментальная печать</string>
-    <string name="settings_section_frame">Рамки и водяные знаки</string>
+    <string name="settings_develop_animation_style">Стиль анимации</string>    <string name="settings_develop_animation_style_film">Проявка плёнки</string>    <string name="settings_section_frame">Рамки и водяные знаки</string>
     <string name="settings_frame_style">Стиль рамки</string>
     <string name="settings_frame_description">Добавлять декоративную рамку и водяной знак к фото.</string>
     <string name="settings_section_software_processing">Точная настройка</string>
@@ -597,19 +581,10 @@
     <string name="recipe_tab_color">Цвет</string>
     <string name="recipe_color_basic">Основные</string>
     <string name="recipe_panel_advanced">Расширенные</string>
-    <string name="recipe_color_style">Стиль</string>
-    <string name="recipe_color_grading">Цветовой баланс</string>
-    <string name="recipe_grading_midtones">Средние тона</string>
-    <string name="recipe_grading_luminance">Яркость</string>
-    <string name="recipe_grading_balance">Баланс</string>
-    <string name="recipe_grading_blending">Смешивание</string>
-    <string name="recipe_tab_lch">LCH</string>
-    <string name="recipe_tab_light">Свет</string>
+    <string name="recipe_color_style">Стиль</string>    <string name="recipe_tab_light">Свет</string>
     <string name="effects_group_light">Световые эффекты</string>
     <string name="effects_group_optics">Оптика</string>
-    <string name="effects_group_texture">Текстура</string>
-    <string name="recipe_tab_curve">Кривая</string>
-    <string name="recipe_tab_calibration">Калибровка</string>
+    <string name="effects_group_texture">Текстура</string>    <string name="recipe_tab_calibration">Калибровка</string>
     <string name="recipe_lch_skin">Кожа</string>
     <string name="recipe_lch_red">Красный</string>
     <string name="recipe_lch_orange">Оранжевый</string>
@@ -1052,8 +1027,6 @@
     <string name="settings_phantom_save_as_new">Сохранять как новое изображение</string>
     <string name="settings_phantom_save_as_new_description">Сохранять обработанный снимок как новый файл и сохранять оригинал.</string>
     <string name="color_space">Цветовое пространство</string>
-    <string name="recipe_tab_palette">Палитра</string>
-
     <string name="settings_widget_theme">Тема виджета</string>
     <string name="settings_widget_theme_description">Задайте цветовую схему виджета на главном экране.</string>
     <string name="settings_widget_theme_system">Как в системе</string>
@@ -1063,9 +1036,7 @@
     <!-- LUT Creator & UI -->
     <string name="lut_creator_title">Создание LUT</string>
     <string name="lut_creator_desc">Сопоставьте оригиналы с обработанными изображениями, чтобы воссоздать цветовой стиль в собственной таблице LUT.</string>
-    <string name="lut_creator_tab_local">Пары «оригинал / обработка»</string>
-    <string name="lut_creator_select_images">Выбрать изображения</string>
-    <string name="lut_creator_local_mode_desc">Добавьте одну или несколько пар. Каждая пара состоит из оригинала и обработанной версии того же кадра.</string>
+    <string name="lut_creator_tab_local">Пары «оригинал / обработка»</string>    <string name="lut_creator_local_mode_desc">Добавьте одну или несколько пар. Каждая пара состоит из оригинала и обработанной версии того же кадра.</string>
     <string name="lut_creator_local_pairs_hint">Чем больше пар с одинаковым кадрированием и экспозицией, тем точнее будет таблица LUT.</string>
     <string name="lut_creator_select_source_image">Выбрать оригинал</string>
     <string name="lut_creator_select_effect_image">Выбрать обработанное изображение</string>
@@ -1137,12 +1108,7 @@
     <string name="metering_highlight_priority">С приоритетом светов</string>
     <string name="frame_editor_text_type_filter_name">Название фильтра</string>
 
-    <!-- Film Detail -->
-    <string name="film_specs">Характеристики</string>
-    <string name="film_example_photos">Примеры снимков</string>
-    <string name="set_as_reference">Использовать как образец</string>
-    <string name="reference_photo_set_success">Снимок выбран в качестве образца и появится при следующем редактировании.</string>
-    <string name="zoom_in">Увеличить</string>
+    <!-- Film Detail -->    <string name="zoom_in">Увеличить</string>
     <string name="zoom_out">Уменьшить</string>
     <string name="close">Закрыть</string>
 
@@ -1165,24 +1131,7 @@
     <string name="lut_synthesis_mask_skin">Кожа</string>
     <string name="lut_synthesis_mask_sky">Небо</string>
 
-    <!-- Puzzle/Collage -->
-    <string name="toolbox_puzzle_title">Коллаж</string>
-    <string name="toolbox_puzzle_desc">Автоматическая компоновка коллажа в одно касание</string>
-    <string name="puzzle_select_photos">Выбрать снимки</string>
-    <string name="puzzle_columns">Столбцы</string>
-    <string name="puzzle_corner_radius">Радиус скругления</string>
-    <string name="puzzle_padding">Расстояние между снимками</string>
-    <string name="puzzle_frame_watermark">Рамка с водяным знаком</string>
-    <string name="puzzle_save">Сохранить</string>
-    <string name="puzzle_save_success">Коллаж сохранён в галерею</string>
-    <string name="puzzle_save_fail">Не удалось сохранить</string>
-    <string name="puzzle_no_photos">Сначала выберите снимки</string>
-    <string name="puzzle_background">Цвет фона</string>
-    <string name="puzzle_background_white">Белый</string>
-    <string name="puzzle_background_black">Чёрный</string>
-    <string name="edit_embedded_video_simultaneously">Редактировать и встроенное видео</string>
-    <string name="apply_frame_success">Рамка применена</string>
-
+    <!-- Puzzle/Collage -->    <string name="edit_embedded_video_simultaneously">Редактировать и встроенное видео</string>
     <!-- Presets Panel -->
     <string name="preset_title">Пресеты</string>
     <string name="preset_new">Новый пресет</string>

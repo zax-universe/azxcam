@@ -10,19 +10,7 @@
     <string name="camera_ultra_high_resolution_retry">การถ่ายภาพโหมดคมชัดสูงไม่สำเร็จ โปรดกดชัตเตอร์อีกครั้ง</string>
     <string name="camera_ultra_high_resolution_unavailable">เลนส์นี้ไม่รองรับโหมดคมชัดสูง กล้องกลับไปใช้ความละเอียดมาตรฐานแล้ว</string>
     <string name="toolbox_title">กล่องเครื่องมือ</string>
-    <string name="toolbox_description">เครื่องมือที่ใช้งานได้จริงและคุณสมบัติที่สร้างสรรค์</string>
-    <string name="film_library_title">ห้องสมุดภาพยนตร์</string>
-    <string name="film_library_desc">สำรวจหุ้นภาพยนตร์คลาสสิกที่หลากหลายและคุณสมบัติของหุ้นเหล่านั้น</string>
-    <string name="color_walk_title">Color Walk</string>
-    <string name="color_walk_desc">Color Walk คือการฝึกสติในการสังเกตโลก ด้วยการมุ่งเน้นไปที่สีที่เฉพาะเจาะจง เราสามารถชะลอความเร็วและค้นพบความงามที่ถูกมองข้ามในสิ่งธรรมดาได้ทุกวัน เลือกสีที่โดนใจคุณมากที่สุดในขณะนี้ และเริ่มต้นการเดินทางแห่งการสำรวจด้วยภาพที่ไม่ซ้ำใครสำหรับคุณ</string>
-    <string name="color_walk_short_desc">เริ่มต้นการเดินทางของการสังเกตอย่างมีสติโดยเน้นที่สี</string>
-    <string name="color_walk_recommendations">ตัวกรองที่แนะนำ</string>
-    <string name="color_walk_random">พบกับความประหลาดใจ</string>
-    <string name="color_walk_recommended_frame">เส้นขอบที่แนะนำ</string>
-    <string name="color_walk_apply_frame">ใช้เส้นขอบ</string>
-    <string name="color_walk_select_color">เลือกสี</string>
-    <string name="histogram">ฮิสโตแกรม</string>
-    <string name="back">กลับ</string>
+    <string name="toolbox_description">เครื่องมือที่ใช้งานได้จริงและคุณสมบัติที่สร้างสรรค์</string>    <string name="back">กลับ</string>
     <string name="unknown">ไม่ทราบ</string>
     <string name="take_photo">ภาพถ่าย</string>
     <string name="capture_mode_professional">โปร</string>
@@ -216,11 +204,7 @@
     <string name="settings_use_live_photo_description">บันทึกวิดีโอคลิปสั้นๆ พร้อมกับรูปภาพของคุณเพื่อให้ได้เอฟเฟกต์ภาพเคลื่อนไหวที่สมจริง</string>
     <string name="settings_develop_animation">พัฒนาแอนิเมชั่น</string>
     <string name="settings_develop_animation_description">แสดงแอนิเมชั่นภาพถ่ายหลังจากถ่ายภาพ</string>
-    <string name="settings_develop_animation_style">รูปแบบแอนิเมชั่น</string>
-    <string name="settings_develop_animation_style_description">เลือกเอฟเฟกต์ล้างฟิล์มหรือพิมพ์ภาพพร้อมกรอบที่เลือก</string>
-    <string name="settings_develop_animation_style_film">การล้างฟิล์ม</string>
-    <string name="settings_develop_animation_style_instant_print">พิมพ์ภาพทันที</string>
-    <string name="settings_section_frame">ลายน้ำกรอบ</string>
+    <string name="settings_develop_animation_style">รูปแบบแอนิเมชั่น</string>    <string name="settings_develop_animation_style_film">การล้างฟิล์ม</string>    <string name="settings_section_frame">ลายน้ำกรอบ</string>
     <string name="settings_frame_style">สไตล์กรอบ</string>
     <string name="settings_frame_description">เพิ่มกรอบตกแต่งและลายน้ำให้กับรูปภาพ</string>
     <string name="settings_section_software_processing">การปรับจูน</string>
@@ -371,19 +355,10 @@
     <string name="edit_color_and_effects">ปรับสีและเอฟเฟกต์</string>
     <string name="recipe_tab_color">สี</string>
     <string name="recipe_color_basic">พื้นฐาน</string>
-    <string name="recipe_color_style">สไตล์</string>
-    <string name="recipe_color_grading">เกรดสี</string>
-    <string name="recipe_grading_midtones">โทนกลาง</string>
-    <string name="recipe_grading_luminance">ความสว่าง</string>
-    <string name="recipe_grading_balance">สมดุล</string>
-    <string name="recipe_grading_blending">การผสม</string>
-    <string name="recipe_tab_lch">LCH</string>
-    <string name="recipe_tab_light">แสง</string>
+    <string name="recipe_color_style">สไตล์</string>    <string name="recipe_tab_light">แสง</string>
     <string name="effects_group_light">เอฟเฟกต์แสง</string>
     <string name="effects_group_optics">ออปติก</string>
-    <string name="effects_group_texture">พื้นผิว</string>
-    <string name="recipe_tab_curve">เส้นโค้ง</string>
-    <string name="recipe_tab_calibration">การสอบเทียบ</string>
+    <string name="effects_group_texture">พื้นผิว</string>    <string name="recipe_tab_calibration">การสอบเทียบ</string>
     <string name="recipe_lch_skin">สี</string>
     <string name="recipe_lch_red">สีแดง</string>
     <string name="recipe_lch_orange">ส้ม</string>
@@ -762,9 +737,7 @@
     <!-- LUT Creator & UI -->
     <string name="lut_creator_title">เลียนแบบสี</string>
     <string name="lut_creator_desc">จับคู่ภาพต้นฉบับกับภาพที่แต่งสีแล้ว เพื่อเลียนแบบโทนสีและสร้าง LUT ของคุณเอง</string>
-    <string name="lut_creator_tab_local">คู่ภาพต้นฉบับ / ภาพแต่งสี</string>
-    <string name="lut_creator_select_images">เลือกรูปภาพ</string>
-    <string name="lut_creator_local_mode_desc">เพิ่มคู่ภาพหนึ่งคู่หรือมากกว่า แต่ละคู่ประกอบด้วยภาพต้นฉบับและภาพที่แต่งสีแล้วของฉากเดียวกัน</string>
+    <string name="lut_creator_tab_local">คู่ภาพต้นฉบับ / ภาพแต่งสี</string>    <string name="lut_creator_local_mode_desc">เพิ่มคู่ภาพหนึ่งคู่หรือมากกว่า แต่ละคู่ประกอบด้วยภาพต้นฉบับและภาพที่แต่งสีแล้วของฉากเดียวกัน</string>
     <string name="lut_creator_local_pairs_hint">ยิ่งมีคู่ภาพมากและองค์ประกอบภาพกับค่าแสงใกล้เคียงกัน LUT ที่ได้ก็จะยิ่งแม่นยำ</string>
     <string name="lut_creator_select_source_image">เลือกภาพต้นฉบับ</string>
     <string name="lut_creator_select_effect_image">เลือกการเรนเดอร์</string>
@@ -796,9 +769,7 @@
     <string name="virtual_aperture">รูรับแสงเสมือน</string>
     <string name="virtual_aperture_viewfinder_hint">f/%1$s</string>
     <string name="settings_default_virtual_aperture">รูรับแสงเสมือนเริ่มต้น</string>
-    <string name="settings_default_virtual_aperture_description">เมื่อเปิดใช้งาน เอฟเฟ็กต์เบลอของค่ารูรับแสงที่เลือกจะถูกนำไปใช้กับภาพที่ถ่ายและนำเข้าโดยอัตโนมัติ</string>
-    <string name="recipe_tab_palette">จานสี</string>
-    <string name="ai_denoise_title">AI การลดเสียงรบกวนแบบลึก</string>
+    <string name="settings_default_virtual_aperture_description">เมื่อเปิดใช้งาน เอฟเฟ็กต์เบลอของค่ารูรับแสงที่เลือกจะถูกนำไปใช้กับภาพที่ถ่ายและนำเข้าโดยอัตโนมัติ</string>    <string name="ai_denoise_title">AI การลดเสียงรบกวนแบบลึก</string>
     <string name="ai_denoise_description">ใช้โครงข่ายประสาทเทียมเพื่อสร้างรายละเอียดคุณภาพของภาพขึ้นมาใหม่</string>
     <string name="ai_denoise_processing">กำลังประมวลผล... %1$.1f%%</string>
     <string name="ai_denoise_failed">การลดสัญญาณรบกวน AI ล้มเหลว</string>
@@ -812,12 +783,7 @@
     <string name="metering_highlight_priority">เน้นลำดับความสำคัญ</string>
     <string name="frame_editor_text_type_filter_name">ชื่อตัวกรอง</string>
 
-    <!-- 胶卷详情 -->
-    <string name="film_specs">ข้อมูลจำเพาะ</string>
-    <string name="film_example_photos">การแสดงตัวอย่าง</string>
-    <string name="set_as_reference">ตั้งเป็นข้อมูลอ้างอิง</string>
-    <string name="reference_photo_set_success">ตั้งค่าให้แก้ไขรูปภาพอ้างอิง รูปภาพลอยตัวจะแสดงในครั้งต่อไปที่คุณเข้าสู่อินเทอร์เฟซการแก้ไข!</string>
-    <string name="zoom_in">ขยาย</string>
+    <!-- 胶卷详情 -->    <string name="zoom_in">ขยาย</string>
     <string name="zoom_out">ซูมออก</string>
     <string name="close">ปิด</string>
 
@@ -840,24 +806,7 @@
     <string name="lut_synthesis_mask_skin">สี</string>
     <string name="lut_synthesis_mask_sky">ท้องฟ้า</string>
 
-    <!-- Puzzle/Collage -->
-    <string name="toolbox_puzzle_title">ปริศนา</string>
-    <string name="toolbox_puzzle_desc">เค้าโครงน้ำตกอัจฉริยะ เย็บภาพเพียงคลิกเดียว</string>
-    <string name="puzzle_select_photos">เลือกรูปภาพ</string>
-    <string name="puzzle_columns">จำนวนคอลัมน์</string>
-    <string name="puzzle_corner_radius">ภาพถ่ายมุมโค้งมน</string>
-    <string name="puzzle_padding">ระยะห่างของภาพ</string>
-    <string name="puzzle_frame_watermark">ลายน้ำชายแดน</string>
-    <string name="puzzle_save">บันทึก</string>
-    <string name="puzzle_save_success">บันทึกไว้ในอัลบั้มระบบ</string>
-    <string name="puzzle_save_fail">บันทึกล้มเหลว</string>
-    <string name="puzzle_no_photos">โปรดเลือกรูปภาพก่อน</string>
-    <string name="puzzle_background">สีพื้นหลัง</string>
-    <string name="puzzle_background_white">ขาวบริสุทธิ์</string>
-    <string name="puzzle_background_black">สีดำบริสุทธิ์</string>
-    <string name="edit_embedded_video_simultaneously">แก้ไขวิดีโอที่ฝังไว้พร้อมกัน</string>
-    <string name="apply_frame_success">ใช้เส้นขอบสำเร็จ</string>
-
+    <!-- Puzzle/Collage -->    <string name="edit_embedded_video_simultaneously">แก้ไขวิดีโอที่ฝังไว้พร้อมกัน</string>
     <!-- Presets Panel -->
     <string name="preset_title">ค่าเริ่มต้น</string>
     <string name="preset_new">พรีเซ็ตใหม่</string>
