@@ -19,8 +19,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -571,7 +577,17 @@ fun GalleryDetailScreen(
             }
         },
         bottomBar = {
-            GalleryBottomActionBar(
+            Column {
+                if (currentPhoto != null && !isCurrentPhotoProcessing && canViewCurrentPhoto) {
+                    GalleryMediaInfoBar(
+                        photo = currentPhoto,
+                        displaySizeBytes = displayPhotoSize,
+                        isRaw = currentPhoto.isImage && viewModel.isRaw(currentPhoto.id),
+                        getMotionVideo = { viewModel.getMotionPhotoVideo(currentPhoto)?.takeIf { it.exists() } },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                GalleryBottomActionBar(
                 leadingAction = {
                     GalleryCircleActionButton(
                         icon = Icons.Default.Share,
@@ -636,7 +652,8 @@ fun GalleryDetailScreen(
                         onClick = { showMoreSheet = true }
                     )
                 }
-            )
+                )
+            }
         },
         containerColor = Color.Black,
         modifier = modifier
@@ -673,9 +690,27 @@ fun GalleryDetailScreen(
 
                                 var showOrigin by remember { mutableStateOf(false) }
                                 var isPlaying by remember { mutableStateOf(false) }
+                                // Motion video availability: internal sidecar first,
+                                // then extraction from the JPEG payload (system photos).
+                                var motionVideoFile by remember(photo.id) { mutableStateOf<File?>(null) }
+                                var motionVideoTimestampUs by remember(photo.id) { mutableLongStateOf(0L) }
+                                LaunchedEffect(photo.id, photo.uri, photo.sourceUri) {
+                                    if (!photo.isImage || motionVideoFile != null) return@LaunchedEffect
+                                    val resolved = withContext(Dispatchers.IO) {
+                                        val internal = viewModel.getMotionPhotoVideo(photo)
+                                            ?.takeIf { it.exists() && it.length() > 0L }
+                                        if (internal != null) return@withContext internal
+                                        val extracted = MotionPhotoPlayback.extract(context, photo) ?: return@withContext null
+                                        motionVideoTimestampUs = extracted.presentationTimestampUs
+                                        photo.isMotionPhoto = true
+                                        extracted.file
+                                    }
+                                    if (resolved != null) motionVideoFile = resolved
+                                }
+                                val hasMotionVideo = photo.isMotionPhoto || motionVideoFile != null
 
                                 Box(
-                                    modifier = Modifier.fillMaxSize().pointerInput(photo.id, photo.isImage, photo.isMotionPhoto) {
+                                    modifier = Modifier.fillMaxSize().pointerInput(photo.id, photo.isImage, hasMotionVideo) {
                                         if (!photo.isImage) return@pointerInput
                                         awaitPointerEventScope {
                                             while (true) {
@@ -710,7 +745,7 @@ fun GalleryDetailScreen(
                                                     }
 
                                                     if (!isMultiTouch && !isMoved && upEvent == null) {
-                                                        if (photo.isMotionPhoto) {
+                                                        if (hasMotionVideo) {
                                                             isPlaying = true
                                                         } else {
                                                             showOrigin = true
@@ -761,10 +796,34 @@ fun GalleryDetailScreen(
                                         )
                                         MotionPhotoPlayer(
                                             photo = photo,
+                                            videoFile = motionVideoFile,
+                                            fallbackTimestampUs = motionVideoTimestampUs,
                                             isPlaying = isPlaying,
                                             viewModel = viewModel,
                                             modifier = Modifier.fillMaxSize()
                                         )
+                                        // TikTok-style hint: appears until the user
+                                        // holds to play for the first time.
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = hasMotionVideo && !isPlaying,
+                                            enter = fadeIn(tween(200)),
+                                            exit = fadeOut(tween(200)),
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .padding(top = 64.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(20.dp),
+                                                color = Color.Black.copy(alpha = 0.55f)
+                                            ) {
+                                                Text(
+                                                    text = "Tekan & tahan untuk memutar",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1410,6 +1469,96 @@ private data class GalleryMoreAction(
 )
 
 @Composable
+private fun GalleryMediaInfoBar(
+    photo: MediaData,
+    displaySizeBytes: Long,
+    isRaw: Boolean,
+    getMotionVideo: () -> File?,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var expanded by remember(photo.id) { mutableStateOf(false) }
+    // 0 = not probed yet, -1 = probe found no fps.
+    var liveFps by remember(photo.id) { mutableIntStateOf(0) }
+
+    val formatLabel = when {
+        photo.isVideo -> (photo.mimeType ?: "video/mp4").substringAfter('/').uppercase()
+        isRaw -> "RAW"
+        photo.isMotionPhoto -> "Live Photo"
+        photo.mimeType?.contains("heic", ignoreCase = true) == true -> "HEIF"
+        else -> "JPEG"
+    }
+
+    // fps only costs a probe when the bar is expanded — light on OPPO A18.
+    LaunchedEffect(expanded, photo.id, photo.isMotionPhoto) {
+        if (!expanded || !photo.isMotionPhoto || liveFps != 0) return@LaunchedEffect
+        val video = getMotionVideo() ?: MotionPhotoPlayback.cachedVideo(context, photo.id)
+        liveFps = MotionPhotoPlayback.probeVideoFps(video) ?: -1
+    }
+
+    val sizeLabel = photo.copy(size = displayPhotoSizeCompat(displaySizeBytes, photo.size)).getFormattedSize()
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GalleryMediaInfoChip(photo.getResolution())
+            GalleryMediaInfoChip(formatLabel)
+            GalleryMediaInfoChip(sizeLabel)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(tween(150)),
+                exit = shrinkVertically() + fadeOut(tween(150))
+            ) {
+                GalleryMediaInfoChip(photo.getFormattedDate())
+            }
+            if (expanded && photo.isMotionPhoto && liveFps > 0) {
+                GalleryMediaInfoChip("${liveFps}fps")
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(tween(150)),
+            exit = shrinkVertically() + fadeOut(tween(150))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GalleryMediaInfoChip(photo.displayName)
+            }
+        }
+    }
+}
+
+private fun displayPhotoSizeCompat(displaySize: Long, fallback: Long): Long =
+    if (displaySize > 0L) displaySize else fallback
+
+@Composable
+private fun GalleryMediaInfoChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = GalleryToolbarButton.copy(alpha = 0.92f)
+    ) {
+        Text(
+            text = text,
+            color = GalleryToolbarContent.copy(alpha = 0.9f),
+            fontSize = 10.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
 private fun GalleryBottomActionBar(
     leadingAction: @Composable () -> Unit,
     groupedActions: @Composable RowScope.() -> Unit,
@@ -2037,20 +2186,16 @@ private fun ZoomableState.relativeImageZoom(): Float {
 @Composable
 fun MotionPhotoPlayer(
     photo: MediaData,
+    videoFile: File?,
+    fallbackTimestampUs: Long,
     isPlaying: Boolean,
     viewModel: GalleryViewModel,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val videoFile = remember(photo.id) {
-        viewModel.getMotionPhotoVideo(photo)
-    }
 
-    if (!photo.isMotionPhoto || videoFile == null || !videoFile.exists()) {
-        if (photo.isMotionPhoto) {
-            PLog.w("MotionPhotoPlayer", "Motion Photo video file missing: ${photo.id}")
-        }
+    if (videoFile == null || !videoFile.exists()) {
         return
     }
 
@@ -2082,6 +2227,10 @@ fun MotionPhotoPlayer(
 
     var isReadyToShow by remember(photo.id) { mutableStateOf(false) }
     var presentationTimestampUs by remember(photo.id) { mutableStateOf(0L) }
+    // Prefer the app's recorded primary-frame timestamp; fall back to the
+    // XMP MicroVideoPresentationTimestampUs parsed from the JPEG payload.
+    val effectivePresentationTimestampUs =
+        presentationTimestampUs.takeIf { it > 0L } ?: fallbackTimestampUs.coerceAtLeast(0L)
 
     val exoPlayer = remember(photo.id, videoFile.absolutePath, shouldApplyVideoEffects) {
         ExoPlayer.Builder(context).build().apply {
@@ -2133,7 +2282,7 @@ fun MotionPhotoPlayer(
             // transition is seamless. While already playing, leave position
             // alone so loop restarts are handled gapless by REPEAT_MODE_ONE.
             if (!exoPlayer.isPlaying) {
-                exoPlayer.seekTo(presentationTimestampUs)
+                exoPlayer.seekTo(effectivePresentationTimestampUs)
             }
             exoPlayer.playWhenReady = true
             exoPlayer.play()
@@ -2175,6 +2324,11 @@ fun MotionPhotoPlayer(
         }
     }
 
+    val playerAlpha by animateFloatAsState(
+        targetValue = if (isPlaying && isReadyToShow) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "motionPhotoPlayerAlpha"
+    )
     AndroidView(
         factory = {
             playerView
@@ -2183,7 +2337,7 @@ fun MotionPhotoPlayer(
             it.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             it.setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
             it.isVisible = true
-            it.alpha = if (isPlaying && isReadyToShow) 1f else 0f
+            it.alpha = playerAlpha
         },
         modifier = modifier.autoRotate(matchParentSize = true)
     )
