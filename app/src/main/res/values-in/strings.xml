@@ -627,4 +627,19 @@
     <string name="settings_photo_group_live_photo">Foto Live</string>
     <string name="settings_photo_group_quality">Kualitas Gambar</string>
     <string name="live_photo_quality_description">Kualitas Tinggi menyimpan frame resolusi penuh; Hemat menghemat penyimpanan.</string>
+
+    <!-- Tentang & Donasi (AzxCam) -->
+    <string name="donation_qris_description">Kode donasi QRIS</string>
+    <string name="donation_save_image">Simpan gambar</string>
+    <string name="donation_image_saved">Gambar QRIS tersimpan ke galeri</string>
+    <string name="donation_image_save_failed">Tidak dapat menyimpan gambar</string>
+    <string name="about_developer">Pengembang</string>
+    <string name="about_repository">Repositori</string>
+    <string name="about_update_available">Pembaruan tersedia (%1$s)</string>
+    <string name="about_update_check_tap">Ketuk untuk cek melalui GitHub Releases</string>
+    <string name="about_telegram_channel">Kanal Pengembang</string>
+    <string name="about_website">Situs Web</string>
+    <string name="about_website_cam">Situs Web Kamera</string>
+    <string name="about_gpl_attribution_title">Lisensi</string>
+    <string name="about_gpl_attribution">Berdasarkan eszdman/PhotonCamera, dilisensikan di bawah GNU General Public License.</string>
 </resources>

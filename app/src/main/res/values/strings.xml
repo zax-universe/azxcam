@@ -1648,4 +1648,19 @@
     <string name="settings_photo_group_live_photo">Live Photo</string>
     <string name="settings_photo_group_quality">Image Quality</string>
     <string name="live_photo_quality_description">High Quality keeps full-resolution frames; Economy saves storage.</string>
+
+    <!-- About & Donation (AzxCam) -->
+    <string name="donation_qris_description">QRIS donation code</string>
+    <string name="donation_save_image">Save image</string>
+    <string name="donation_image_saved">QRIS image saved to gallery</string>
+    <string name="donation_image_save_failed">Could not save the image</string>
+    <string name="about_developer">Developer</string>
+    <string name="about_repository">Repository</string>
+    <string name="about_update_available">Update available (%1$s)</string>
+    <string name="about_update_check_tap">Tap to check via GitHub Releases</string>
+    <string name="about_telegram_channel">Developer Channel</string>
+    <string name="about_website">Website</string>
+    <string name="about_website_cam">Camera Website</string>
+    <string name="about_gpl_attribution_title">License</string>
+    <string name="about_gpl_attribution">Based on eszdman/PhotonCamera, licensed under the GNU General Public License.</string>
 </resources>

@@ -259,7 +259,8 @@ private val SettingsRippleAlpha = RippleAlpha(
     hoveredAlpha = 0.03f
 )
 
-private const val TELEGRAM_GROUP_URL = "https://t.me/azxcameraapp"
+private const val TELEGRAM_GROUP_URL = "https://t.me/azxcam"
+private const val TELEGRAM_CHANNEL_URL = "https://t.me/ambadev"
 private const val QQ_GROUP_URL = "https://qun.qq.com/universal-share/share?ac=1&authKey=SFezWP1Ub5Egb5yMc7dbc1W4BVKGzzs1Ld9RD%2BKYn%2FlXiuqD4XZCGse48v%2FNcvrq&busi_data=eyJncm91cENvZGUiOiI1Njk2MDU0NTIiLCJ0b2tlbiI6IjNTM0Z4MkN1NUpDQVU1OXJDZ0xFVlJOb0xHZHFCQ0xWc1pKQWpSVzNVT0FwaHFRcEFYR0lFTU9mNUxuNFl5TDEiLCJ1aW4iOiI0MTk3NzQ2OTYifQ%3D%3D&data=WwMa6V5hKvkhzfvOaOKz8MKqNOvSSjTxTRj6Dn-1bHP68fZuRJ66cyD5xOhydrUkF8yIA70R_yXqlFRwJGoaCQ&svctype=4&tempid=h5_group_info"
 
 private val RAW_MIN_SHUTTER_SPEED_OPTIONS = listOf(
@@ -812,6 +813,7 @@ fun SettingsScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var downloadedUpdateApk by remember { mutableStateOf<File?>(null) }
     var showInstallUpdateDialog by remember { mutableStateOf(false) }
+    var showDonationQrisDialog by remember { mutableStateOf(false) }
     var showRawBaselineRecipeEditor by remember { mutableStateOf(false) }
     var jpgMultiFrameDenoiseCountSliderValue by remember(jpgMultiFrameDenoiseFrameCount) {
         mutableStateOf(jpgMultiFrameDenoiseFrameCount.toFloat())
@@ -3630,11 +3632,9 @@ fun SettingsScreen(
                         )
 
                         NavigationSettingItem(
-                            title = stringResource(R.string.settings_community_group),
-                            description = stringResource(
-                                R.string.settings_community_group_telegram_description
-                            ),
-                            onClick = { openExternalUrl(context, TELEGRAM_GROUP_URL) }
+                            title = stringResource(R.string.about_telegram_channel),
+                            description = "t.me/ambadev",
+                            onClick = { openExternalUrl(context, TELEGRAM_CHANNEL_URL) }
                         )
 
                         HorizontalDivider(
@@ -3659,30 +3659,11 @@ fun SettingsScreen(
                             NavigationSettingItem(
                                 title = stringResource(R.string.settings_donation),
                                 description = stringResource(R.string.settings_donation_description),
-                                onClick = {
-                                    val qrCodeUrl = "https://qr.alipay.com/fkx103287mz2sqvs1esdh30"
-                                    val alipayUrl =
-                                        "alipays://platformapi/startapp?saId=10000007&clientVersion=3.7.0.0718&qrcode=${
-                                            java.net.URLEncoder.encode(
-                                                qrCodeUrl,
-                                                "UTF-8"
-                                            )
-                                        }"
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(alipayUrl))
-                                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    try {
-                                        context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(qrCodeUrl))
-                                        webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        try {
-                                            context.startActivity(webIntent)
-                                        } catch (e2: Exception) {
-                                        }
-                                    }
-                                }
+                                onClick = { showDonationQrisDialog = true }
                             )
                         }
+
+                        AboutInfoSection()
                     }
                 }
             }
@@ -3713,6 +3694,10 @@ fun SettingsScreen(
         LogViewerDialog(
             onDismiss = { showLogViewerDialog = false }
         )
+    }
+
+    if (showDonationQrisDialog) {
+        DonationQrisCard(onDismiss = { showDonationQrisDialog = false })
     }
 
     if (showAddIszLensDialog) {
