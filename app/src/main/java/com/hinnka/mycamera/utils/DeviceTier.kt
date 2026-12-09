@@ -81,13 +81,20 @@ object DeviceTier {
 
     private fun classify(): Tier {
         val soc = socId
+        // Resolve known silicon first: a GPU name must never override an explicit
+        // low/mid-tier SoC match (for example, devices with reused GPU branding).
         when {
-            // Specific flagship tokens first so legacy "msm89*" entry tokens can't
-            // swallow old flagships like msm8998 (SD835).
             matchesAny(soc, FLAGSHIP_SOCS) -> return Tier.FLAGSHIP
             matchesAny(soc, MID_SOCS) -> return Tier.MID
             matchesAny(soc, ENTRY_SOCS) -> return Tier.ENTRY
         }
+
+        // Some vendors expose an opaque SoC identifier. In that case, modern GPU
+        // families provide a useful positive signal before falling back to RAM.
+        if (matchesAny(glRenderer.lowercase(), FLAGSHIP_GPU_RENDERERS)) {
+            return Tier.FLAGSHIP
+        }
+
         // Fallback on RAM + cores.
         return when {
             totalRamMb < 4_000 -> Tier.ENTRY
@@ -97,10 +104,10 @@ object DeviceTier {
         }
     }
 
-    private fun matchesAny(soc: String, patterns: Set<String>): Boolean {
-        for (p in patterns) {
-            val token = p.removeSuffix("*")
-            if (soc.contains(token)) return true
+    private fun matchesAny(value: String, patterns: Set<String>): Boolean {
+        for (pattern in patterns) {
+            val token = pattern.removeSuffix("*")
+            if (value.contains(token)) return true
         }
         return false
     }
@@ -108,15 +115,16 @@ object DeviceTier {
     // Whitelists (lowercase substrings matched against the combined SoC string).
     private val ENTRY_SOCS = setOf(
         "sdm429", "sdm439", "sdm450", "sdm632", "sdm636",
-        "sm4250", "msm89", "mt673", "mt675",
-        "mt6761", "mt6762", "mt6763", "mt6765", "mt6768", "mt6771",
-        "helio a", "helio p", "g2x", "g3x", "g70", "g80",
-        "sc9863", "sc9832", "t310",
+        "sm4250", "msm8909", "msm8916", "msm8937", "msm8940", "msm8953",
+        "msm82", "msm86", "qm215", "mt65", "mt673", "mt675",
+        "mt6761", "mt6762", "mt6763", "mt6765", "mt6768", "mt6769t", "mt6771",
+        "helio a", "helio p", "helio g2", "helio g3", "helio g70", "helio g80",
+        "sc9863", "sc9832", "sc7731", "t310",
         "exynos7870", "exynos7884", "exynos850",
     )
     private val MID_SOCS = setOf(
         "sdm660", "sm6115", "sm6125", "sm6225", "sm6250",
-        "sdm670", "sdm710", "mt6769",
+        "sdm670", "sdm710", "sdm712", "sda660", "trinket",
         "helio g85", "helio g88",
         "g90", "g91", "g92", "g93", "g94", "g95", "g96",
         "mt6781", "mt6785",
@@ -124,11 +132,12 @@ object DeviceTier {
         "ums512",
     )
     private val FLAGSHIP_SOCS = setOf(
-        "mt6789", "g99", "mt68", "mt69",
+        "mt6789", "helio g99", "helio g100", "helio g200", "g99", "g100", "g200", "mt68", "mt69",
         "sm71", "sm72", "sm73", "sm74", "sm75", "sm76", "sm77", "sm80", "sm81", "sm82",
         "sm83", "sm84", "sm85", "sm86", "sm87", "sm88",
-        "sm7x50", "sdm845", "sdm855", "sm8150",
+        "sm7x50", "sdm845", "sdm855", "msm8996", "msm8998", "sm8150",
     )
+    private val FLAGSHIP_GPU_RENDERERS = setOf("mali-g720", "immortalis", "xclipse", "maleoon")
 
     // ---- data sources ----
 
