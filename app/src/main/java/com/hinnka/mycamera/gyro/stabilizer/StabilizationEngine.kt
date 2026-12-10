@@ -301,8 +301,10 @@ class StabilizationEngine private constructor(
     private val sensorThread = HandlerThread("GyroStabilizerThread", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val sensorHandler = Handler(sensorThread.looper)
 
-    /** Number of orientation samples received since start(); replaces the unused Sample deque. */
+    /** Number of samples from the active orientation source since start(). */
     @Volatile private var sampleCount = 0
+    /** Arrival time uses elapsed-realtime, independent of the sensor timestamp clock domain. */
+    @Volatile private var lastOrientationEventElapsedMs = 0L
     private val lock = Any()
 
     /** Gap (measured - smoothed) history so the warp uses the frame's own timestamp, not "now". */
@@ -641,6 +643,7 @@ class StabilizationEngine private constructor(
                 }
                 return
             }
+            recordOrientationDelivery(event.sensor)
             trackSampleRate(t)
             synchronized(lock) {
                 if (lastSampleNs != 0L && t > lastSampleNs) {
@@ -650,7 +653,6 @@ class StabilizationEngine private constructor(
                     pushGap(t, gapTmp.yaw, gapTmp.pitch, gapTmp.roll)
                 }
                 lastSampleNs = t
-                if (sampleCount < Int.MAX_VALUE) sampleCount++
             }
         }
 
@@ -662,6 +664,7 @@ class StabilizationEngine private constructor(
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
             val t = event.timestamp
+            recordOrientationDelivery(event.sensor)
             trackSampleRate(t)
             synchronized(lock) {
                 SensorManager.getQuaternionFromVector(quatTmp, event.values)
@@ -694,6 +697,7 @@ class StabilizationEngine private constructor(
     private val accelListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
+            recordOrientationDelivery(event.sensor)
             val ax = event.values[0]
             val ay = event.values[1]
             val az = event.values[2]
@@ -1379,16 +1383,27 @@ class StabilizationEngine private constructor(
         return false
     }
 
-    /** 3 s stall watchdog: if the registered sensor delivers nothing, try the next candidate. */
+    /** Records only the selected orientation sensor; a fusion accelerometer cannot mask a gyro stall. */
+    private fun recordOrientationDelivery(sensor: Sensor) {
+        val active = candidates.getOrNull(activeCandidateIndex) ?: return
+        if (active.sensor != sensor) return
+        lastOrientationEventElapsedMs = android.os.SystemClock.elapsedRealtime()
+        if (sampleCount < Int.MAX_VALUE) sampleCount++
+    }
+
+    /** Downgrades the orientation source when it stops delivering samples. */
     private val stallWatchdog: Runnable = Runnable {
         if (!running) return@Runnable
-        val n = synchronized(lock) { sampleCount }
-        if (n > 0) return@Runnable
+        val elapsedSinceDelivery = android.os.SystemClock.elapsedRealtime() - lastOrientationEventElapsedMs
+        if (elapsedSinceDelivery < WATCHDOG_DELAY_MS) {
+            sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
+            return@Runnable
+        }
         val failed = activeCandidateIndex
         PLog.w(
             "GyroEis",
-            "watchdog: no orientation samples 3 s after start " +
-                "(candidate #${failed + 1}); trying fallback",
+            "watchdog: orientation source #${failed + 1} has delivered no sample for " +
+                "${elapsedSinceDelivery}ms; trying fallback",
         )
         offReason = "stall watchdog: sensor #${failed + 1} delivered no samples; falling back"
         unregisterCandidate(failed)
@@ -1403,7 +1418,7 @@ class StabilizationEngine private constructor(
         }
     }
 
-    private val WATCHDOG_DELAY_MS = 3_000L
+    private val WATCHDOG_DELAY_MS = 1_200L
 
     private fun unregisterCandidate(index: Int) {
         if (index < 0 || index >= candidates.size) return
@@ -1413,6 +1428,7 @@ class StabilizationEngine private constructor(
         } catch (e: Exception) {
             PLog.w("GyroEis", "unregisterListener failed for ${c.label}", e)
         }
+        if (activeCandidateIndex == index) activeCandidateIndex = -1
     }
 
     /** Registers the first working candidate from [fromIndex]; returns its index or -1. */
@@ -1422,6 +1438,7 @@ class StabilizationEngine private constructor(
             if (tryRegister(c)) {
                 activeCandidateIndex = i
                 usingGravityFallback = c.gravityOnly
+                lastOrientationEventElapsedMs = android.os.SystemClock.elapsedRealtime()
                 return i
             }
             PLog.w("GyroEis", "listener rejected for ${c.label} (${c.sensor.name}); trying next candidate")
@@ -1461,6 +1478,7 @@ class StabilizationEngine private constructor(
             horizonRollFiltered = 0f
             horizonGate = 0f
             lastSampleNs = 0L
+            lastOrientationEventElapsedMs = 0L
             lastAccelNs = 0L
             magWindowStartNs = 0L
             magWindowFrames = 0
@@ -1530,6 +1548,7 @@ class StabilizationEngine private constructor(
         sensorHandler.removeCallbacks(stallWatchdog)
         if (!running) return
         running = false
+        lastOrientationEventElapsedMs = 0L
         offReason = "stopped via stop()"
         sensorManager.unregisterListener(gyroListener)
         sensorManager.unregisterListener(rotationListener)
