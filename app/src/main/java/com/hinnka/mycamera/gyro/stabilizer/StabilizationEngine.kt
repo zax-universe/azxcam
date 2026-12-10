@@ -290,11 +290,16 @@ class StabilizationEngine private constructor(
         sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
-    /** Rotation-vector sensors (tier 2): direct orientation, no integration drift. */
-    private val rotationVectorSensor =
-        sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+    /** Game rotation vector is preferred because it avoids magnetic-heading jumps. */
+    private val gameRotationVectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
 
+    /** Direct orientation fallback when the game rotation vector is unavailable. */
+    private val rotationVectorSensor = gameRotationVectorSensor
+        ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        ?: sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+
+    /** Filtered gravity source for the final roll-only fallback tier. */
+    private val gravitySensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
     private val accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     // SmoothCam registers its sensor listeners on a HandlerThread at priority -8.
@@ -419,6 +424,7 @@ class StabilizationEngine private constructor(
 
     private var horizonLockMode = HorizonLockMode.OFF
     private var lastAccelNs = 0L
+    @Volatile private var fusionAccelRegistered = false
 
     /**
      * True when the engine's primary orientation source is the accelerometer
@@ -429,6 +435,11 @@ class StabilizationEngine private constructor(
      */
     @Volatile
     private var usingGravityFallback = false
+
+    /** Re-seed the active filter from its first sample after a source switch. */
+    @Volatile private var gyroReseedPending = false
+    @Volatile private var quaternionReseedPending = false
+    @Volatile private var gravityReseedPending = false
 
     /** Count of gyro samples rejected by the sanity check (diagnostics, GyroEis). */
     private var rejectedSampleCount = 0
@@ -451,13 +462,13 @@ class StabilizationEngine private constructor(
     val orientationTier: OrientationTier = when {
         gyroSensor != null -> OrientationTier.GYRO_INTEGRATION
         rotationVectorSensor != null -> OrientationTier.QUATERNION
-        accelerometerSensor != null -> OrientationTier.GRAVITY_FALLBACK
+        gravitySensor != null || accelerometerSensor != null -> OrientationTier.GRAVITY_FALLBACK
         else -> OrientationTier.GYRO_INTEGRATION
     }
 
-    /** True when the device has a usable orientation source (gyro/rot-vector/accel). */
+    /** True when the device has a usable orientation source. */
     val hasGyroSensor: Boolean
-        get() = gyroSensor != null || rotationVectorSensor != null || accelerometerSensor != null
+        get() = gyroSensor != null || rotationVectorSensor != null || gravitySensor != null || accelerometerSensor != null
 
     /** True when a direct-orientation (quaternion) sensor drives the engine. */
     val hasQuaternionSource: Boolean
@@ -465,10 +476,10 @@ class StabilizationEngine private constructor(
 
     /** Vendor name of the sensor currently chosen as the primary orientation source. */
     val primarySensorName: String
-        get() = when (orientationTier) {
+        get() = candidates.getOrNull(activeCandidateIndex)?.sensor?.name ?: when (orientationTier) {
             OrientationTier.QUATERNION -> rotationVectorSensor?.name ?: "none"
             OrientationTier.GYRO_INTEGRATION -> gyroSensor?.name ?: "none"
-            OrientationTier.GRAVITY_FALLBACK -> accelerometerSensor?.name ?: "none"
+            OrientationTier.GRAVITY_FALLBACK -> gravitySensor?.name ?: accelerometerSensor?.name ?: "none"
         }
 
     val isRunning: Boolean
@@ -643,9 +654,16 @@ class StabilizationEngine private constructor(
                 }
                 return
             }
-            recordOrientationDelivery(event.sensor)
             trackSampleRate(t)
             synchronized(lock) {
+                if (gyroReseedPending) {
+                    System.arraycopy(qSmoothed, 0, qGyro, 0, 4)
+                    System.arraycopy(qSmoothed, 0, qMeasured, 0, 4)
+                    eulerFromQuat(qGyro, currentOrientation)
+                    eulerFromQuat(qSmoothed, smoothedOrientation)
+                    gyroSeedValid = true
+                    gyroReseedPending = false
+                }
                 if (lastSampleNs != 0L && t > lastSampleNs) {
                     val dt = (t - lastSampleNs) * 1e-9f
                     integrate(dt, wx, wy, wz)
@@ -654,6 +672,7 @@ class StabilizationEngine private constructor(
                 }
                 lastSampleNs = t
             }
+            recordOrientationDelivery(event.sensor)
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -664,7 +683,6 @@ class StabilizationEngine private constructor(
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
             val t = event.timestamp
-            recordOrientationDelivery(event.sensor)
             trackSampleRate(t)
             synchronized(lock) {
                 SensorManager.getQuaternionFromVector(quatTmp, event.values)
@@ -673,21 +691,37 @@ class StabilizationEngine private constructor(
                 if (dotQuat(qMeasured, quatTmp) < 0f) negateQuat(quatTmp)
                 System.arraycopy(quatTmp, 0, qMeasured, 0, 4)
 
-                // Angular speed for the adaptive tau is taken from the smoothed
-                // reference step itself (see lowPassQuaternion), not from the
-                // raw sensor delta: raw speed includes the handshake and was
-                // collapsing tau exactly when the hand shook.
-                System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
-                qPrevSampleValid = true
+                if (quaternionReseedPending) {
+                    // A replacement quaternion sensor may use a different world
+                    // reference. Rebase on its first sample instead of applying
+                    // the old sensor's absolute orientation as a sudden warp.
+                    System.arraycopy(qMeasured, 0, qSmoothed, 0, 4)
+                    System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
+                    qPrevSampleValid = true
+                    eulerFromQuat(qMeasured, currentOrientation)
+                    eulerFromQuat(qSmoothed, smoothedOrientation)
+                    quaternionReseedPending = false
+                    lastSampleNs = t
+                    pushGap(t, 0f, 0f, 0f)
+                } else {
 
-                if (lastSampleNs != 0L && t > lastSampleNs) {
-                    val dt = (t - lastSampleNs) * 1e-9f
-                    lowPassQuaternion(dt)
-                    quaternionDeltaEuler(gapTmp)
-                    pushGap(t, gapTmp.yaw, gapTmp.pitch, gapTmp.roll)
+                    // Angular speed for the adaptive tau is taken from the smoothed
+                    // reference step itself (see lowPassQuaternion), not from the
+                    // raw sensor delta: raw speed includes the handshake and was
+                    // collapsing tau exactly when the hand shook.
+                    System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
+                    qPrevSampleValid = true
+
+                    if (lastSampleNs != 0L && t > lastSampleNs) {
+                        val dt = (t - lastSampleNs) * 1e-9f
+                        lowPassQuaternion(dt)
+                        quaternionDeltaEuler(gapTmp)
+                        pushGap(t, gapTmp.yaw, gapTmp.pitch, gapTmp.roll)
+                    }
+                    lastSampleNs = t
                 }
-                lastSampleNs = t
             }
+            recordOrientationDelivery(event.sensor)
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -697,7 +731,6 @@ class StabilizationEngine private constructor(
     private val accelListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!running || event.values.size < 3) return
-            recordOrientationDelivery(event.sensor)
             val ax = event.values[0]
             val ay = event.values[1]
             val az = event.values[2]
@@ -707,8 +740,14 @@ class StabilizationEngine private constructor(
                 if (usingGravityFallback) {
                     val o = currentOrientation
                     o.yaw = 0f
-                    o.pitch = atan2(ay, az)
-                    o.roll = atan2(-ax, az)
+                    o.pitch = 0f
+                    o.roll = atan2(-ax, hypot(ay, az))
+                    if (gravityReseedPending) {
+                        smoothedOrientation.yaw = 0f
+                        smoothedOrientation.pitch = 0f
+                        smoothedOrientation.roll = o.roll
+                        gravityReseedPending = false
+                    }
                 }
                 val norm = hypot(hypot(ax, ay), az).coerceAtLeast(1e-6f)
                 // Publish the latest accel sample to the Mahony fusion (the gyro
@@ -736,10 +775,7 @@ class StabilizationEngine private constructor(
                 val dt = if (lastAccelNs != 0L && t > lastAccelNs) (t - lastAccelNs) * 1e-9f else 0f
                 if (dt > 0f) {
                     if (usingGravityFallback) {
-                        // First-order exp low-pass, same as the gyro tier.
-                        val s = smoothedOrientation
-                        val o = currentOrientation
-                        lowPassAxes(s, o, dt)
+                        lowPassAxes(smoothedOrientation, currentOrientation, dt)
                     }
                     if (horizonGate > 0f) {
                         // Fast gravity roll filter (tau 0.01 s), weighted by the gate.
@@ -749,8 +785,13 @@ class StabilizationEngine private constructor(
                         horizonRollFiltered = wrapPi(horizonRollFiltered + delta * a)
                     }
                 }
+                if (usingGravityFallback) {
+                    lastSampleNs = t
+                    pushGap(t, 0f, 0f, wrapPi(currentOrientation.roll - smoothedOrientation.roll))
+                }
                 lastAccelNs = t
             }
+            recordOrientationDelivery(event.sensor)
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -1067,15 +1108,14 @@ class StabilizationEngine private constructor(
                 return
             }
             // Fallback (no timestamp / no history yet): latest state.
-            when (orientationTier) {
-                OrientationTier.QUATERNION, OrientationTier.GYRO_INTEGRATION -> quaternionDeltaEuler(c)
-                else -> {
-                    val sm = smoothedOrientation
-                    val o = currentOrientation
-                    c.yaw = o.yaw - sm.yaw
-                    c.pitch = o.pitch - sm.pitch
-                    c.roll = o.roll - sm.roll
-                }
+            if (usingGravityFallback || orientationTier == OrientationTier.GRAVITY_FALLBACK) {
+                val sm = smoothedOrientation
+                val o = currentOrientation
+                c.yaw = 0f
+                c.pitch = 0f
+                c.roll = wrapPi(o.roll - sm.roll)
+            } else {
+                quaternionDeltaEuler(c)
             }
         }
     }
@@ -1221,7 +1261,7 @@ class StabilizationEngine private constructor(
         if (!running) return null
         val t = synchronized(lock) {
             when {
-                sampleCount == 0 && orientationTier == OrientationTier.GYRO_INTEGRATION -> return null
+                sampleCount == 0 -> return null
                 else -> lastSampleNs
             }
         }
@@ -1278,7 +1318,7 @@ class StabilizationEngine private constructor(
     fun computeStripTransforms(frameTimestampNs: Long, stripCount: Int, out: FloatArray): Boolean {
         if (!running || out.size < stripCount * 3) return false
         val lastNs = synchronized(lock) {
-            if (sampleCount == 0 && orientationTier == OrientationTier.GYRO_INTEGRATION) {
+            if (sampleCount == 0) {
                 return false
             }
             lastSampleNs
@@ -1340,30 +1380,35 @@ class StabilizationEngine private constructor(
      * the engine itself.
      */
     private fun fallbackCandidates(): List<Candidate> {
-        val candidates = ArrayList<Candidate>(3)
+        val candidates = ArrayList<Candidate>(4)
         val gyro = gyroSensor
         val rv = rotationVectorSensor
+        val gravity = gravitySensor
         val accel = accelerometerSensor
         when (orientationTier) {
             OrientationTier.GYRO_INTEGRATION -> {
                 if (gyro != null) candidates.add(Candidate(gyro, gyroListener, "gyro", false))
-                if (rv != null) candidates.add(Candidate(rv, rotationListener, "rotation-vector", false))
+                if (rv != null) candidates.add(Candidate(rv, rotationListener, rotationSensorLabel(rv), false))
             }
             OrientationTier.QUATERNION -> {
-                if (rv != null) candidates.add(Candidate(rv, rotationListener, "rotation-vector", false))
+                if (rv != null) candidates.add(Candidate(rv, rotationListener, rotationSensorLabel(rv), false))
                 if (gyro != null) candidates.add(Candidate(gyro, gyroListener, "gyro", false))
             }
             OrientationTier.GRAVITY_FALLBACK -> {
+                if (gravity != null) candidates.add(Candidate(gravity, accelListener, "gravity", true))
                 if (accel != null) candidates.add(Candidate(accel, accelListener, "accelerometer", true))
             }
         }
-        // Last resort on the gyro/quaternion tiers: gravity-only orientation.
-        // Better than a dead stabilizer — roll/pitch are still corrected.
-        if (orientationTier != OrientationTier.GRAVITY_FALLBACK && accel != null) {
-            candidates.add(Candidate(accel, accelListener, "accelerometer (gravity-only fallback)", true))
+        // Last resort on the gyro/quaternion tiers: gravity-derived roll only.
+        if (orientationTier != OrientationTier.GRAVITY_FALLBACK) {
+            gravity?.let { candidates.add(Candidate(it, accelListener, "gravity (roll-only fallback)", true)) }
+            accel?.let { candidates.add(Candidate(it, accelListener, "accelerometer (gravity-only fallback)", true)) }
         }
         return candidates
     }
+
+    private fun rotationSensorLabel(sensor: Sensor): String =
+        if (sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) "game-rotation-vector" else "rotation-vector"
 
     /** Registers [candidate] at decreasing delivery rates; returns true on success. */
     private fun tryRegister(candidate: Candidate): Boolean {
@@ -1413,6 +1458,11 @@ class StabilizationEngine private constructor(
             sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
         } else {
             running = false
+            sensorManager.unregisterListener(gyroListener)
+            sensorManager.unregisterListener(rotationListener)
+            sensorManager.unregisterListener(accelListener)
+            fusionAccelRegistered = false
+            activeCandidateIndex = -1
             offReason = "watchdog: no sensor delivered samples; engine stopped"
             PLog.w("GyroEis", "watchdog: all candidates failed; engine off")
         }
@@ -1428,14 +1478,37 @@ class StabilizationEngine private constructor(
         } catch (e: Exception) {
             PLog.w("GyroEis", "unregisterListener failed for ${c.label}", e)
         }
-        if (activeCandidateIndex == index) activeCandidateIndex = -1
+        if (activeCandidateIndex == index) {
+            activeCandidateIndex = -1
+            synchronized(lock) {
+                gapHead = 0
+                gapCount = 0
+                lastSampleNs = 0L
+                lastAccelNs = 0L
+                sampleCount = 0
+            }
+        }
     }
 
     /** Registers the first working candidate from [fromIndex]; returns its index or -1. */
     private fun registerFrom(fromIndex: Int): Int {
         for (i in fromIndex until candidates.size) {
             val c = candidates[i]
+            if (c.gravityOnly && fusionAccelRegistered) {
+                // The same listener cannot feed both the fusion accelerometer
+                // and a gravity-only candidate: stale accel callbacks would
+                // otherwise overwrite the selected Gravity sensor's roll.
+                accelerometerSensor?.let { sensorManager.unregisterListener(accelListener, it) }
+                fusionAccelRegistered = false
+                synchronized(lock) {
+                    accelValid = false
+                    lastAccelNs = 0L
+                }
+            }
             if (tryRegister(c)) {
+                gyroReseedPending = i > 0 && c.listener === gyroListener
+                quaternionReseedPending = i > 0 && c.listener === rotationListener
+                gravityReseedPending = i > 0 && c.gravityOnly
                 activeCandidateIndex = i
                 usingGravityFallback = c.gravityOnly
                 lastOrientationEventElapsedMs = android.os.SystemClock.elapsedRealtime()
@@ -1462,6 +1535,7 @@ class StabilizationEngine private constructor(
             return false
         }
         this.candidates = candidates
+        fusionAccelRegistered = false
         synchronized(lock) {
             sampleCount = 0
             gapHead = 0; gapCount = 0
@@ -1478,6 +1552,9 @@ class StabilizationEngine private constructor(
             horizonRollFiltered = 0f
             horizonGate = 0f
             lastSampleNs = 0L
+            gyroReseedPending = false
+            quaternionReseedPending = false
+            gravityReseedPending = false
             lastOrientationEventElapsedMs = 0L
             lastAccelNs = 0L
             magWindowStartNs = 0L
@@ -1525,6 +1602,7 @@ class StabilizationEngine private constructor(
                         "continuing GYRO-ONLY (gravity fusion + horizon lock disabled)",
                 )
             }
+            fusionAccelRegistered = accelOk
         } else if (needsAccel && accelerometerSensor == null) {
             PLog.w("GyroEis", "no accelerometer on this device; continuing GYRO-ONLY (no gravity fusion)")
         }
@@ -1554,7 +1632,8 @@ class StabilizationEngine private constructor(
         sensorManager.unregisterListener(rotationListener)
         // Keep the accel listener registered only while Horizon Lock is active;
         // unregistering is safe either way and start() re-registers as needed.
-        accelerometerSensor?.let { sensorManager.unregisterListener(accelListener, it) }
+        sensorManager.unregisterListener(accelListener)
+        fusionAccelRegistered = false
         synchronized(lock) { sampleCount = 0 }
         PLog.i(TAG, "Real-time gyro EIS stopped")
     }
