@@ -617,6 +617,9 @@ class StabilizationEngine private constructor(
     val effectiveCropScale: Float
         get() = if (vendorEisActive) VENDOR_MODE_CROP else cropScale
 
+    val tanHalfHorizontalFov: Float
+        get() = tan(horizontalFovRad / 2f)
+
     /**
      * Enables/disables Horizon Lock (SmoothCam technique #3). When anything but
      * [HorizonLockMode.OFF], the engine registers an accelerometer listener and
@@ -1392,6 +1395,146 @@ class StabilizationEngine private constructor(
         recordMagnitude(frameTimestampNs, out[0], out[1], out[2], anyClamped)
         return true
     }
+
+    /**
+     * Computes projective camera-rotation warps for the top, center, and bottom
+     * of a rolling-shutter frame. Each matrix is column-major and maps output
+     * camera rays back into the source frame.
+     */
+    fun computeRollingShutterWarpMatrices(
+        frameTimestampNs: Long,
+        aspectRatio: Float,
+        out: FloatArray,
+    ): Boolean {
+        if (!running || out.size < 27 || aspectRatio <= 0f || !aspectRatio.isFinite()) return false
+        val lastNs = synchronized(lock) {
+            if (sampleCount == 0) return false
+            lastSampleNs
+        }
+        val queryNs = resolveQueryTime(frameTimestampNs, lastNs)
+        val angles = warpAngleScratch.get()
+        val correction = Orientation(0f, 0f, 0f)
+        for (row in 0..2) {
+            val rowNs = when (row) {
+                0 -> queryNs - readoutTimeNs / 2L
+                1 -> queryNs
+                else -> queryNs + readoutTimeNs / 2L
+            }
+            correctionInto(rowNs, correction)
+            val offset = row * 3
+            angles[offset] = if (vendorEisActive) 0f else deadband(correction.yaw) * strength
+            angles[offset + 1] = if (vendorEisActive) 0f else deadband(correction.pitch) * strength
+            angles[offset + 2] = rotationCorrection(correction) * strength *
+                (if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f)
+        }
+        if (angles.any { !it.isFinite() }) return false
+
+        val tanHalfX = tan(horizontalFovRad / 2f)
+        val tanHalfY = tanHalfX / aspectRatio
+        val crop = effectiveCropScale
+        writeWarpMatrices(angles, 1f, out)
+        var gain = 1f
+        var clamped = false
+        if (!cornersInsideWarp(out, tanHalfX, tanHalfY, crop)) {
+            var low = 0f
+            var high = 1f
+            repeat(BISECTION_ITERATIONS) {
+                val candidate = (low + high) * 0.5f
+                writeWarpMatrices(angles, candidate, out)
+                if (cornersInsideWarp(out, tanHalfX, tanHalfY, crop)) low = candidate
+                else high = candidate
+            }
+            gain = low
+            clamped = true
+            writeWarpMatrices(angles, gain, out)
+        }
+
+        val yaw = (angles[0] + angles[3] + angles[6]) / 3f
+        val pitch = (angles[1] + angles[4] + angles[7]) / 3f
+        val roll = (angles[2] + angles[5] + angles[8]) / 3f
+        val dx = (atan2(sin(yaw), cos(yaw)) / (2f * tanHalfX)).coerceIn(-0.5f, 0.5f) * gain
+        val dy = (pitch / (2f * tanHalfY)).coerceIn(-0.5f, 0.5f) * gain
+        recordMagnitude(frameTimestampNs, dx, dy, roll * gain, clamped)
+        return true
+    }
+
+    private fun writeWarpMatrices(angles: FloatArray, gain: Float, out: FloatArray) {
+        for (row in 0..2) {
+            val offset = row * 3
+            val yaw = angles[offset] * gain
+            val pitch = angles[offset + 1] * gain
+            val roll = angles[offset + 2] * gain
+            val cy = cos(yaw)
+            val sy = sin(yaw)
+            val cx = cos(pitch)
+            val sx = sin(pitch)
+            val cz = cos(roll)
+            val sz = sin(roll)
+
+            // R = Ry(yaw) * Rx(pitch) * Rz(roll); store R^-1 = R^T
+            // column-major for GLES so the shader maps output rays to source.
+            val base = row * 9
+            out[base] = cy * cz + sy * sx * sz
+            out[base + 1] = -cy * sz + sy * sx * cz
+            out[base + 2] = sy * cx
+            out[base + 3] = cx * sz
+            out[base + 4] = cx * cz
+            out[base + 5] = -sx
+            out[base + 6] = -sy * cz + cy * sx * sz
+            out[base + 7] = sy * sz + cy * sx * cz
+            out[base + 8] = cy * cx
+        }
+    }
+
+    private fun cornersInsideWarp(
+        matrices: FloatArray,
+        tanHalfX: Float,
+        tanHalfY: Float,
+        crop: Float,
+    ): Boolean {
+        for (step in 0..4) {
+            val rowT = 1f - step * 0.5f
+            val first = 1
+            val second = if (rowT >= 0f) 0 else 2
+            val amount = kotlin.math.abs(rowT)
+            for (corner in 0..3) {
+                val ndcX = if ((corner and 1) == 0) -1f else 1f
+                val ndcY = if ((corner and 2) == 0) -1f else 1f
+                val rayX = ndcX * tanHalfX / crop
+                val rayY = -ndcY * tanHalfY / crop
+                val x = interpolateWarpComponent(matrices, first, second, amount, 0, rayX, rayY)
+                val y = interpolateWarpComponent(matrices, first, second, amount, 1, rayX, rayY)
+                val z = interpolateWarpComponent(matrices, first, second, amount, 2, rayX, rayY)
+                if (!x.isFinite() || !y.isFinite() || !z.isFinite() || z <= 0.2f) return false
+                val u = x / z / (2f * tanHalfX) + 0.5f
+                val v = 0.5f - y / z / (2f * tanHalfY)
+                if (u < 0f || u > 1f || v < 0f || v > 1f) return false
+            }
+        }
+        return true
+    }
+
+    private fun interpolateWarpComponent(
+        matrices: FloatArray,
+        first: Int,
+        second: Int,
+        amount: Float,
+        component: Int,
+        rayX: Float,
+        rayY: Float,
+    ): Float {
+        val firstBase = first * 9
+        val secondBase = second * 9
+        val firstValue = matrices[firstBase + component] * rayX +
+            matrices[firstBase + 3 + component] * rayY +
+            matrices[firstBase + 6 + component]
+        val secondValue = matrices[secondBase + component] * rayX +
+            matrices[secondBase + 3 + component] * rayY +
+            matrices[secondBase + 6 + component]
+        return firstValue + (secondValue - firstValue) * amount
+    }
+
+    private val warpAngleScratch = ThreadLocal.withInitial { FloatArray(9) }
 
     /** Clamps/anchors the frame timestamp onto the sensor sample timeline. */
     private fun resolveQueryTime(frameTimestampNs: Long, lastSampleNs: Long): Long {

@@ -10,19 +10,17 @@ import java.nio.FloatBuffer
 /**
  * GPU warp pass for real-time gyro EIS (Fase 2).
  *
- * Renders the already-developed camera texture through a strip mesh where each
- * strip carries its own 2D homography components (dx, dy, rotation) from
- * [StabilizationEngine], including rolling-shutter interpolation across rows.
+ * Renders the camera texture through a strip mesh using projective rotation
+ * warps sampled at the top, center, and bottom of the rolling-shutter frame.
  * A crop scale from the bound engine ([StabilizationEngine.cropScale], tier
  * dependent) guarantees the warp never samples outside the source frame. Everything runs on the GPU; no
  * CPU pixel copies.
  *
  * Frame pacing / efficiency (anti-jank):
  *  - The strip mesh is uploaded once (GL_STATIC_DRAW) and never rebuilt per
- *    frame; only the strip uniforms change per frame.
- *  - The strip count is configurable ([configureStripCount]). On ENTRY/MID
- *    devices (weaker GPU) the pass starts with 6 strips instead of 12 —
- *    halves the vertex/uniform work while keeping rolling-shutter correction.
+ *    frame; only the three rolling-shutter matrices change per frame.
+ *  - The output mesh resolution is configurable ([configureStripCount]); on
+ *    ENTRY/MID devices the pass starts with 6 strips instead of 12.
  *  - [efficiencyMode] (default on for non-flagship tiers): when the measured
  *    render loop fps drops below [EFFICIENCY_MIN_FPS], the warp is skipped
  *    (callers fall back to a plain blit) rather than dropping whole frames.
@@ -39,30 +37,15 @@ class GyroEisWarpPass(
         /** Below this measured fps, efficiency mode skips warp draws. */
         const val EFFICIENCY_MIN_FPS = 24f
 
-        private fun vertexShaderSource(stripCount: Int): String = """
+        private fun vertexShaderSource(): String = """
 #version 300 es
 precision highp float;
 uniform mat4 uMvpMatrix;
-in vec2 aPos;          // output quad position in NDC (-1..1)
-in float aStrip;       // strip index (0..stripCount)
-uniform vec3 uStripParams[$stripCount]; // dx, dy, rot per strip (normalized units)
-uniform float uCropScale;                // 1.1 -> 10% margin
-out vec2 vTexCoord;
+in vec2 aPos;
+out vec2 vNdc;
 
 void main() {
-    int idx = int(aStrip);
-    vec3 params = uStripParams[clamp(idx, 0, $stripCount - 1)];
-    float rot = params.z;
-    vec2 shift = vec2(params.x, params.y);
-    // Rotate the output position back around the center to find the source point.
-    float ca = cos(rot), sa = sin(rot);
-    vec2 centered = aPos * 0.5;                 // -0.5..0.5
-    centered /= uCropScale;                     // zoom in: sample a smaller region
-    vec2 rotated = vec2(centered.x * ca - centered.y * sa,
-                        centered.x * sa + centered.y * ca);
-    // The correction must oppose the measured camera motion: subtract the shift.
-    vec2 uv = rotated - shift + 0.5;
-    vTexCoord = uv;
+    vNdc = aPos;
     gl_Position = uMvpMatrix * vec4(aPos, 0.0, 1.0);
 }
 """
@@ -70,11 +53,31 @@ void main() {
         private const val FRAGMENT_SHADER = """
 #version 300 es
 precision highp float;
-uniform sampler2D uTexture;
-in vec2 vTexCoord;
+uniform highp sampler2D uTexture;
+uniform mat3 uWarpTop;
+uniform mat3 uWarpMid;
+uniform mat3 uWarpBottom;
+uniform vec2 uTanHalfFov;
+uniform float uCropScale;
+in vec2 vNdc;
 out vec4 fragColor;
 void main() {
-    vec2 uv = clamp(vTexCoord, vec2(0.0), vec2(1.0));
+    float rowT = clamp(vNdc.y, -1.0, 1.0);
+    mat3 warp = rowT >= 0.0
+        ? uWarpMid * (1.0 - rowT) + uWarpTop * rowT
+        : uWarpMid * (1.0 + rowT) + uWarpBottom * (-rowT);
+    vec3 ray = vec3(
+        vNdc.x * uTanHalfFov.x / uCropScale,
+        -vNdc.y * uTanHalfFov.y / uCropScale,
+        1.0
+    );
+    vec3 projected = warp * ray;
+    vec2 q = projected.xy / max(projected.z, 0.2);
+    vec2 uv = vec2(
+        q.x / (2.0 * uTanHalfFov.x) + 0.5,
+        0.5 - q.y / (2.0 * uTanHalfFov.y)
+    );
+    uv = clamp(uv, vec2(0.0), vec2(1.0));
     fragColor = texture(uTexture, uv);
 }
 """
@@ -102,11 +105,13 @@ void main() {
     private var positionBufferId = 0
     private var positionBufferStripCount = 0
     private var mvpMatrixLocation = 0
-    private var stripParamsLocation = 0
+    private var warpTopLocation = 0
+    private var warpMidLocation = 0
+    private var warpBottomLocation = 0
+    private var tanHalfFovLocation = 0
     private var cropScaleLocation = 0
     private var textureLocation = 0
     private var aPosLocation = 0
-    private var aStripLocation = 0
 
     @Volatile
     private var activeStripCount: Int = initialStripCount()
@@ -114,7 +119,8 @@ void main() {
     @Volatile
     var efficiencyMode: Boolean = initialEfficiencyMode()
 
-    private var stripParams = FloatArray(activeStripCount * 3)
+    private val warpMatrices = FloatArray(27)
+    private val tanHalfFov = FloatArray(2)
     private val identityMatrix = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
 
     private var vertexData: FloatBuffer = newVertexData(activeStripCount)
@@ -202,7 +208,6 @@ void main() {
         val clamped = count.coerceIn(ECO_STRIP_COUNT, STRIP_COUNT)
         if (clamped == activeStripCount) return
         activeStripCount = clamped
-        stripParams = FloatArray(clamped * 3)
         vertexData = newVertexData(clamped)
         // Force re-creation on the GL thread at the next draw.
         programId = 0
@@ -241,7 +246,7 @@ void main() {
             return true
         }
         releaseGl()
-        val vertexShader = compileShader(GLES30.GL_VERTEX_SHADER, vertexShaderSource(activeStripCount).trimIndent())
+        val vertexShader = compileShader(GLES30.GL_VERTEX_SHADER, vertexShaderSource().trimIndent())
         val fragmentShader = compileShader(GLES30.GL_FRAGMENT_SHADER, FRAGMENT_SHADER.trimIndent())
         if (vertexShader == 0 || fragmentShader == 0) return false
         val program = GLES30.glCreateProgram()
@@ -260,11 +265,13 @@ void main() {
         programId = program
         programStripCount = activeStripCount
         mvpMatrixLocation = GLES30.glGetUniformLocation(program, "uMvpMatrix")
-        stripParamsLocation = GLES30.glGetUniformLocation(program, "uStripParams")
+        warpTopLocation = GLES30.glGetUniformLocation(program, "uWarpTop")
+        warpMidLocation = GLES30.glGetUniformLocation(program, "uWarpMid")
+        warpBottomLocation = GLES30.glGetUniformLocation(program, "uWarpBottom")
+        tanHalfFovLocation = GLES30.glGetUniformLocation(program, "uTanHalfFov")
         cropScaleLocation = GLES30.glGetUniformLocation(program, "uCropScale")
         textureLocation = GLES30.glGetUniformLocation(program, "uTexture")
         aPosLocation = GLES30.glGetAttribLocation(program, "aPos")
-        aStripLocation = GLES30.glGetAttribLocation(program, "aStrip")
         buildStripMesh()
         return positionBufferId != 0 && positionBufferStripCount == activeStripCount
     }
@@ -350,6 +357,7 @@ void main() {
         frameTimestampNs: Long,
         targetFramebuffer: Int = 0,
     ): Boolean {
+        if (width <= 0 || height <= 0) return false
         val nowElapsedNs = System.nanoTime()
         try {
             if (!engine.isRunning) {
@@ -364,10 +372,18 @@ void main() {
                 updatePacing(nowElapsedNs, skipped = true)
                 return false
             }
-            if (!engine.computeStripTransforms(frameTimestampNs, activeStripCount, stripParams)) {
-                // No orientation sample yet: still draw (identity shift, same crop) so the
-                // framing never changes between the first frames and the stabilized ones.
-                java.util.Arrays.fill(stripParams, 0f)
+            if (!engine.computeRollingShutterWarpMatrices(
+                    frameTimestampNs,
+                    width.toFloat() / height.coerceAtLeast(1),
+                    warpMatrices,
+                )
+            ) {
+                for (matrix in 0..2) {
+                    java.util.Arrays.fill(warpMatrices, matrix * 9, matrix * 9 + 9, 0f)
+                    warpMatrices[matrix * 9] = 1f
+                    warpMatrices[matrix * 9 + 4] = 1f
+                    warpMatrices[matrix * 9 + 8] = 1f
+                }
             }
         } catch (e: Throwable) {
             PLog.e(TAG, "Gyro EIS warp prep failed; caller will fall back", e)
@@ -411,20 +427,22 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
         GLES30.glUniform1i(textureLocation, 0)
         GLES30.glUniformMatrix4fv(mvpMatrixLocation, 1, false, identityMatrix, 0)
+        GLES30.glUniformMatrix3fv(warpTopLocation, 1, false, warpMatrices, 0)
+        GLES30.glUniformMatrix3fv(warpMidLocation, 1, false, warpMatrices, 9)
+        GLES30.glUniformMatrix3fv(warpBottomLocation, 1, false, warpMatrices, 18)
+        val tanHalfX = engine.tanHalfHorizontalFov
+        tanHalfFov[0] = tanHalfX
+        tanHalfFov[1] = tanHalfX * height / width.coerceAtLeast(1)
+        GLES30.glUniform2fv(tanHalfFovLocation, 1, tanHalfFov, 0)
         GLES30.glUniform1f(cropScaleLocation, engine.effectiveCropScale)
-        GLES30.glUniform3fv(stripParamsLocation, activeStripCount, stripParams, 0)
 
         val aPos = aPosLocation
-        val aStrip = aStripLocation
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, positionBufferId)
         val stride = FLOATS_PER_VERTEX * 4
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, COORDS_PER_VERTEX, GLES30.GL_FLOAT, false, stride, 0)
-        GLES30.glEnableVertexAttribArray(aStrip)
-        GLES30.glVertexAttribPointer(aStrip, 1, GLES30.GL_FLOAT, false, stride, COORDS_PER_VERTEX * 4)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, activeStripCount * 6)
         GLES30.glDisableVertexAttribArray(aPos)
-        GLES30.glDisableVertexAttribArray(aStrip)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUseProgram(0)
