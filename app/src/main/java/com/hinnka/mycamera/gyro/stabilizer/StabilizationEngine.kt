@@ -1506,9 +1506,14 @@ class StabilizationEngine private constructor(
                 }
             }
             if (tryRegister(c)) {
+                // The reference must start at the first delivered sample. On the
+                // quaternion and gravity tiers the sample is an absolute
+                // orientation; without this seed the next sample would push the
+                // full absolute tilt as a correction warp. The gyro tier only
+                // reseeds when switching sensors because it integrates deltas.
                 gyroReseedPending = i > 0 && c.listener === gyroListener
-                quaternionReseedPending = i > 0 && c.listener === rotationListener
-                gravityReseedPending = i > 0 && c.gravityOnly
+                quaternionReseedPending = c.listener === rotationListener
+                gravityReseedPending = c.gravityOnly
                 activeCandidateIndex = i
                 usingGravityFallback = c.gravityOnly
                 lastOrientationEventElapsedMs = android.os.SystemClock.elapsedRealtime()

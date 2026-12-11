@@ -10750,6 +10750,9 @@ class Camera2Controller(private val context: Context) {
         }
         burstGyroRecorder.release()
         videoRecorder.release()
+        // Terminal teardown: free the Live Photo encoder/mic and stop its
+        // non-daemon dispatcher threads. release() alone only frees hardware.
+        livePhotoRecorder.shutdown()
         stopBackgroundThread()
         cameraDiscovery.clearCache()
     }

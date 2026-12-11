@@ -20,6 +20,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -116,6 +117,7 @@ class LivePhotoRecorder(
     private var isRunning = false
     @Volatile
     private var isCapturing = false
+    @Volatile
     private var snapshotTimestampUs: Long = 0
 
     private class PendingCaptureStart(val minimumTimestampUs: Long) {
@@ -158,6 +160,10 @@ class LivePhotoRecorder(
     private var lastHeight: Int = 0
     @Volatile
     private var pendingRelease = false
+
+    /** Exports still reading the sample buffers; a deferred release waits for them. */
+    private val activeExportCount = AtomicInteger(0)
+    private val shutdownStarted = AtomicBoolean(false)
     private var nextEncoderInitAttemptMs = 0L // Only accessed on renderDispatcher under hardwareMutex.
 
     /**
@@ -171,7 +177,7 @@ class LivePhotoRecorder(
      * 开始录制 (当实况照片模式开启时调用)
      */
     fun startRecording() = synchronized(videoSamplesLock) {
-        if (isRunning) return@synchronized
+        if (isRunning || shutdownStarted.get()) return@synchronized
         circularVideoRecorder.startRecording()
         circularAudioRecorder.startRecording()
         latestEncodedVideoTimestampUs.value = Long.MIN_VALUE
@@ -180,6 +186,10 @@ class LivePhotoRecorder(
         lastEncoderPtsUs = Long.MIN_VALUE
         captureMinimumTimestampUs = null
         acceptingTorchFrames = false
+        // A previous session may have deferred its release; the buffers are being
+        // restarted, so that deferral must not free the new session's encoder.
+        isCapturing = false
+        pendingRelease = false
         // Reset the audio<->sensor clock calibration: each recording session
         // re-anchors the offset (sensor clock domain vs elapsedRealtime).
         audioClockOffsetUs = 0L
@@ -199,13 +209,33 @@ class LivePhotoRecorder(
         }
         circularVideoRecorder.stopRecording()
         circularAudioRecorder.stopRecording()
-        if (isCapturing) {
-            PLog.d(TAG, "Stop requested while capture in progress, delaying encoder release")
+        if (isCapturing || activeExportCount.get() > 0) {
+            PLog.d(TAG, "Stop requested while capture/export in progress, delaying encoder release")
             pendingRelease = true
         } else {
             release()
         }
         PLog.d(TAG, "Live Photo recording stopped")
+    }
+
+    /**
+     * Releases the encoder/mic once every consumer is done. A stop request that
+     * arrived while a capture or an export was still running leaves
+     * [pendingRelease] set; this is the single place that honours it.
+     */
+    private fun maybeReleaseDeferred() {
+        val shouldRelease = synchronized(videoSamplesLock) {
+            if (pendingRelease && !isCapturing && activeExportCount.get() == 0) {
+                pendingRelease = false
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldRelease) {
+            PLog.d(TAG, "Executing delayed encoder release")
+            release()
+        }
     }
 
     // ---- audio <-> sensor clock-domain calibration ----
@@ -810,6 +840,8 @@ class LivePhotoRecorder(
         if (cancelled) {
             isCapturing = false
             captureMinimumTimestampUs?.let(::releaseCaptureRetention)
+            captureMinimumTimestampUs = null
+            maybeReleaseDeferred()
         }
     }
 
@@ -827,6 +859,8 @@ class LivePhotoRecorder(
         releaseCaptureRetention(captureStartTimestampUs)
         if (captureMinimumTimestampUs == captureStartTimestampUs) {
             isCapturing = false
+            captureMinimumTimestampUs = null
+            maybeReleaseDeferred()
         }
     }
 
@@ -862,6 +896,7 @@ class LivePhotoRecorder(
                     acceptingTorchFrames = false
                 }
                 if (startTimestampUs == null) releaseCaptureRetention(minimumTimestampUs)
+                if (!isCapturing) maybeReleaseDeferred()
             }
             onReady(startTimestampUs)
         }
@@ -923,6 +958,9 @@ class LivePhotoRecorder(
         val centerTs = imageTimestampUs ?: snapshotTimestampUs
         val startTimeUs = centerTs - preRollDurationMs * 1000
         val endTimeUs = centerTs + postRollDurationMs * 1000
+        // Register the export before launching so a stop request cannot release
+        // the hardware in the window between launch and the coroutine starting.
+        activeExportCount.incrementAndGet()
         scope.launch {
             var videoFile: File? = null
             var delivered = false
@@ -1056,12 +1094,10 @@ class LivePhotoRecorder(
                 captureStartTimestampUs?.let(::releaseCaptureRetention)
                 if (captureMinimumTimestampUs == captureStartTimestampUs) {
                     isCapturing = false
+                    captureMinimumTimestampUs = null
                 }
-                if (pendingRelease) {
-                    PLog.d(TAG, "Executing delayed encoder release")
-                    release()
-                    pendingRelease = false
-                }
+                activeExportCount.decrementAndGet()
+                maybeReleaseDeferred()
             }
         }
     }
@@ -1283,7 +1319,14 @@ class LivePhotoRecorder(
      * tetap hidup selamanya jika shutdown() tidak dipanggil.
      */
     fun shutdown() {
-        synchronized(videoSamplesLock) { isRunning = false }
+        if (!shutdownStarted.compareAndSet(false, true)) return
+        synchronized(videoSamplesLock) {
+            isRunning = false
+            isCapturing = false
+            pendingRelease = false
+            captureMinimumTimestampUs = null
+            pendingCaptureStart.getAndSet(null)?.ready?.cancel()
+        }
         circularVideoRecorder.stopRecording()
         circularAudioRecorder.stopRecording()
         scope.launch(renderDispatcher) {
