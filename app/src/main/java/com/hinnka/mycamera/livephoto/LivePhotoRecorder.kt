@@ -52,6 +52,13 @@ class LivePhotoRecorder(
         private const val MAX_CAPTURE_DURATION_MS = 5_000L
         private const val MAX_PRE_ROLL_MS = 2_800L
 
+        /** Batas ukuran encoder Live Photo (spesifikasi: 1440x1080, minimum tinggi 480). */
+        private const val MAX_ENCODER_LONG_SIDE = 1440
+        private const val MAX_ENCODER_SHORT_SIDE = 1080
+        private const val MIN_ENCODER_SHORT_SIDE = 480
+        private const val MAX_ENCODER_CANDIDATES = 6
+        private const val ENCODER_ASPECT_TOLERANCE = 0.04f
+
         /** Margin untuk memastikan ada keyframe sebelum jendela pre-roll. */
         private const val KEYFRAME_MARGIN_MS = 1_400L
 
@@ -77,6 +84,10 @@ class LivePhotoRecorder(
 
     @Volatile
     private var postRollDurationMs: Long = postCaptureDurationMs
+
+    /** Pacer: interval minimum antar frame yang dikirim ke encoder Live Photo. */
+    @Volatile
+    private var targetFrameIntervalUs: Long = 1_000_000L / 30L
 
     private var lastPeriodicSyncUs = Long.MIN_VALUE
     private var lastPeriodicSyncEncoder: MediaCodec? = null
@@ -122,6 +133,13 @@ class LivePhotoRecorder(
     private var acceptingTorchFrames = false
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    // Audio Live Photo berjalan di thread sendiri dengan prioritas −19 agar rekaman tidak putus.
+    private val audioDispatcher = Executors.newFixedThreadPool(2) { runnable ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
+            runnable.run()
+        }, "LivePhotoAudio")
+    }.asCoroutineDispatcher()
     private var videoDrainJob: Job? = null
     private var audioDrainJob: Job? = null
     private var audioRecordJob: Job? = null
@@ -261,7 +279,9 @@ class LivePhotoRecorder(
         if (!isRunning ||
             (!preCaptureBufferingEnabled && !acceptingTorchFrames) ||
             timestampUs < (captureMinimumTimestampUs ?: Long.MIN_VALUE) ||
-            (lastFrameTimestampUs > 0L && timestampUs <= lastFrameTimestampUs)
+            (lastFrameTimestampUs > 0L && timestampUs <= lastFrameTimestampUs) ||
+            (lastFrameTimestampUs > 0L &&
+                timestampUs - lastFrameTimestampUs < targetFrameIntervalUs * 3 / 4)
         ) {
             if (isRunning) {
                 // Diagnostik: frame masuk ditolak (duplikat / di luar jendela
@@ -418,6 +438,12 @@ class LivePhotoRecorder(
                 null
             }
             val encoderFps = prefs?.livePhotoFps ?: frameRateHz
+            // Pacer 33,3 ms untuk permukaan Live Photo; bila pengguna memilih fps
+            // lebih tinggi, interval mengikuti fps tersebut (tidak pernah lebih lambat).
+            targetFrameIntervalUs = minOf(
+                1_000_000L / 30L,
+                1_000_000L / encoderFps.coerceIn(1, 120),
+            )
             val captureDurationMs = (prefs?.livePhotoDurationMs?.toLong()
                 ?: DEFAULT_CAPTURE_DURATION_MS)
                 .coerceIn(MIN_CAPTURE_DURATION_MS, MAX_CAPTURE_DURATION_MS)
@@ -443,6 +469,24 @@ class LivePhotoRecorder(
                 }
                 else -> { /* FOLLOW_VIDEO */ }
             }
+            // Batas spesifikasi: sisi panjang maksimum 1440, sisi pendek maksimum 1080.
+            val longSide = maxOf(w, h)
+            val shortSide = minOf(w, h)
+            var specScale = 1f
+            if (longSide > MAX_ENCODER_LONG_SIDE) {
+                specScale = minOf(specScale, MAX_ENCODER_LONG_SIDE.toFloat() / longSide)
+            }
+            if (shortSide > MAX_ENCODER_SHORT_SIDE) {
+                specScale = minOf(specScale, MAX_ENCODER_SHORT_SIDE.toFloat() / shortSide)
+            }
+            if (specScale < 1f) {
+                w = ((w * specScale).toInt() / 2) * 2
+                h = ((h * specScale).toInt() / 2) * 2
+            }
+            // Verifikasi terhadap MediaCodecList (hingga enam kandidat, rasio ±0,04).
+            val encoderSize = resolveEncoderSize(w, h)
+            w = encoderSize.first
+            h = encoderSize.second
             if (encoderFps != frameRateHz || w != width || h != height) {
                 PLog.i(TAG, "Live Photo encoder prefs applied: fps=$encoderFps, output=${w}x$h (input=${width}x${height})")
             }
@@ -478,23 +522,7 @@ class LivePhotoRecorder(
             // Tetapkan ke field SEBELUM configure/start: jika configure() melempar exception,
             // codec sudah tercatat dan ikut dilepas oleh releaseHardwareLocked().
             videoEncoder = newVideoEncoder
-            try {
-                newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            } catch (e: Exception) {
-                if (isCbrSupported) {
-                    // Same fallback shape as VideoRecorder: CBR rejected by the
-                    // device -> retry once with VBR on the reset codec.
-                    PLog.w(TAG, "Live Photo CBR configure failed, retrying with VBR", e)
-                    videoFormat.setInteger(
-                        MediaFormat.KEY_BITRATE_MODE,
-                        MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
-                    )
-                    newVideoEncoder.reset()
-                    newVideoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                } else {
-                    throw e
-                }
-            }
+            configureVideoFormatTiers(newVideoEncoder, videoFormat, isCbrSupported)
             inputSurface = newVideoEncoder.createInputSurface()
             newVideoEncoder.start()
 
@@ -508,6 +536,99 @@ class LivePhotoRecorder(
             startDraining()
             PLog.d(TAG, "Encoders initialized: ${w}x${h}")
         }
+    }
+
+    /**
+     * Memilih ukuran encoder Live Photo: maksimal kandidat mendekati ukuran target
+     * yang benar-benar didukung MediaCodecList. Rasio harus dalam ±0,04.
+     */
+    private fun resolveEncoderSize(width: Int, height: Int): Pair<Int, Int> {
+        val targetRatio = width.toFloat() / height.toFloat()
+        var candidateW = alignTo16(width)
+        var candidateH = alignTo16(height)
+        repeat(MAX_ENCODER_CANDIDATES) {
+            val shortSide = minOf(candidateW, candidateH)
+            val ratio = candidateW.toFloat() / candidateH.toFloat()
+            val ratioOk = kotlin.math.abs(ratio - targetRatio) <= ENCODER_ASPECT_TOLERANCE
+            if (shortSide >= MIN_ENCODER_SHORT_SIDE && ratioOk &&
+                isEncoderSizeSupported(candidateW, candidateH)
+            ) {
+                return candidateW to candidateH
+            }
+            candidateW = alignTo16((candidateW * 0.9f).toInt())
+            candidateH = alignTo16((candidateH * 0.9f).toInt())
+        }
+        PLog.w(TAG, "Live Photo: no verified encoder size, using ${width}x$height")
+        return width to height
+    }
+
+    private fun isEncoderSizeSupported(width: Int, height: Int): Boolean {
+        return try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                info.isEncoder &&
+                    info.supportedTypes.any { it.equals(MIME_TYPE_VIDEO, true) } &&
+                    runCatching {
+                        info.getCapabilitiesForType(MIME_TYPE_VIDEO)
+                            .videoCapabilities?.isSizeSupported(width, height) == true
+                    }.getOrDefault(false)
+            }
+        } catch (e: Exception) {
+            PLog.w(TAG, "Live Photo: MediaCodecList query failed", e)
+            false
+        }
+    }
+
+    private fun alignTo16(value: Int): Int = ((value / 16) * 16).coerceAtLeast(16)
+
+    /**
+     * Tiga tingkat konfigurasi format, dimulai dari profil Baseline tanpa B-frame.
+     * Jika tingkat sebelumnya ditolak codec, reset lalu turun ke tingkat berikutnya.
+     */
+    private fun configureVideoFormatTiers(
+        encoder: MediaCodec,
+        format: MediaFormat,
+        isCbrSupported: Boolean,
+    ) {
+        val baselineAvailable = runCatching {
+            encoder.codecInfo.getCapabilitiesForType(MIME_TYPE_VIDEO).profileLevels?.any {
+                it.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+            } == true
+        }.getOrDefault(false)
+        if (baselineAvailable) {
+            format.setInteger(
+                MediaFormat.KEY_PROFILE,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+            )
+            val tier1 = runCatching {
+                encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            }
+            if (tier1.isSuccess) {
+                PLog.d(TAG, "Live Photo encoder tier 1 (baseline, no B-frames)")
+                return
+            }
+            PLog.w(TAG, "Live Photo encoder tier 1 rejected, retrying", tier1.exceptionOrNull())
+            format.removeKey(MediaFormat.KEY_PROFILE)
+            format.removeKey(MediaFormat.KEY_LEVEL)
+            runCatching { encoder.reset() }
+        }
+        format.setInteger(
+            MediaFormat.KEY_BITRATE_MODE,
+            MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+        )
+        val tier2 = runCatching {
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
+        if (tier2.isSuccess) {
+            PLog.d(TAG, "Live Photo encoder tier 2 (no profile, VBR=$isCbrSupported)")
+            return
+        }
+        PLog.w(TAG, "Live Photo encoder tier 2 rejected, retrying minimal format", tier2.exceptionOrNull())
+        format.removeKey(MediaFormat.KEY_MAX_B_FRAMES)
+        format.removeKey(MediaFormat.KEY_PRIORITY)
+        format.removeKey(MediaFormat.KEY_BITRATE_MODE)
+        runCatching { encoder.reset() }
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        PLog.d(TAG, "Live Photo encoder tier 3 (minimal format)")
     }
 
     private fun initAudio() {
@@ -621,7 +742,7 @@ class LivePhotoRecorder(
     }
 
     private fun startAudioRecordingLoop() {
-        audioRecordJob = scope.launch {
+        audioRecordJob = scope.launch(audioDispatcher) {
             val buffer = ByteArray(2048)
             while (isActive && isRunning) {
                 try {
@@ -991,7 +1112,7 @@ class LivePhotoRecorder(
             }
         }
 
-        audioDrainJob = scope.launch {
+        audioDrainJob = scope.launch(audioDispatcher) {
             val bufferInfo = MediaCodec.BufferInfo()
             while (isActive && isRunning) {
                 try {
@@ -1170,6 +1291,7 @@ class LivePhotoRecorder(
         }.invokeOnCompletion {
             scope.cancel()
             renderDispatcher.close()
+            audioDispatcher.close()
         }
     }
 
