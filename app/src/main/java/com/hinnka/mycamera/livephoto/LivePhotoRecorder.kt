@@ -44,6 +44,7 @@ class LivePhotoRecorder(
         private const val I_FRAME_INTERVAL = 1
         private const val CAPTURE_START_TIMEOUT_MS = 2_000L
         private const val ENCODER_INIT_RETRY_BACKOFF_MS = 100L
+        private const val PERIODIC_SYNC_INTERVAL_US = 500_000L
 
         /** Batas durasi klip Live Photo (pre-roll + post-roll). */
         private const val DEFAULT_CAPTURE_DURATION_MS = 3_000L
@@ -76,6 +77,9 @@ class LivePhotoRecorder(
 
     @Volatile
     private var postRollDurationMs: Long = postCaptureDurationMs
+
+    private var lastPeriodicSyncUs = Long.MIN_VALUE
+    private var lastPeriodicSyncEncoder: MediaCodec? = null
     // Keep keyframe selection and retention atomic against eviction on the encoder thread.
     private val videoSamplesLock = Any()
 
@@ -342,6 +346,21 @@ class LivePhotoRecorder(
                                     putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
                                 })
                                 pending.syncFrameRequested = true
+                            }
+                        }
+                        // Sync periodik (~0,5 dtk) agar pemotongan klip selalu punya
+                        // keyframe dekat jendela pre-roll, bukan hanya saat shutter.
+                        videoEncoder?.let { encoder ->
+                            if (lastPeriodicSyncEncoder !== encoder) {
+                                lastPeriodicSyncEncoder = encoder
+                                lastPeriodicSyncUs = timestampUs
+                            } else if (timestampUs - lastPeriodicSyncUs >= PERIODIC_SYNC_INTERVAL_US) {
+                                lastPeriodicSyncUs = timestampUs
+                                runCatching {
+                                    encoder.setParameters(Bundle().apply {
+                                        putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                                    })
+                                }
                             }
                         }
                         // SmoothCam encoderPts(): surface encoders misbehave on
