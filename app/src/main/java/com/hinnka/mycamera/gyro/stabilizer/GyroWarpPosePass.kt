@@ -12,9 +12,9 @@ import java.nio.FloatBuffer
  *
  * Runs inside the off-screen photo pipeline EGL context (LutImageProcessor) to
  * apply the exact gyro correction the viewfinder showed at shutter time, so
- * the saved photo matches the stabilized preview. Uses the same strip-mesh
- * shader family as [GyroEisWarpPass] but with a constant per-strip pose,
- * so no live gyro engine or sample history is required here.
+ * the saved photo matches the stabilized preview. Uses the same projective ray
+ * warp as [GyroEisWarpPass] with one frozen pose, so no live gyro engine or
+ * sample history is required here.
  */
 class GyroWarpPosePass private constructor() {
     companion object {
@@ -24,35 +24,60 @@ class GyroWarpPosePass private constructor() {
 #version 300 es
 precision highp float;
 uniform mat4 uMvpMatrix;
-in vec2 aPos;          // output quad position in NDC (-1..1)
-in float aStrip;       // strip index (0..STRIP_COUNT)
-uniform vec3 uStripParams[$STRIP_COUNT]; // dx, dy, rot per strip (normalized units)
-uniform float uCropScale;                // 1.1 -> 10% margin
-out vec2 vTexCoord;
+in vec2 aPos;
+out vec2 vNdc;
 
 void main() {
-    int idx = int(aStrip);
-    vec3 params = uStripParams[clamp(idx, 0, $STRIP_COUNT - 1)];
-    float rot = params.z;
-    vec2 shift = vec2(params.x, params.y);
-    float ca = cos(rot), sa = sin(rot);
-    vec2 centered = aPos * 0.5;
-    centered /= uCropScale;
-    vec2 rotated = vec2(centered.x * ca - centered.y * sa,
-                        centered.x * sa + centered.y * ca);
-    vec2 uv = rotated - shift + 0.5;
-    vTexCoord = uv;
+    vNdc = aPos;
     gl_Position = uMvpMatrix * vec4(aPos, 0.0, 1.0);
 }
 """
         private const val FRAGMENT_SHADER = """
 #version 300 es
 precision highp float;
-uniform sampler2D uTexture;
-in vec2 vTexCoord;
+uniform highp sampler2D uTexture;
+uniform int uUseProjectiveWarp;
+uniform vec3 uPoseAngles;
+uniform vec2 uTanHalfFov;
+uniform vec3 uAffinePose;
+uniform float uCropScale;
+in vec2 vNdc;
 out vec4 fragColor;
 void main() {
-    vec2 uv = clamp(vTexCoord, vec2(0.0), vec2(1.0));
+    vec2 uv;
+    if (uUseProjectiveWarp != 0) {
+        float yaw = uPoseAngles.x;
+        float pitch = uPoseAngles.y;
+        float roll = uPoseAngles.z;
+        float cy = cos(yaw), sy = sin(yaw);
+        float cx = cos(pitch), sx = sin(pitch);
+        float cz = cos(roll), sz = sin(roll);
+        mat3 warp = mat3(
+            cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx,
+            cx * sz, cx * cz, -sx,
+            -sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx
+        );
+        vec3 ray = vec3(
+            vNdc.x * uTanHalfFov.x / uCropScale,
+            -vNdc.y * uTanHalfFov.y / uCropScale,
+            1.0
+        );
+        vec3 projected = warp * ray;
+        vec2 q = projected.xy / max(projected.z, 0.2);
+        uv = vec2(
+            q.x / (2.0 * uTanHalfFov.x) + 0.5,
+            0.5 - q.y / (2.0 * uTanHalfFov.y)
+        );
+    } else {
+        float ca = cos(uAffinePose.z), sa = sin(uAffinePose.z);
+        vec2 centered = vNdc * 0.5 / uCropScale;
+        vec2 rotated = vec2(
+            centered.x * ca - centered.y * sa,
+            centered.x * sa + centered.y * ca
+        );
+        uv = rotated - uAffinePose.xy + 0.5;
+    }
+    uv = clamp(uv, vec2(0.0), vec2(1.0));
     fragColor = texture(uTexture, uv);
 }
 """
@@ -67,7 +92,7 @@ void main() {
             height: Int,
             pose: GyroWarpPose,
         ): Boolean {
-            if (!pose.isValid) return false
+            if (!pose.isValid || width <= 0 || height <= 0) return false
             synchronized(this) {
                 val pass = holder?.takeIf { it.belongsToCurrentContext() }
                     ?: GyroWarpPosePass().also {
@@ -95,10 +120,14 @@ void main() {
     private var programId = 0
     private var positionBufferId = 0
     private var mvpMatrixLocation = 0
-    private var stripParamsLocation = 0
+    private var useProjectiveWarpLocation = 0
+    private var poseAnglesLocation = 0
+    private var tanHalfFovLocation = 0
+    private var affinePoseLocation = 0
     private var cropScaleLocation = 0
     private var textureLocation = 0
-    private val stripParams = FloatArray(STRIP_COUNT * 3)
+    private val poseAngles = FloatArray(3)
+    private val tanHalfFov = FloatArray(2)
     private val identityMatrix = FloatArray(16).apply {
         this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f
     }
@@ -145,11 +174,6 @@ void main() {
         pose: GyroWarpPose,
     ): Boolean {
         if (!ensureProgram()) return false
-        for (strip in 0 until STRIP_COUNT) {
-            stripParams[strip * 3] = pose.dx
-            stripParams[strip * 3 + 1] = pose.dy
-            stripParams[strip * 3 + 2] = pose.rotation
-        }
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFramebuffer)
         GLES30.glViewport(0, 0, width, height)
@@ -163,20 +187,25 @@ void main() {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sourceTextureId)
         GLES30.glUniform1i(textureLocation, 0)
         GLES30.glUniformMatrix4fv(mvpMatrixLocation, 1, false, identityMatrix, 0)
+        GLES30.glUniform1i(useProjectiveWarpLocation, if (pose.hasProjectiveData) 1 else 0)
+        poseAngles[0] = pose.yaw
+        poseAngles[1] = pose.pitch
+        poseAngles[2] = pose.rotation
+        GLES30.glUniform3fv(poseAnglesLocation, 1, poseAngles, 0)
+        val tanHalfX = pose.tanHalfHorizontalFov
+        tanHalfFov[0] = tanHalfX
+        tanHalfFov[1] = tanHalfX * height / width.coerceAtLeast(1)
+        GLES30.glUniform2fv(tanHalfFovLocation, 1, tanHalfFov, 0)
+        GLES30.glUniform3f(affinePoseLocation, pose.dx, pose.dy, pose.rotation)
         GLES30.glUniform1f(cropScaleLocation, pose.scale)
-        GLES30.glUniform3fv(stripParamsLocation, STRIP_COUNT, stripParams, 0)
 
         val aPos = GLES30.glGetAttribLocation(programId, "aPos")
-        val aStrip = GLES30.glGetAttribLocation(programId, "aStrip")
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, positionBufferId)
         val stride = FLOATS_PER_VERTEX * 4
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, COORDS_PER_VERTEX, GLES30.GL_FLOAT, false, stride, 0)
-        GLES30.glEnableVertexAttribArray(aStrip)
-        GLES30.glVertexAttribPointer(aStrip, 1, GLES30.GL_FLOAT, false, stride, COORDS_PER_VERTEX * 4)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, STRIP_COUNT * 6)
         GLES30.glDisableVertexAttribArray(aPos)
-        GLES30.glDisableVertexAttribArray(aStrip)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUseProgram(0)
@@ -203,7 +232,10 @@ void main() {
         }
         programId = program
         mvpMatrixLocation = GLES30.glGetUniformLocation(program, "uMvpMatrix")
-        stripParamsLocation = GLES30.glGetUniformLocation(program, "uStripParams")
+        useProjectiveWarpLocation = GLES30.glGetUniformLocation(program, "uUseProjectiveWarp")
+        poseAnglesLocation = GLES30.glGetUniformLocation(program, "uPoseAngles")
+        tanHalfFovLocation = GLES30.glGetUniformLocation(program, "uTanHalfFov")
+        affinePoseLocation = GLES30.glGetUniformLocation(program, "uAffinePose")
         cropScaleLocation = GLES30.glGetUniformLocation(program, "uCropScale")
         textureLocation = GLES30.glGetUniformLocation(program, "uTexture")
         buildStripMesh()

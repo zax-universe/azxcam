@@ -90,6 +90,9 @@ class ContentRepository private constructor(context: Context) {
                     dy = it.dy,
                     rotation = it.rotation,
                     scale = it.scale,
+                    yaw = it.yaw,
+                    pitch = it.pitch,
+                    tanHalfHorizontalFov = it.tanHalfHorizontalFov,
                 )
             }
         }

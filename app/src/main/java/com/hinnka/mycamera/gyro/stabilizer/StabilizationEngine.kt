@@ -274,6 +274,7 @@ class StabilizationEngine private constructor(
      * 2D frame correction in normalized image coordinates:
      * [dx]/[dy] are shifts relative to the full (uncropped) frame size,
      * [rotation] is the in-plane correction in radians, [scale] the margin zoom.
+     * [yaw] and [pitch] retain the projective orientation used by still-photo EIS.
      */
     data class FrameTransform(
         val frameTimestampNs: Long,
@@ -281,6 +282,9 @@ class StabilizationEngine private constructor(
         val dy: Float,
         val rotation: Float,
         val scale: Float = CROP_SCALE,
+        val yaw: Float = 0f,
+        val pitch: Float = 0f,
+        val tanHalfHorizontalFov: Float = 0f,
     )
 
     /** Orientation source tier actually in use for the current session. */
@@ -1308,6 +1312,8 @@ class StabilizationEngine private constructor(
         var dx = shiftX(corr)
         var dy = shiftY(corr)
         var rotation = rotationCorrection(corr) * strength
+        var warpYaw = if (vendorEisActive) 0f else deadband(corr.yaw) * strength
+        var warpPitch = if (vendorEisActive) 0f else deadband(corr.pitch) * strength
         dx *= strength
         dy *= strength
         // Dual-mode: vendor EIS owns translation — keep rotation/horizon only.
@@ -1324,14 +1330,20 @@ class StabilizationEngine private constructor(
             dx *= g
             dy *= g
             rotation *= g
+            warpYaw *= g
+            warpPitch *= g
         }
+        if (vendorEisActive) rotation *= VENDOR_MODE_ROTATION_GAIN
         recordMagnitude(frameTimestampNs, dx, dy, rotation, clamped)
         return FrameTransform(
             frameTimestampNs = frameTimestampNs,
             dx = dx,
             dy = dy,
-            rotation = rotation * (if (vendorEisActive) VENDOR_MODE_ROTATION_GAIN else 1f),
+            rotation = rotation,
             scale = effectiveCropScale,
+            yaw = warpYaw,
+            pitch = warpPitch,
+            tanHalfHorizontalFov = tanHalfHorizontalFov,
         )
     }
 

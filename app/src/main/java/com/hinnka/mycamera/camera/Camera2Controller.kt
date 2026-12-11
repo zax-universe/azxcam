@@ -130,8 +130,6 @@ class Camera2Controller(private val context: Context) {
 
         /** Cinematic pre-flash: short blink; metering is capped so the viewfinder blink stays minimal. */
         private const val PRE_FLASH_METERING_TIMEOUT_MS = 900L
-        /** Extra metering time after the configured minimum pre-flash duration. */
-        private const val PRE_FLASH_METERING_MARGIN_MS = 500L
         private const val PRE_FLASH_METERING_MAX_FRAMES = 30L
         private const val ZOOM_UPDATE_INTERVAL_30_FPS_MS = 28L
         private const val ZOOM_UPDATE_INTERVAL_60_FPS_MS = 16L
@@ -236,6 +234,7 @@ class Camera2Controller(private val context: Context) {
         var preFlashTimeoutMs: Long = PRE_FLASH_METERING_TIMEOUT_MS,
         /** Minimum time the torch pre-flash stays lit before the main flash. */
         var preFlashMinDurationMs: Long = 0L,
+        var timerMeteringComplete: Boolean = false,
         var phaseStartedElapsedMs: Long = 0L,
         /** True while the torch pre-flash is lit (metering phase). */
         var torchActive: Boolean = false,
@@ -1860,16 +1859,11 @@ class Camera2Controller(private val context: Context) {
         )
         when (pending.phase) {
             StillFlashPhase.PRE_FLASH_METERING -> {
-                // Metering done once AE converged or reports flash required under
-                // the torch; the blink ends (torch off) unless live photo
-                // keeps it lit for the recorded clip. The blink respects the
-                // configured minimum duration even if AE converges earlier.
+                // The torch pulse is time-based; AE convergence must not make
+                // shutter latency depend on the scene or camera HAL.
                 val elapsedMs = SystemClock.elapsedRealtime() - pending.phaseStartedElapsedMs
-                val meteringDone = (aeState == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
-                    aeState == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED ||
-                    aeState == null) && elapsedMs >= pending.preFlashMinDurationMs
-                if (meteringDone) {
-                    pending.aeReady = aeState == null
+                if (elapsedMs >= pending.preFlashMinDurationMs) {
+                    pending.timerMeteringComplete = true
                     pending.torchActive = pending.keepTorchThroughCapture
                     val continuousAf = pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
                         pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
@@ -1971,8 +1965,8 @@ class Camera2Controller(private val context: Context) {
         isTrigger: Boolean,
     ): CaptureRequest {
         val triggerAe = isTrigger &&
-            (pending.phase == StillFlashPhase.WAITING_AE_AF ||
-                pending.phase == StillFlashPhase.PRE_FLASH_METERING)
+            pending.phase == StillFlashPhase.WAITING_AE_AF &&
+            !pending.timerMeteringComplete
         return createPhotoPreparationRequestBuilder(device).apply {
             applyBaseCameraSettings(
                 builder = this,
@@ -2030,7 +2024,7 @@ class Camera2Controller(private val context: Context) {
         pending.repeatingSequenceId = null
         pending.firstResultFrameNumber = null
         pending.lastResult = null
-        pending.aeReady = false
+        pending.aeReady = pending.timerMeteringComplete
         pending.afReady = !pending.triggerAf
         try {
             val repeating = buildStillFlashPreviewRequest(device, pending, isTrigger = false)
@@ -2069,7 +2063,9 @@ class Camera2Controller(private val context: Context) {
         }
         when (pending.phase) {
             StillFlashPhase.PRE_FLASH_METERING -> {
-                // The blink must stay short: proceed with whatever metering we have.
+                // The timer is authoritative even when the preview result stream
+                // stalls after at least one valid frame.
+                pending.timerMeteringComplete = true
                 pending.torchActive = pending.keepTorchThroughCapture
                 val continuousAf = pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
                     pending.afMode == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
@@ -2418,16 +2414,13 @@ class Camera2Controller(private val context: Context) {
         }
         isCaptureFocusFrozen = true
         previewModifiedForCapture = true
-        // Cinematic blink flash: mode 2x memakai pre-flash torch untuk metering lalu
-        // flash utama; mode 1x langsung satu pulsa. Durasi setelan BLINK adalah
-        // durasi minimum torch pre-flash; metering diberi margin setelahnya.
+        // Two-blink mode uses a timed torch pulse before the main flash; one-blink
+        // mode goes straight to the main flash.
         val flashPrefs = ContentRepository.getInstance(context).userPreferencesRepository.current
         val blinkCount = flashPrefs.flashBlinkCount
         val blinkDurationMs = flashPrefs.flashBlinkDurationMs
         pending.preFlashMinDurationMs = blinkDurationMs.toLong().coerceIn(150L, 1_500L)
-        pending.preFlashTimeoutMs =
-            (blinkDurationMs + PRE_FLASH_METERING_MARGIN_MS)
-                .coerceAtLeast(PRE_FLASH_METERING_TIMEOUT_MS)
+        pending.preFlashTimeoutMs = pending.preFlashMinDurationMs
         val usePreFlash = blinkCount >= 2 &&
             state.captureMode == CaptureMode.PHOTO &&
             state.flashMode == CameraMetadata.FLASH_MODE_SINGLE &&
