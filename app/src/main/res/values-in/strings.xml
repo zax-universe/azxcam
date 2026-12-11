@@ -630,8 +630,8 @@
     <string name="settings_photo_group_flash">Kedip flash</string>
     <string name="settings_flash_blink_title">Jumlah kedip</string>
     <string name="settings_flash_blink_description">Jumlah pulsa torch per pengambilan foto.</string>
-    <string name="settings_flash_blink_duration_title">Durasi kedip</string>
-    <string name="settings_flash_blink_duration_description">Durasi dasar untuk pre-flash dan flash utama.</string>
+    <string name="settings_flash_blink_duration_title">Durasi pre-flash</string>
+    <string name="settings_flash_blink_duration_description">Durasi minimum torch pre-flash menyala sebelum flash utama.</string>
     <string name="flash_blink_1x">1x</string>
     <string name="flash_blink_2x">2x</string>
     <string name="settings_photo_group_quality">Kualitas Gambar</string>

@@ -1938,12 +1938,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             ?: (frame.captureResult?.request?.tag as? MultiFrameCaptureRole)
                         role == null || role == MultiFrameCaptureRole.BASE
                     } ?: photo.frames.first()
-                    shotSettings.livePhotoVideo = CompletableDeferred<Pair<File, Long>?>().also { deferred ->
-                        cameraController.recordLivePhotoVideo(
-                            (photo.rawZslAnchorTimestampNs ?: primaryFrame.image.timestamp) / 1_000L,
-                            primaryFrame.captureInfo.livePhotoVideoStartTimestampUs,
-                        ) { file, timestamp ->
-                            deferred.complete(if (file.name == "error") null else file to timestamp)
+                    // The controller only starts a Live Photo capture when a
+                    // decodable pre-roll keyframe exists. Without one there is
+                    // no clip to mux, so do not leave a deferred pending.
+                    val livePhotoStartUs = primaryFrame.captureInfo.livePhotoVideoStartTimestampUs
+                    if (livePhotoStartUs != null) {
+                        shotSettings.livePhotoVideo = CompletableDeferred<Pair<File, Long>?>().also { deferred ->
+                            cameraController.recordLivePhotoVideo(
+                                (photo.rawZslAnchorTimestampNs ?: primaryFrame.image.timestamp) / 1_000L,
+                                livePhotoStartUs,
+                            ) { file, timestamp ->
+                                deferred.complete(if (file.name == "error") null else file to timestamp)
+                            }
                         }
                     }
                 }

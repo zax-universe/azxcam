@@ -242,7 +242,7 @@ private fun EngineStatusSection(context: Context) {
         )
         StatusLine(
             label = stringResource(R.string.sensor_diag_orientation_tier),
-            value = engine.orientationTier.name,
+            value = engine.effectiveOrientationTier.name,
         )
         StatusLine(
             label = stringResource(R.string.sensor_diag_active_sensor),

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
@@ -66,6 +67,13 @@ class LivePhotoRecorder(
         private const val MIME_TYPE_AUDIO = MediaFormat.MIMETYPE_AUDIO_AAC
         private const val AUDIO_SAMPLE_RATE = 48000
         private const val AUDIO_BITRATE = 96000
+
+        /** Robust audio-clock estimate: median of a short window, not two frames. */
+        private const val AUDIO_CLOCK_WINDOW = 9
+        private const val AUDIO_CLOCK_MIN_SAMPLES = 3
+        private const val AUDIO_CLOCK_MAX_SPREAD_US = 20_000L
+        private const val AUDIO_CLOCK_MAX_WINDOW_FRAMES = 120
+        private const val AUDIO_CLOCK_VERIFY_INTERVAL_FRAMES = 300
     }
 
     private data class AudioInputConfig(
@@ -110,13 +118,15 @@ class LivePhotoRecorder(
     private var audioFormat: MediaFormat? = null
 
     // 渲染组件 (负责将纹理绘制到编码器 Surface)
+    @Volatile
     private var lutRenderer: HardwareLutVideoRenderer? = null
 
     // 状态控制
     @Volatile
     private var isRunning = false
-    @Volatile
-    private var isCapturing = false
+    /** Number of snapshots whose clip has not been exported/cancelled yet. */
+    private val activeCaptureCount = AtomicInteger(0)
+    private val hasActiveCapture: Boolean get() = activeCaptureCount.get() > 0
     @Volatile
     private var snapshotTimestampUs: Long = 0
 
@@ -153,6 +163,9 @@ class LivePhotoRecorder(
     // SmoothCam encoderPts(): forced monotonic encoder input (last pts + 1 ms guard).
     @Volatile
     private var lastEncoderPtsUs: Long = Long.MIN_VALUE
+    // Invalidates render jobs queued by a previous recording session.
+    @Volatile
+    private var recordingSessionId: Long = 0L
     private var livePhotoAcceptedWindowStartMs: Long = 0L
     private var livePhotoAcceptedFrames: Int = 0
     private var lastSharedContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -181,20 +194,28 @@ class LivePhotoRecorder(
         circularVideoRecorder.startRecording()
         circularAudioRecorder.startRecording()
         latestEncodedVideoTimestampUs.value = Long.MIN_VALUE
-        isRunning = true
         lastFrameTimestampUs = 0
         lastEncoderPtsUs = Long.MIN_VALUE
         captureMinimumTimestampUs = null
         acceptingTorchFrames = false
         // A previous session may have deferred its release; the buffers are being
         // restarted, so that deferral must not free the new session's encoder.
-        isCapturing = false
+        activeCaptureCount.set(0)
         pendingRelease = false
+        recordingSessionId++
+        lastPeriodicSyncUs = Long.MIN_VALUE
+        lastPeriodicSyncEncoder = null
         // Reset the audio<->sensor clock calibration: each recording session
         // re-anchors the offset (sensor clock domain vs elapsedRealtime).
         audioClockOffsetUs = 0L
-        audioClockOffsetAnchorUs = 0L
         audioClockCalibrated = false
+        audioClockSampleCount = 0
+        audioClockWindowFrames = 0
+        audioClockFramesSinceVerify = 0
+        // Publish the running state only after every field is reset: preview
+        // frames must not observe a half-reset session (calibration lives off
+        // the sample buffer lock and would race the reset above).
+        isRunning = true
         PLog.d(TAG, "Live Photo recording prepared")
     }
 
@@ -204,12 +225,11 @@ class LivePhotoRecorder(
     fun stopRecording() = synchronized(videoSamplesLock) {
         isRunning = false
         pendingCaptureStart.getAndSet(null)?.let {
-            isCapturing = false
             it.ready.cancel()
         }
         circularVideoRecorder.stopRecording()
         circularAudioRecorder.stopRecording()
-        if (isCapturing || activeExportCount.get() > 0) {
+        if (hasActiveCapture || activeExportCount.get() > 0) {
             PLog.d(TAG, "Stop requested while capture/export in progress, delaying encoder release")
             pendingRelease = true
         } else {
@@ -225,7 +245,7 @@ class LivePhotoRecorder(
      */
     private fun maybeReleaseDeferred() {
         val shouldRelease = synchronized(videoSamplesLock) {
-            if (pendingRelease && !isCapturing && activeExportCount.get() == 0) {
+            if (pendingRelease && !hasActiveCapture && activeExportCount.get() == 0) {
                 pendingRelease = false
                 true
             } else {
@@ -238,6 +258,18 @@ class LivePhotoRecorder(
         }
     }
 
+    private fun beginCapture() {
+        activeCaptureCount.incrementAndGet()
+    }
+
+    /** Ends one snapshot; the shared retention window is cleared with the last one. */
+    private fun endCapture() {
+        val remaining = activeCaptureCount.updateAndGet { if (it > 0) it - 1 else 0 }
+        if (remaining == 0) {
+            captureMinimumTimestampUs = null
+        }
+    }
+
     // ---- audio <-> sensor clock-domain calibration ----
     // Audio encoder PTS live in the elapsedRealtimeNanos() domain while the
     // video encoder PTS are camera sensor timestamps. On affected devices the
@@ -245,36 +277,75 @@ class LivePhotoRecorder(
     // Live Photo come out with zero audio samples ("Audio samples exist but
     // none match video range"). We calibrate the constant offset from preview
     // frames (sensor ts vs elapsedRealtime taken at the same frame) and apply
-    // it to audio PTS at mux time. Zero-alloc: three primitive fields only.
+    // it to audio PTS at mux time. A median window rejects frames whose
+    // pipeline latency spiked instead of trusting a single pair.
     @Volatile
     private var audioClockOffsetUs: Long = 0L
     @Volatile
-    private var audioClockOffsetAnchorUs: Long = 0L
-    @Volatile
     private var audioClockCalibrated: Boolean = false
+    private val audioClockSamples = LongArray(AUDIO_CLOCK_WINDOW)
+    private var audioClockSampleCount = 0
+    private var audioClockWindowFrames = 0
+    private var audioClockFramesSinceVerify = 0
 
-    /** Called per accepted preview frame: anchor/verify the clock-domain offset. */
+    /** Called per accepted preview frame (GL thread): anchor/verify the clock-domain offset. */
     private fun maybeCalibrateAudioClock(sensorTimestampUs: Long) {
-        if (audioClockCalibrated) return
+        if (audioClockCalibrated) {
+            // Drift check only when no clip is being exported; the mapping is
+            // constant for the whole mux, so a mid-export change is pointless.
+            if (hasActiveCapture) return
+            if (++audioClockFramesSinceVerify < AUDIO_CLOCK_VERIFY_INTERVAL_FRAMES) return
+            audioClockFramesSinceVerify = 0
+            audioClockCalibrated = false
+            audioClockSampleCount = 0
+            audioClockWindowFrames = 0
+        }
         val nowElapsedUs = android.os.SystemClock.elapsedRealtimeNanos() / 1000
         val candidate = sensorTimestampUs - nowElapsedUs
-        if (audioClockOffsetAnchorUs == 0L) {
-            audioClockOffsetAnchorUs = sensorTimestampUs
-            audioClockOffsetUs = candidate
-            return
+        if (audioClockSampleCount < AUDIO_CLOCK_WINDOW) {
+            audioClockSamples[audioClockSampleCount++] = candidate
+        } else {
+            System.arraycopy(audioClockSamples, 1, audioClockSamples, 0, AUDIO_CLOCK_WINDOW - 1)
+            audioClockSamples[AUDIO_CLOCK_WINDOW - 1] = candidate
         }
-        // Second anchor (~a frame or more later): the pipeline latency shift is
-        // bounded, so a stable candidate (<=20 ms difference) is accepted.
-        if (kotlin.math.abs(candidate - audioClockOffsetUs) <= 20_000L) {
-            audioClockCalibrated = true
+        audioClockWindowFrames++
+        if (audioClockSampleCount < AUDIO_CLOCK_MIN_SAMPLES) return
+
+        var min = Long.MAX_VALUE
+        var max = Long.MIN_VALUE
+        for (i in 0 until audioClockSampleCount) {
+            val v = audioClockSamples[i]
+            if (v < min) min = v
+            if (v > max) max = v
+        }
+        val stable = max - min <= AUDIO_CLOCK_MAX_SPREAD_US
+        if (!stable && audioClockWindowFrames < AUDIO_CLOCK_MAX_WINDOW_FRAMES) return
+
+        // Insertion sort the (small) window; median is robust against a single
+        // outlier from a preview frame with an unusually long pipeline delay.
+        for (i in 1 until audioClockSampleCount) {
+            val v = audioClockSamples[i]
+            var j = i - 1
+            while (j >= 0 && audioClockSamples[j] > v) {
+                audioClockSamples[j + 1] = audioClockSamples[j]
+                j--
+            }
+            audioClockSamples[j + 1] = v
+        }
+        val median = audioClockSamples[audioClockSampleCount / 2]
+        val previous = audioClockOffsetUs
+        audioClockOffsetUs = median
+        audioClockCalibrated = true
+        val framesUsed = audioClockWindowFrames
+        audioClockSampleCount = 0
+        audioClockWindowFrames = 0
+        if (previous == 0L || kotlin.math.abs(median - previous) > 2_000L) {
             PLog.i(
                 TAG,
-                "Live Photo audio clock calibrated: offset=${audioClockOffsetUs}us " +
-                    "(sensor->elapsedRealtime domain mapping)"
+                "Live Photo audio clock calibrated: offset=${median}us " +
+                    "(${if (stable) "stable" else "forced"} window, frames=$framesUsed, " +
+                    "previous=$previous)",
             )
-        } else {
-            // Keep the most recent candidate and re-verify on a later frame.
-            audioClockOffsetUs = candidate
         }
     }
 
@@ -295,8 +366,6 @@ class LivePhotoRecorder(
         onFrameConsumed: (() -> Unit)? = null,
     ) {
         val timestampUs = timestampNs / 1000
-        // Cheap (primitive-only) clock-domain calibration on the GL thread.
-        if (!audioClockCalibrated) maybeCalibrateAudioClock(timestampUs)
         val frameReleased = AtomicBoolean(false)
         fun releasePendingFrame() {
             if (!frameReleased.compareAndSet(false, true)) return
@@ -323,6 +392,10 @@ class LivePhotoRecorder(
         }
 
         lastFrameTimestampUs = timestampUs
+        // Cheap (primitive-only) clock-domain calibration on the GL thread. Only
+        // for accepted frames of a running session so it cannot race the reset
+        // performed by startRecording().
+        maybeCalibrateAudioClock(timestampUs)
         // Diagnostik: fps frame yang diterima encoder Live Photo (jendela 1s).
         run {
             val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -341,9 +414,11 @@ class LivePhotoRecorder(
         }
 
         val matrix = transformMatrix.clone()
+        val sessionId = recordingSessionId
         val job = scope.launch(renderDispatcher) {
             try {
                 hardwareMutex.withLock {
+                    if (sessionId != recordingSessionId) return@withLock
                     if (!isRunning) return@withLock
                     if (!preCaptureBufferingEnabled && !acceptingTorchFrames) return@withLock
                     if (timestampUs < (captureMinimumTimestampUs ?: Long.MIN_VALUE)) return@withLock
@@ -425,6 +500,9 @@ class LivePhotoRecorder(
                             timestampUs
                         }
                         lastEncoderPtsUs = encoderPtsUs
+                        // Re-check right before feeding the encoder: startRecording()
+                        // may have begun a new session while this job was queued.
+                        if (sessionId != recordingSessionId) return@withLock
                         lutRenderer?.renderFrame(textureId, matrix, encoderPtsUs, fenceSync = fenceSync)
                     } catch (e: Exception) {
                         PLog.e(TAG, "Failed to render Live Photo frame: timestampUs=$timestampUs", e)
@@ -479,7 +557,7 @@ class LivePhotoRecorder(
                 .coerceIn(MIN_CAPTURE_DURATION_MS, MAX_CAPTURE_DURATION_MS)
             val preRoll = (captureDurationMs / 2L).coerceIn(250L, MAX_PRE_ROLL_MS)
             preRollDurationMs = preRoll
-            postRollDurationMs = (captureDurationMs - preRoll).coerceAtLeast(300L)
+            postRollDurationMs = (captureDurationMs - preRoll).coerceAtLeast(250L)
             when (prefs?.livePhotoResolution) {
                 com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P -> {
                     val short = minOf(w, h)
@@ -575,18 +653,21 @@ class LivePhotoRecorder(
     private fun resolveEncoderSize(width: Int, height: Int): Pair<Int, Int> {
         val targetRatio = width.toFloat() / height.toFloat()
         var candidateW = alignTo16(width)
-        var candidateH = alignTo16(height)
         repeat(MAX_ENCODER_CANDIDATES) {
+            if (candidateW < 16) return@repeat
+            // Derive the other side from the target ratio instead of rounding
+            // both sides independently: the renderer stretches a full quad, so
+            // any ratio mismatch shows up as visible squeeze.
+            val candidateH = roundTo16((candidateW / targetRatio).roundToInt())
             val shortSide = minOf(candidateW, candidateH)
             val ratio = candidateW.toFloat() / candidateH.toFloat()
             val ratioOk = kotlin.math.abs(ratio - targetRatio) <= ENCODER_ASPECT_TOLERANCE
-            if (shortSide >= MIN_ENCODER_SHORT_SIDE && ratioOk &&
+            if (candidateH >= 16 && shortSide >= MIN_ENCODER_SHORT_SIDE && ratioOk &&
                 isEncoderSizeSupported(candidateW, candidateH)
             ) {
                 return candidateW to candidateH
             }
-            candidateW = alignTo16((candidateW * 0.9f).toInt())
-            candidateH = alignTo16((candidateH * 0.9f).toInt())
+            candidateW = alignTo16(candidateW - 16)
         }
         PLog.w(TAG, "Live Photo: no verified encoder size, using ${width}x$height")
         return width to height
@@ -609,6 +690,9 @@ class LivePhotoRecorder(
     }
 
     private fun alignTo16(value: Int): Int = ((value / 16) * 16).coerceAtLeast(16)
+
+    /** Nearest multiple of 16; keeps the derived side as close to the ratio as possible. */
+    private fun roundTo16(value: Int): Int = (((value + 8) / 16) * 16).coerceAtLeast(16)
 
     /**
      * Tiga tingkat konfigurasi format, dimulai dari profil Baseline tanpa B-frame.
@@ -838,9 +922,8 @@ class LivePhotoRecorder(
     fun finishTorchRecording(cancelled: Boolean = false) {
         acceptingTorchFrames = false
         if (cancelled) {
-            isCapturing = false
             captureMinimumTimestampUs?.let(::releaseCaptureRetention)
-            captureMinimumTimestampUs = null
+            endCapture()
             maybeReleaseDeferred()
         }
     }
@@ -858,8 +941,7 @@ class LivePhotoRecorder(
     fun cancelCapture(captureStartTimestampUs: Long) {
         releaseCaptureRetention(captureStartTimestampUs)
         if (captureMinimumTimestampUs == captureStartTimestampUs) {
-            isCapturing = false
-            captureMinimumTimestampUs = null
+            endCapture()
             maybeReleaseDeferred()
         }
     }
@@ -867,10 +949,12 @@ class LivePhotoRecorder(
     /** Begin a capture on a decodable frame after the camera confirms torch illumination. */
     fun startCaptureAfterTorch(minimumTimestampUs: Long, onReady: (Long?) -> Unit): Job {
         val pending = PendingCaptureStart(minimumTimestampUs)
+        pendingCaptureStart.getAndSet(pending)?.let {
+            it.ready.cancel()
+        }
         retainCaptureFrom(minimumTimestampUs)
         captureMinimumTimestampUs = minimumTimestampUs
-        pendingCaptureStart.getAndSet(pending)?.ready?.cancel()
-        isCapturing = true
+        beginCapture()
         acceptingTorchFrames = true
         return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var startTimestampUs: Long? = null
@@ -892,28 +976,16 @@ class LivePhotoRecorder(
                 PLog.e(TAG, "Failed to start torch video", e)
             } finally {
                 if (pendingCaptureStart.compareAndSet(pending, null) && startTimestampUs == null) {
-                    isCapturing = false
                     acceptingTorchFrames = false
                 }
-                if (startTimestampUs == null) releaseCaptureRetention(minimumTimestampUs)
-                if (!isCapturing) maybeReleaseDeferred()
+                if (startTimestampUs == null) {
+                    releaseCaptureRetention(minimumTimestampUs)
+                    endCapture()
+                }
+                if (!hasActiveCapture) maybeReleaseDeferred()
             }
             onReady(startTimestampUs)
         }
-    }
-
-    /**
-     * 触发快照 (拍照时调用)
-     */
-    fun snapshot(): Long? = synchronized(videoSamplesLock) {
-        if (!isRunning) return@synchronized null
-
-        // 使用最近一帧的时间戳作为基准，避免时钟源不一致问题
-        val centerUs = lastFrameTimestampUs.takeIf { it != 0L }
-            ?: android.os.SystemClock.elapsedRealtimeNanos() / 1000
-        val retainedStartUs = findSnapshotStart(centerUs, latestStartUs = Long.MAX_VALUE)
-        beginSnapshot(centerUs, retainedStartUs)
-        retainedStartUs
     }
 
     /** Retains pre-roll for a cached still only when an earlier decodable start is available. */
@@ -941,7 +1013,7 @@ class LivePhotoRecorder(
     private fun beginSnapshot(centerUs: Long, retainedStartUs: Long?) {
         retainedStartUs?.let(::retainCaptureFrom)
         snapshotTimestampUs = centerUs
-        isCapturing = true
+        beginCapture()
         captureMinimumTimestampUs = retainedStartUs
         PLog.i(TAG, "Live Photo snapshot: shutter=$centerUs, retainedStart=$retainedStartUs")
     }
@@ -984,7 +1056,11 @@ class LivePhotoRecorder(
 
                 val firstSampleTs = currentVideoSamples.first().info.presentationTimeUs
                 val lastSampleTs = currentVideoSamples.last().info.presentationTimeUs
-                check(centerTs in firstSampleTs..lastSampleTs && lastSampleTs >= endTimeUs) {
+                // A capture can start at the first encodable keyframe even when
+                // the still timestamp predates it; the key photo then sits at
+                // the clip start instead of failing the whole export.
+                val effectiveCenterTs = maxOf(centerTs, firstSampleTs)
+                check(effectiveCenterTs in firstSampleTs..lastSampleTs && lastSampleTs >= endTimeUs) {
                     "Live Photo interval unavailable: center=$centerTs, end=$endTimeUs, " +
                         "available=[$firstSampleTs, $lastSampleTs], retainedStart=$captureStartTimestampUs"
                 }
@@ -1030,7 +1106,7 @@ class LivePhotoRecorder(
 
                 val finalVideoStartTs = muxVideoSamples.first().info.presentationTimeUs
                 val finalVideoEndTs = muxVideoSamples.last().info.presentationTimeUs
-                check(captureStartTimestampUs == null || centerTs in finalVideoStartTs..finalVideoEndTs) {
+                check(captureStartTimestampUs == null || effectiveCenterTs in finalVideoStartTs..finalVideoEndTs) {
                     "Still timestamp $centerTs outside Live Photo video [$finalVideoStartTs, $finalVideoEndTs]"
                 }
 
@@ -1074,7 +1150,7 @@ class LivePhotoRecorder(
                 }
 
                 // 计算拍照时刻在视频中的相对时间戳
-                val presentationTimestampUs = centerTs - finalVideoStartTs
+                val presentationTimestampUs = effectiveCenterTs - finalVideoStartTs
 
                 // Tandai sebelum memanggil callback: jika callback melempar exception, catch di bawah
                 // TIDAK boleh memanggil onCaptured kedua kalinya dengan File("error").
@@ -1092,10 +1168,7 @@ class LivePhotoRecorder(
                 }
             } finally {
                 captureStartTimestampUs?.let(::releaseCaptureRetention)
-                if (captureMinimumTimestampUs == captureStartTimestampUs) {
-                    isCapturing = false
-                    captureMinimumTimestampUs = null
-                }
+                endCapture()
                 activeExportCount.decrementAndGet()
                 maybeReleaseDeferred()
             }
@@ -1322,7 +1395,7 @@ class LivePhotoRecorder(
         if (!shutdownStarted.compareAndSet(false, true)) return
         synchronized(videoSamplesLock) {
             isRunning = false
-            isCapturing = false
+            activeCaptureCount.set(0)
             pendingRelease = false
             captureMinimumTimestampUs = null
             pendingCaptureStart.getAndSet(null)?.ready?.cancel()
@@ -1396,5 +1469,5 @@ class LivePhotoRecorder(
 
     // 简单透出状态
     fun isRecording(): Boolean = isRunning
-    fun isCapturing(): Boolean = isCapturing
+    fun isCapturing(): Boolean = hasActiveCapture
 }

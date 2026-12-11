@@ -45,8 +45,8 @@ import kotlin.math.tan
  * Anti-pendulum safeguards (field feedback: slow "hanging/pendulum" swing in
  * recorded video):
  *  - critically damped smoothing (above) removes the phase-lag overshoot;
- *  - only [CORRECTION_GAIN] (85%) of the correction is applied;
- *  - a ~0.2 degree soft deadband ignores gyro noise at rest.
+ *  - only [CORRECTION_GAIN] (100%) of the correction is applied;
+ *  - a ~0.05 degree soft deadband ignores gyro noise at rest.
  *
  * Warp sign audit: the correction is (measured − smoothed); GyroEisWarpPass
  * samples the source at `uv = rotated − shift + 0.5`, i.e. opposite the
@@ -470,6 +470,21 @@ class StabilizationEngine private constructor(
     val hasGyroSensor: Boolean
         get() = gyroSensor != null || rotationVectorSensor != null || gravitySensor != null || accelerometerSensor != null
 
+    /**
+     * Tier actually driving corrections right now. [orientationTier] is the
+     * best tier the hardware offers; after a watchdog fallback the effective
+     * source can be lower (e.g. GYRO_INTEGRATION -> GRAVITY_FALLBACK).
+     */
+    val effectiveOrientationTier: OrientationTier
+        get() {
+            val active = candidates.getOrNull(activeCandidateIndex) ?: return orientationTier
+            return when {
+                active.gravityOnly -> OrientationTier.GRAVITY_FALLBACK
+                active.listener === rotationListener -> OrientationTier.QUATERNION
+                else -> OrientationTier.GYRO_INTEGRATION
+            }
+        }
+
     /** True when a direct-orientation (quaternion) sensor drives the engine. */
     val hasQuaternionSource: Boolean
         get() = rotationVectorSensor != null
@@ -618,12 +633,31 @@ class StabilizationEngine private constructor(
             }
         }
         try {
+            // Before start() the registration state is unknown; start() recomputes
+            // it from horizonLockMode, so registering here would create a stale
+            // listener that start() cannot attribute.
+            if (!running) return
             if (mode != HorizonLockMode.OFF) {
-                accelerometerSensor?.let {
-                    sensorManager.registerListener(accelListener, it, SensorManager.SENSOR_DELAY_GAME, sensorHandler)
+                // On the gravity-fallback tier the primary listener already
+                // delivers the gravity vector; registering the same listener on
+                // the accelerometer too would mix two timestamp streams.
+                if (!usingGravityFallback) {
+                    accelerometerSensor?.let {
+                        val registered = sensorManager.registerListener(
+                            accelListener,
+                            it,
+                            SensorManager.SENSOR_DELAY_GAME,
+                            sensorHandler,
+                        )
+                        if (registered) fusionAccelRegistered = true
+                    }
                 }
-            } else if (!wasOff) {
+            } else if (!wasOff && !usingGravityFallback && orientationTier != OrientationTier.GYRO_INTEGRATION) {
+                // The gyro tier keeps the accelerometer for gravity fusion even
+                // with horizon lock off. On the quaternion tier the only reason
+                // it was registered was horizon lock.
                 accelerometerSensor?.let { sensorManager.unregisterListener(accelListener, it) }
+                fusionAccelRegistered = false
             }
         } catch (e: Exception) {
             PLog.w(TAG, "Failed to (un)register horizon-lock accelerometer listener", e)
@@ -1456,6 +1490,7 @@ class StabilizationEngine private constructor(
         if (next >= 0) {
             PLog.i("GyroEis", "watchdog: switched to candidate #${next + 1} (${candidates[next].label})")
             sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
+            if (next > 0) schedulePrimaryProbe()
         } else {
             running = false
             sensorManager.unregisterListener(gyroListener)
@@ -1469,6 +1504,92 @@ class StabilizationEngine private constructor(
     }
 
     private val WATCHDOG_DELAY_MS = 1_200L
+    private val PRIMARY_PROBE_WINDOW_MS = 1_000L
+    private val PRIMARY_PROBE_RETRY_MS = 8_000L
+    private var probeDeliveredSamples = 0
+    private var probeTargetSensor: Sensor? = null
+
+    /** Passive listener: only counts primary-sensor events, never feeds corrections. */
+    private val primaryProbeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            probeDeliveredSamples++
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    private val primaryProbeFinish = Runnable {
+        val target = probeTargetSensor
+        probeTargetSensor = null
+        if (target != null) {
+            try {
+                sensorManager.unregisterListener(primaryProbeListener, target)
+            } catch (_: Exception) {
+            }
+        }
+        if (!running || activeCandidateIndex == 0) return@Runnable
+        if (probeDeliveredSamples > 0) {
+            val failed = activeCandidateIndex
+            unregisterCandidate(failed)
+            val recovered = registerFrom(0)
+            if (recovered == 0) {
+                // Coming from a different tier: reseed even the gyro source.
+                val c = candidates[0]
+                gyroReseedPending = c.listener === gyroListener
+                quaternionReseedPending = c.listener === rotationListener
+                gravityReseedPending = c.gravityOnly
+                lastOrientationEventElapsedMs = android.os.SystemClock.elapsedRealtime()
+                offReason = null
+                PLog.i("GyroEis", "primary sensor recovered: back to candidate #1 (${c.label})")
+                sensorHandler.removeCallbacks(stallWatchdog)
+                sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
+                return@Runnable
+            }
+        }
+        schedulePrimaryProbe(PRIMARY_PROBE_RETRY_MS)
+    }
+
+    private val primaryProbeStart = Runnable {
+        if (!running || activeCandidateIndex == 0) return@Runnable
+        val primary = candidates.getOrNull(0) ?: return@Runnable
+        probeDeliveredSamples = 0
+        probeTargetSensor = primary.sensor
+        val ok = try {
+            sensorManager.registerListener(
+                primaryProbeListener,
+                primary.sensor,
+                SensorManager.SENSOR_DELAY_GAME,
+                sensorHandler,
+            )
+        } catch (e: Exception) {
+            PLog.w("GyroEis", "primary probe registration failed (${primary.label})", e)
+            false
+        }
+        if (!ok) {
+            probeTargetSensor = null
+            schedulePrimaryProbe(PRIMARY_PROBE_RETRY_MS)
+            return@Runnable
+        }
+        sensorHandler.postDelayed(primaryProbeFinish, PRIMARY_PROBE_WINDOW_MS)
+    }
+
+    private fun schedulePrimaryProbe(delayMs: Long = PRIMARY_PROBE_RETRY_MS) {
+        sensorHandler.removeCallbacks(primaryProbeStart)
+        sensorHandler.postDelayed(primaryProbeStart, delayMs)
+    }
+
+    private fun cancelPrimaryProbe() {
+        sensorHandler.removeCallbacks(primaryProbeStart)
+        sensorHandler.removeCallbacks(primaryProbeFinish)
+        probeTargetSensor?.let {
+            try {
+                sensorManager.unregisterListener(primaryProbeListener, it)
+            } catch (_: Exception) {
+            }
+        }
+        probeTargetSensor = null
+        probeDeliveredSamples = 0
+    }
 
     private fun unregisterCandidate(index: Int) {
         if (index < 0 || index >= candidates.size) return
@@ -1540,6 +1661,14 @@ class StabilizationEngine private constructor(
             return false
         }
         this.candidates = candidates
+        // Drop any accelerometer registration inherited from a previous session
+        // (or from setHorizonLockMode() called while stopped) before recomputing
+        // the primary/fusion/horizon-lock registration below.
+        try {
+            sensorManager.unregisterListener(accelListener)
+        } catch (e: Exception) {
+            PLog.w("GyroEis", "clear accelerometer registrations failed", e)
+        }
         fusionAccelRegistered = false
         synchronized(lock) {
             sampleCount = 0
@@ -1613,6 +1742,7 @@ class StabilizationEngine private constructor(
         }
         running = true
         sensorHandler.removeCallbacks(stallWatchdog)
+        cancelPrimaryProbe()
         sensorHandler.postDelayed(stallWatchdog, WATCHDOG_DELAY_MS)
         PLog.i(
             "GyroEis",
@@ -1629,6 +1759,7 @@ class StabilizationEngine private constructor(
 
     fun stop() {
         sensorHandler.removeCallbacks(stallWatchdog)
+        cancelPrimaryProbe()
         if (!running) return
         running = false
         lastOrientationEventElapsedMs = 0L

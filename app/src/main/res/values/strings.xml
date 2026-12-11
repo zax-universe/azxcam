@@ -1651,8 +1651,8 @@
     <string name="settings_photo_group_flash">Flash blink</string>
     <string name="settings_flash_blink_title">Blink count</string>
     <string name="settings_flash_blink_description">Number of torch pulses per shot.</string>
-    <string name="settings_flash_blink_duration_title">Blink duration</string>
-    <string name="settings_flash_blink_duration_description">Base duration used by the pre-flash and main flash.</string>
+    <string name="settings_flash_blink_duration_title">Pre-flash duration</string>
+    <string name="settings_flash_blink_duration_description">Minimum time the torch pre-flash stays lit before the main flash.</string>
     <string name="flash_blink_1x">1x</string>
     <string name="flash_blink_2x">2x</string>
     <string name="settings_photo_group_quality">Image Quality</string>
