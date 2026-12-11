@@ -387,6 +387,7 @@ fun SettingsScreen(
     var flashBlinkDurationMs by rememberPreference(UserPreferences::flashBlinkDurationMs)
     var videoFpsMode by rememberPreference(UserPreferences::videoFpsMode)
     var livePhotoFps by rememberPreference(UserPreferences::livePhotoFps)
+    var livePhotoDurationMs by rememberPreference(UserPreferences::livePhotoDurationMs)
     var livePhotoResolution by rememberPreference(UserPreferences::livePhotoResolution)
     var exportDngWithRawExport by rememberPreference(UserPreferences::exportDngWithRawExport)
     var defaultFocalLength by rememberPreference(UserPreferences::defaultFocalLength)
@@ -2435,6 +2436,28 @@ fun SettingsScreen(
                             onValueChange = { livePhotoFps = it.roundToInt().coerceIn(24, 60) },
                             valueTextFormatter = { "${it.roundToInt()} fps" },
                             resetValue = 30f,
+                            enabled = useLivePhoto,
+                        )
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.1f),
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+
+                        SliderSettingItem(
+                            title = stringResource(R.string.settings_live_photo_duration),
+                            description = stringResource(
+                                R.string.settings_live_photo_duration_description
+                            ),
+                            value = livePhotoDurationMs.toFloat(),
+                            valueRange = 500f..5000f,
+                            onValueChange = {
+                                livePhotoDurationMs = it.roundToInt().coerceIn(500, 5000)
+                            },
+                            valueTextFormatter = {
+                                String.format(Locale.ROOT, "%.1f s", it / 1000f)
+                            },
+                            resetValue = 3000f,
                             enabled = useLivePhoto,
                         )
 

@@ -39,22 +39,43 @@ class LivePhotoRecorder(
     companion object {
         private const val TAG = "LivePhotoRecorder"
         private const val MIME_TYPE_VIDEO = MediaFormat.MIMETYPE_VIDEO_AVC
-        private const val VIDEO_BITRATE = 8_000_000
+        private const val VIDEO_BITRATE_HD = 6_000_000
+        private const val VIDEO_BITRATE_SD = 4_500_000
         private const val I_FRAME_INTERVAL = 1
         private const val CAPTURE_START_TIMEOUT_MS = 2_000L
         private const val ENCODER_INIT_RETRY_BACKOFF_MS = 100L
 
+        /** Batas durasi klip Live Photo (pre-roll + post-roll). */
+        private const val DEFAULT_CAPTURE_DURATION_MS = 3_000L
+        private const val MIN_CAPTURE_DURATION_MS = 500L
+        private const val MAX_CAPTURE_DURATION_MS = 5_000L
+        private const val MAX_PRE_ROLL_MS = 2_800L
+
+        /** Margin untuk memastikan ada keyframe sebelum jendela pre-roll. */
+        private const val KEYFRAME_MARGIN_MS = 1_400L
+
         private const val MIME_TYPE_AUDIO = MediaFormat.MIMETYPE_AUDIO_AAC
-        private const val AUDIO_SAMPLE_RATE = 44100
-        private const val AUDIO_BITRATE = 64000
-        private const val AUDIO_CHANNEL_COUNT = 1
+        private const val AUDIO_SAMPLE_RATE = 48000
+        private const val AUDIO_BITRATE = 96000
     }
 
-    // 核心组件
-    // 缓冲区大小增加一部分裕量 (如增加 2000ms)，以确保在裁剪时能找到前置关键帧
-    private val bufferCapacity = bufferDurationMs + postCaptureDurationMs + 2000L
+    private data class AudioInputConfig(
+        val source: Int,
+        val sampleRate: Int,
+        val channelMask: Int,
+        val channelCount: Int,
+    )
+
+    // 核心组件：缓冲只保存 pre-roll + keyframe 裕量；post-roll 在触发后实时编码。
+    private val bufferCapacity = MAX_PRE_ROLL_MS + KEYFRAME_MARGIN_MS
     private val circularVideoRecorder = CircularSampleRecorder(bufferCapacity)
     private val circularAudioRecorder = CircularSampleRecorder(bufferCapacity)
+
+    @Volatile
+    private var preRollDurationMs: Long = bufferDurationMs
+
+    @Volatile
+    private var postRollDurationMs: Long = postCaptureDurationMs
     // Keep keyframe selection and retention atomic against eviction on the encoder thread.
     private val videoSamplesLock = Any()
 
@@ -378,6 +399,12 @@ class LivePhotoRecorder(
                 null
             }
             val encoderFps = prefs?.livePhotoFps ?: frameRateHz
+            val captureDurationMs = (prefs?.livePhotoDurationMs?.toLong()
+                ?: DEFAULT_CAPTURE_DURATION_MS)
+                .coerceIn(MIN_CAPTURE_DURATION_MS, MAX_CAPTURE_DURATION_MS)
+            val preRoll = (captureDurationMs / 2L).coerceIn(250L, MAX_PRE_ROLL_MS)
+            preRollDurationMs = preRoll
+            postRollDurationMs = (captureDurationMs - preRoll).coerceAtLeast(300L)
             when (prefs?.livePhotoResolution) {
                 com.hinnka.mycamera.data.LivePhotoResolutionMode.HD_720P -> {
                     val short = minOf(w, h)
@@ -416,7 +443,11 @@ class LivePhotoRecorder(
             }
             val videoFormat = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, w, h).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
+                setInteger(
+                    MediaFormat.KEY_BIT_RATE,
+                    if (w.toLong() * h.toLong() >= 1_000_000L) VIDEO_BITRATE_HD
+                    else VIDEO_BITRATE_SD,
+                )
                 setInteger(MediaFormat.KEY_FRAME_RATE, encoderFps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
                 // SmoothCam LivePreRoll parity: low-latency surface encoding.
@@ -461,55 +492,112 @@ class LivePhotoRecorder(
     }
 
     private fun initAudio() {
-        try {
-            val bufferSize = AudioRecord.getMinBufferSize(
-                AUDIO_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (bufferSize <= 0) return
-
-            if (ActivityCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-            val record = AudioRecord(
+        if (ActivityCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val configurations = listOf(
+            AudioInputConfig(
                 MediaRecorder.AudioSource.CAMCORDER,
                 AUDIO_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_STEREO,
+                2,
+            ),
+            AudioInputConfig(
+                MediaRecorder.AudioSource.CAMCORDER,
+                44100,
+                AudioFormat.CHANNEL_IN_STEREO,
+                2,
+            ),
+            AudioInputConfig(
+                MediaRecorder.AudioSource.CAMCORDER,
+                44100,
                 AudioFormat.CHANNEL_IN_MONO,
+                1,
+            ),
+            AudioInputConfig(
+                MediaRecorder.AudioSource.MIC,
+                44100,
+                AudioFormat.CHANNEL_IN_MONO,
+                1,
+            ),
+        )
+        for (config in configurations) {
+            if (startAudioInput(config)) {
+                PLog.d(
+                    TAG,
+                    "Audio initialized: ${config.sampleRate} Hz, " +
+                        "channels=${config.channelCount}, source=${config.source}"
+                )
+                return
+            }
+        }
+        PLog.e(TAG, "Failed to init audio: no supported configuration")
+    }
+
+    private fun startAudioInput(config: AudioInputConfig): Boolean {
+        var record: AudioRecord? = null
+        var encoder: MediaCodec? = null
+        try {
+            val bufferSize = AudioRecord.getMinBufferSize(
+                config.sampleRate,
+                config.channelMask,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (bufferSize <= 0) return false
+
+            record = AudioRecord(
+                config.source,
+                config.sampleRate,
+                config.channelMask,
                 AudioFormat.ENCODING_PCM_16BIT,
                 bufferSize * 2
             )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                PLog.e(TAG, "AudioRecord state not initialized")
-                record.release() // sebelumnya bocor: objek tidak pernah di-release
-                return
+            val newRecord = record ?: return false
+            if (newRecord.state != AudioRecord.STATE_INITIALIZED) {
+                PLog.w(
+                    TAG,
+                    "AudioRecord not initialized: ${config.sampleRate} Hz, " +
+                        "channels=${config.channelCount}"
+                )
+                newRecord.release()
+                record = null
+                return false
             }
-            audioRecord = record // dicatat dulu: jika startRecording() melempar, catch di bawah melepasnya
-            record.startRecording()
+            newRecord.startRecording()
 
-            val format = MediaFormat.createAudioFormat(MIME_TYPE_AUDIO, AUDIO_SAMPLE_RATE, AUDIO_CHANNEL_COUNT).apply {
+            val format = MediaFormat.createAudioFormat(
+                MIME_TYPE_AUDIO,
+                config.sampleRate,
+                config.channelCount,
+            ).apply {
                 setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             }
 
-            val newAudioEncoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO)
-            audioEncoder = newAudioEncoder
-            newAudioEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            newAudioEncoder.start()
+            encoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO)
+            val newEncoder = encoder ?: return false
+            newEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            newEncoder.start()
 
+            audioRecord = newRecord
+            audioEncoder = newEncoder
             startAudioRecordingLoop()
+            return true
         } catch (e: Exception) {
-            PLog.e(TAG, "Failed to init audio", e)
+            PLog.w(
+                TAG,
+                "Audio input rejected: ${config.sampleRate} Hz, channels=${config.channelCount}",
+                e
+            )
             // Video tetap jalan tanpa audio, tapi mic & codec audio tidak boleh tertinggal aktif.
-            runCatching { audioRecord?.stop() }
-            runCatching { audioRecord?.release() }
-            audioRecord = null
-            runCatching { audioEncoder?.release() }
-            audioEncoder = null
+            runCatching { record?.stop() }
+            runCatching { record?.release() }
+            runCatching { encoder?.release() }
+            return false
         }
     }
 
@@ -664,7 +752,7 @@ class LivePhotoRecorder(
 
     private fun findSnapshotStart(centerUs: Long, latestStartUs: Long): Long? {
         val samples = circularVideoRecorder.snapshot()
-        val desiredStartUs = minOf(centerUs - bufferDurationMs * 1000, latestStartUs)
+        val desiredStartUs = minOf(centerUs - preRollDurationMs * 1000, latestStartUs)
         val keyframe = samples.lastOrNull {
             it.info.presentationTimeUs <= desiredStartUs &&
                 (it.info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
@@ -693,8 +781,8 @@ class LivePhotoRecorder(
         onCaptured: (File, Long) -> Unit
     ) {
         val centerTs = imageTimestampUs ?: snapshotTimestampUs
-        val startTimeUs = centerTs - bufferDurationMs * 1000
-        val endTimeUs = centerTs + postCaptureDurationMs * 1000
+        val startTimeUs = centerTs - preRollDurationMs * 1000
+        val endTimeUs = centerTs + postRollDurationMs * 1000
         scope.launch {
             var videoFile: File? = null
             var delivered = false
@@ -704,7 +792,7 @@ class LivePhotoRecorder(
                     "retainedStart=$captureStartTimestampUs")
                 // RAWmax processing can delay encoder output. Wait for the actual end
                 // of the requested interval instead of exporting whatever arrived in 2s.
-                withTimeout(postCaptureDurationMs + CAPTURE_START_TIMEOUT_MS) {
+                withTimeout(postRollDurationMs + CAPTURE_START_TIMEOUT_MS) {
                     latestEncodedVideoTimestampUs.first { it >= endTimeUs }
                 }
 

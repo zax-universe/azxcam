@@ -150,6 +150,13 @@ class UserPreferences internal constructor(
         normalize = { it.coerceIn(150, 1500) },
     )
 
+    /** Durasi total klip Live Photo (pre-roll + post-roll) dalam milidetik. */
+    var livePhotoDurationMs by int(
+        "live_photo_duration_ms",
+        3000,
+        normalize = { it.coerceIn(500, 5000) },
+    )
+
     /**
      * Live Photo quality mode:
      * QUALITY = full-res single-frame still (build 28 behaviour, default),
