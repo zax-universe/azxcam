@@ -117,6 +117,8 @@ class Camera2Controller(private val context: Context) {
         const val ERROR_CAMERA_SESSION_CONFIG_FAILED = 1003
 
         private const val CAPTURE_READER_MAX_IMAGES = 50
+        private const val LOW_RAM_READER_BUFFER_MARGIN = 2
+        private const val LOW_RAM_READER_MIN_IMAGES = 4
         private const val ULTRA_HIGH_RESOLUTION_PREVIEW_MAX_IMAGES = 6
         private const val CAPTURE_IMAGE_DELIVERY_TIMEOUT_MS = 10_000L
         private const val BURST_CAPTURE_BATCH_SIZE = 8
@@ -131,6 +133,8 @@ class Camera2Controller(private val context: Context) {
         /** Extra metering time after the configured minimum pre-flash duration. */
         private const val PRE_FLASH_METERING_MARGIN_MS = 500L
         private const val PRE_FLASH_METERING_MAX_FRAMES = 30L
+        private const val ZOOM_UPDATE_INTERVAL_30_FPS_MS = 28L
+        private const val ZOOM_UPDATE_INTERVAL_60_FPS_MS = 16L
         private const val EIS_PLUS_INPUT_WATCHDOG_MS = 2_000L
         private const val OPTICAL_FRAME_HISTORY = 128
         private const val OPPO_SUPER_STABILIZATION_REAR_SESSION_MODE = 0x8028
@@ -291,6 +295,13 @@ class Camera2Controller(private val context: Context) {
     private var activeStabilizationInput: StabilizationImageReader? = null
     private var stabilizationInputFirstTimestampNs: Long = 0L
     private val previewUpdateScheduled = AtomicBoolean(false)
+    private var lastZoomPreviewUpdateMs = 0L
+    private var zoomPreviewUpdatePending = false
+    private val zoomPreviewUpdateRunnable = Runnable {
+        zoomPreviewUpdatePending = false
+        lastZoomPreviewUpdateMs = SystemClock.elapsedRealtime()
+        updatePreview()
+    }
     private var pendingVendorSessionParameterRestart = false
     private var oppoSuperStabilizationEnabled = false
 
@@ -927,9 +938,10 @@ class Camera2Controller(private val context: Context) {
         val requested = frameCount - cachedFrames.size
         check(requested >= 0)
         var occupied = openImagesCount.get() + reservedImageCount()
-        while (occupied + requested > CAPTURE_READER_MAX_IMAGES) {
+        val capacity = reader.maxImages
+        while (occupied + requested > capacity) {
             if (!rawZslCache.evictOldest()) {
-                PLog.w(TAG, "Capture rejected: occupied=$occupied requested=$requested capacity=$CAPTURE_READER_MAX_IMAGES")
+                PLog.w(TAG, "Capture rejected: occupied=$occupied requested=$requested capacity=$capacity")
                 return null
             }
             occupied = openImagesCount.get() + reservedImageCount()
@@ -977,7 +989,7 @@ class Camera2Controller(private val context: Context) {
 
     private fun discardCaptureTimestamp(timestamp: Long) {
         discardedCaptureTimestamps.add(timestamp)
-        while (discardedCaptureTimestamps.size > CAPTURE_READER_MAX_IMAGES * 4) {
+        while (discardedCaptureTimestamps.size > imageReaderMaxImages * 4) {
             discardedCaptureTimestamps.remove(discardedCaptureTimestamps.first())
         }
         photoCaptureByTimestamp.remove(timestamp)
@@ -1521,7 +1533,13 @@ class Camera2Controller(private val context: Context) {
         }
     }
 
-    private fun resolveImageReaderMaxImages(): Int = CAPTURE_READER_MAX_IMAGES
+    private fun resolveImageReaderMaxImages(state: CameraState = _state.value): Int {
+        if (!com.hinnka.mycamera.utils.DeviceTier.lowRam) return CAPTURE_READER_MAX_IMAGES
+        val requiredFrames = maxOf(BURST_CAPTURE_BATCH_SIZE, state.activeMultiFrameCount)
+        return (requiredFrames + LOW_RAM_READER_BUFFER_MARGIN)
+            .coerceAtLeast(LOW_RAM_READER_MIN_IMAGES)
+            .coerceAtMost(CAPTURE_READER_MAX_IMAGES)
+    }
 
     private fun captureImageRequestCount(state: CameraState, reader: ImageReader): Int = when {
         shouldUseJpgMaxHdrCapture(state, isRawCaptureReader(reader)) && !shouldUseMultiFrameTorch(state) ->
@@ -2536,6 +2554,9 @@ class Camera2Controller(private val context: Context) {
     }
 
     private fun stopBackgroundThread() {
+        cameraHandler?.removeCallbacks(zoomPreviewUpdateRunnable)
+        zoomPreviewUpdatePending = false
+        lastZoomPreviewUpdateMs = 0L
         cameraThread?.quitSafely()
         try {
             cameraThread?.join()
@@ -3520,7 +3541,7 @@ class Camera2Controller(private val context: Context) {
                     currentCaptureSize = captureSize
                 )
 
-                val readerMaxImages = resolveImageReaderMaxImages()
+                val readerMaxImages = resolveImageReaderMaxImages(_state.value)
                 imageReaderMaxImages = readerMaxImages
 
                 PLog.d(
@@ -3539,6 +3560,7 @@ class Camera2Controller(private val context: Context) {
                         ImageReader.newInstance(captureSize.width, captureSize.height, captureFormat, readerMaxImages)
                     }
                     imageReader = captureReader
+                    imageReaderMaxImages = captureReader.maxImages
                     if (ultraProfile != null) {
                         val rawReader = ImageReader.newInstance(
                             previewSize.width, previewSize.height, ultraProfile.rawFormat,
@@ -7465,7 +7487,7 @@ class Camera2Controller(private val context: Context) {
                 applyMeteringRegions()
             }
             if (cameraDevice != null && captureSession != null) {
-                updatePreview()
+                scheduleZoomPreviewUpdate(requestedState)
             }
 
             val zoomMode = if (shouldUseControlZoomRatio(zoomRatioRange)) {
@@ -7478,6 +7500,29 @@ class Camera2Controller(private val context: Context) {
 
         } catch (e: Exception) {
             PLog.e(TAG, "Failed to set zoom", e)
+        }
+    }
+
+    private fun scheduleZoomPreviewUpdate(state: CameraState) {
+        val handler = cameraHandler ?: return
+        val intervalMs = if (state.videoConfig.fps.fps >= 50) {
+            ZOOM_UPDATE_INTERVAL_60_FPS_MS
+        } else {
+            ZOOM_UPDATE_INTERVAL_30_FPS_MS
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        val remainingMs = intervalMs - (nowMs - lastZoomPreviewUpdateMs)
+        if (remainingMs <= 0L) {
+            handler.removeCallbacks(zoomPreviewUpdateRunnable)
+            zoomPreviewUpdatePending = false
+            lastZoomPreviewUpdateMs = nowMs
+            updatePreview()
+        } else if (!zoomPreviewUpdatePending) {
+            zoomPreviewUpdatePending = true
+            if (!handler.postDelayed(zoomPreviewUpdateRunnable, remainingMs)) {
+                zoomPreviewUpdatePending = false
+                PLog.w(TAG, "Unable to schedule throttled zoom preview update")
+            }
         }
     }
 
@@ -10946,7 +10991,7 @@ class Camera2Controller(private val context: Context) {
 
     private fun checkBurstCaptureContinue() {
         if (!state.value.burstCapturing) return
-        if (CAPTURE_READER_MAX_IMAGES - openImagesCount.get() - reservedImageCount() < BURST_CAPTURE_BATCH_SIZE) {
+        if (imageReaderMaxImages - openImagesCount.get() - reservedImageCount() < BURST_CAPTURE_BATCH_SIZE) {
             burstCapturing = false
             _state.update { it.copy(burstCapturing = false, isCapturing = false) }
             resetPreviewAfterCapture()
