@@ -195,6 +195,7 @@ data class CameraInfo(
     val displayIntrinsicZoomRatio: Float = intrinsicZoomRatio, // 用户可见固有倍率，ISZ 虚拟镜头会高于底层提交倍率
     val hardwareLevel: Int = -1,  // 硬件支持级别
     val supportsManualProcessing: Boolean = false, // 是否支持手动处理（关闭系统锐化/降噪）
+    val supportsFlash: Boolean = false,
     val supportsRaw: Boolean = false, // 是否支持 RAW 格式
     val isCustomLensId: Boolean = false, // 是否来自用户手动添加的镜头 ID
     val isVirtualIszLens: Boolean = false, // 是否为用户创建的 ISZ 虚拟镜头

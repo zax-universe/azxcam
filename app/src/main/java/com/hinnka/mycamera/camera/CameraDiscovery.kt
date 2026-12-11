@@ -1575,6 +1575,7 @@ class CameraDiscovery(private val context: Context) {
             intrinsicZoomRatio = intrinsicZoomRatio,
             hardwareLevel = hardwareLevel,
             supportsManualProcessing = checkManualProcessingSupport(characteristics),
+            supportsFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false,
             supportsRaw = CameraUtils.getRawCaptureOutput(characteristics) != null,
             isCustomLensId = isCustomLensId,
             minimumFocusDistance = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f

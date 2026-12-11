@@ -354,6 +354,15 @@ private fun PerformanceSection() {
             ok = !d.livePhotoRecording || d.livePhotoEncoderFps >= 24f,
         )
         StatusLine(
+            label = stringResource(R.string.sensor_diag_perf_audio_clock),
+            value = when (d.livePhotoAudioClockCalibrated) {
+                true -> stringResource(R.string.sensor_diag_perf_audio_clock_ready)
+                false -> stringResource(R.string.sensor_diag_perf_audio_clock_waiting)
+                null -> "-"
+            },
+            ok = d.livePhotoAudioClockCalibrated != false,
+        )
+        StatusLine(
             label = stringResource(R.string.sensor_diag_perf_dropped),
             value = d.livePhotoDroppedFrames.toString(),
             ok = d.livePhotoDroppedFrames == 0L,

@@ -1151,6 +1151,8 @@
     <string name="gallery_bokeh_style_default">Swirl</string>
     <string name="gallery_bokeh_style_natural">Natural</string>
     <string name="gallery_bokeh_style_bubble">Bubble</string>
+    <string name="gallery_bokeh_style_anamorphic">Anamorphic</string>
+    <string name="gallery_bokeh_style_polygon">Polygon</string>
     <string name="edit_panel_title">Editing Controls</string>
     <string name="edit_panel_expand">Expand editing controls</string>
     <string name="edit_panel_minimize">Minimize editing controls</string>
@@ -1619,6 +1621,9 @@
     <string name="sensor_diag_perf_warp_path">Warp path</string>
     <string name="sensor_diag_perf_submit_fps">Live photo frame fps</string>
     <string name="sensor_diag_perf_encoder_fps">Encoder fps</string>
+    <string name="sensor_diag_perf_audio_clock">Live Photo audio clock</string>
+    <string name="sensor_diag_perf_audio_clock_ready">calibrated</string>
+    <string name="sensor_diag_perf_audio_clock_waiting">waiting for calibration</string>
     <string name="sensor_diag_perf_dropped">Dropped frames</string>
     <string name="eis_unavailable">EIS unavailable</string>
     <string name="settings_overview_video">Video</string>

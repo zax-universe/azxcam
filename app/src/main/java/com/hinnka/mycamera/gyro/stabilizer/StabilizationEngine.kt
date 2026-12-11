@@ -44,7 +44,7 @@ import kotlin.math.tan
  *
  * Anti-pendulum safeguards (field feedback: slow "hanging/pendulum" swing in
  * recorded video):
- *  - critically damped smoothing (above) removes the phase-lag overshoot;
+ *  - adaptive first-order low-pass smoothing limits lag while filtering shake;
  *  - only [CORRECTION_GAIN] (100%) of the correction is applied;
  *  - a ~0.05 degree soft deadband ignores gyro noise at rest.
  *
@@ -356,9 +356,6 @@ class StabilizationEngine private constructor(
     private val qSmoothed = FloatArray(4) { i -> if (i == 0) 1f else 0f }
     private val qDelta = FloatArray(4)
     private val quatTmp = FloatArray(4)
-    private var qPrevSampleValid = false
-    private val qPrevSample = FloatArray(4) { i -> if (i == 0) 1f else 0f }
-
     private var lastSampleNs = 0L
 
     /** Tracks the delivered sensor rate over 1 s windows (diagnostics + verification). */
@@ -737,8 +734,6 @@ class StabilizationEngine private constructor(
                     // reference. Rebase on its first sample instead of applying
                     // the old sensor's absolute orientation as a sudden warp.
                     System.arraycopy(qMeasured, 0, qSmoothed, 0, 4)
-                    System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
-                    qPrevSampleValid = true
                     eulerFromQuat(qMeasured, currentOrientation)
                     eulerFromQuat(qSmoothed, smoothedOrientation)
                     quaternionReseedPending = false
@@ -750,9 +745,6 @@ class StabilizationEngine private constructor(
                     // reference step itself (see lowPassQuaternion), not from the
                     // raw sensor delta: raw speed includes the handshake and was
                     // collapsing tau exactly when the hand shook.
-                    System.arraycopy(qMeasured, 0, qPrevSample, 0, 4)
-                    qPrevSampleValid = true
-
                     if (lastSampleNs != 0L && t > lastSampleNs) {
                         val dt = (t - lastSampleNs) * 1e-9f
                         lowPassQuaternion(dt)
@@ -819,7 +811,7 @@ class StabilizationEngine private constructor(
                         lowPassAxes(smoothedOrientation, currentOrientation, dt)
                     }
                     if (horizonGate > 0f) {
-                        // Fast gravity roll filter (tau 0.01 s), weighted by the gate.
+                        // Fast gravity roll filter, weighted by the gate.
                         val a = (1f - exp(-dt / HORIZON_ROLL_TAU_S)) * horizonGate
                         val raw = atan2(-ax, az)
                         val delta = wrapPi(raw - horizonRollFiltered)
@@ -1833,7 +1825,6 @@ class StabilizationEngine private constructor(
             resetQuat(qMeasured)
             resetQuat(qSmoothed)
             resetQuat(qGyro)
-            qPrevSampleValid = false
             speedEma = 0f
             accelValid = false
             gyroSeedValid = false

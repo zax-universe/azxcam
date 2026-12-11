@@ -2356,42 +2356,44 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    SettingsSection(
-                        title = stringResource(R.string.settings_photo_group_flash)
-                    ) {
-                        val blink1xLabel = stringResource(R.string.flash_blink_1x)
-                        val blink2xLabel = stringResource(R.string.flash_blink_2x)
-                        DropdownSettingItem(
-                            title = stringResource(R.string.settings_flash_blink_title),
-                            description = stringResource(R.string.settings_flash_blink_description),
-                            value = if (flashBlinkCount >= 2) blink2xLabel else blink1xLabel,
-                            options = listOf(blink1xLabel, blink2xLabel),
-                            isLoading = false,
-                            onExpanded = {},
-                            onOptionSelected = { selectedLabel ->
-                                flashBlinkCount = if (selectedLabel == blink2xLabel) 2 else 1
-                            },
-                        )
+                    if (state.getCurrentCameraInfo()?.supportsFlash == true) {
+                        SettingsSection(
+                            title = stringResource(R.string.settings_photo_group_flash)
+                        ) {
+                            val blink1xLabel = stringResource(R.string.flash_blink_1x)
+                            val blink2xLabel = stringResource(R.string.flash_blink_2x)
+                            DropdownSettingItem(
+                                title = stringResource(R.string.settings_flash_blink_title),
+                                description = stringResource(R.string.settings_flash_blink_description),
+                                value = if (flashBlinkCount >= 2) blink2xLabel else blink1xLabel,
+                                options = listOf(blink1xLabel, blink2xLabel),
+                                isLoading = false,
+                                onExpanded = {},
+                                onOptionSelected = { selectedLabel ->
+                                    flashBlinkCount = if (selectedLabel == blink2xLabel) 2 else 1
+                                },
+                            )
 
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.1f),
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.1f),
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
 
-                        SliderSettingItem(
-                            title = stringResource(R.string.settings_flash_blink_duration_title),
-                            description = stringResource(
-                                R.string.settings_flash_blink_duration_description
-                            ),
-                            value = flashBlinkDurationMs.toFloat(),
-                            valueRange = 150f..1500f,
-                            onValueChange = {
-                                flashBlinkDurationMs = it.roundToInt().coerceIn(150, 1500)
-                            },
-                            valueTextFormatter = { "${it.roundToInt()} ms" },
-                            resetValue = 500f,
-                            enabled = flashBlinkCount >= 2,
-                        )
+                            SliderSettingItem(
+                                title = stringResource(R.string.settings_flash_blink_duration_title),
+                                description = stringResource(
+                                    R.string.settings_flash_blink_duration_description
+                                ),
+                                value = flashBlinkDurationMs.toFloat(),
+                                valueRange = 150f..1500f,
+                                onValueChange = {
+                                    flashBlinkDurationMs = it.roundToInt().coerceIn(150, 1500)
+                                },
+                                valueTextFormatter = { "${it.roundToInt()} ms" },
+                                resetValue = 500f,
+                                enabled = flashBlinkCount >= 2,
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))

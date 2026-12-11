@@ -580,6 +580,9 @@
     <string name="sensor_diag_perf_warp_path">Jalur warp</string>
     <string name="sensor_diag_perf_submit_fps">fps frame live photo</string>
     <string name="sensor_diag_perf_encoder_fps">fps encoder</string>
+    <string name="sensor_diag_perf_audio_clock">Sinkronisasi audio Live Photo</string>
+    <string name="sensor_diag_perf_audio_clock_ready">terkalibrasi</string>
+    <string name="sensor_diag_perf_audio_clock_waiting">menunggu kalibrasi</string>
     <string name="sensor_diag_perf_dropped">Frame dibuang</string>
     <string name="eis_unavailable">EIS tidak tersedia</string>
     <string name="settings_overview_video">Video</string>

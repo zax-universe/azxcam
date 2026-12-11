@@ -22,7 +22,6 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Live Photo 录制管理器 (重构版 - 解决 OOM)
@@ -59,7 +58,7 @@ class LivePhotoRecorder(
         private const val MAX_ENCODER_SHORT_SIDE = 1080
         private const val MIN_ENCODER_SHORT_SIDE = 480
         private const val MAX_ENCODER_CANDIDATES = 6
-        private const val ENCODER_ASPECT_TOLERANCE = 0.04f
+        private const val ENCODER_ASPECT_TOLERANCE = 0.005f
 
         /** Margin untuk memastikan ada keyframe sebelum jendela pre-roll. */
         private const val KEYFRAME_MARGIN_MS = 1_400L
@@ -130,20 +129,11 @@ class LivePhotoRecorder(
     @Volatile
     private var snapshotTimestampUs: Long = 0
 
-    private class PendingCaptureStart(val minimumTimestampUs: Long) {
-        val ready = CompletableDeferred<Long>()
-        var syncFrameRequested = false // Only accessed on renderDispatcher.
-    }
-
-    private val pendingCaptureStart = AtomicReference<PendingCaptureStart?>(null)
     private val latestEncodedVideoTimestampUs = MutableStateFlow(Long.MIN_VALUE)
     @Volatile
     private var preCaptureBufferingEnabled = true
     @Volatile
     private var captureMinimumTimestampUs: Long? = null
-    @Volatile
-    private var acceptingTorchFrames = false
-
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     // Audio Live Photo berjalan di thread sendiri dengan prioritas −19 agar rekaman tidak putus.
     private val audioDispatcher = Executors.newFixedThreadPool(2) { runnable ->
@@ -197,7 +187,6 @@ class LivePhotoRecorder(
         lastFrameTimestampUs = 0
         lastEncoderPtsUs = Long.MIN_VALUE
         captureMinimumTimestampUs = null
-        acceptingTorchFrames = false
         // A previous session may have deferred its release; the buffers are being
         // restarted, so that deferral must not free the new session's encoder.
         activeCaptureCount.set(0)
@@ -209,6 +198,8 @@ class LivePhotoRecorder(
         // re-anchors the offset (sensor clock domain vs elapsedRealtime).
         audioClockOffsetUs = 0L
         audioClockCalibrated = false
+        com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoAudioClockCalibrated =
+            audioEncoder?.let { false }
         audioClockSampleCount = 0
         audioClockWindowFrames = 0
         audioClockFramesSinceVerify = 0
@@ -224,9 +215,6 @@ class LivePhotoRecorder(
      */
     fun stopRecording() = synchronized(videoSamplesLock) {
         isRunning = false
-        pendingCaptureStart.getAndSet(null)?.let {
-            it.ready.cancel()
-        }
         circularVideoRecorder.stopRecording()
         circularAudioRecorder.stopRecording()
         if (hasActiveCapture || activeExportCount.get() > 0) {
@@ -336,6 +324,8 @@ class LivePhotoRecorder(
         val previous = audioClockOffsetUs
         audioClockOffsetUs = median
         audioClockCalibrated = true
+        com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoAudioClockCalibrated =
+            audioEncoder?.let { true }
         val framesUsed = audioClockWindowFrames
         audioClockSampleCount = 0
         audioClockWindowFrames = 0
@@ -376,7 +366,7 @@ class LivePhotoRecorder(
         }
 
         if (!isRunning ||
-            (!preCaptureBufferingEnabled && !acceptingTorchFrames) ||
+            !preCaptureBufferingEnabled ||
             timestampUs < (captureMinimumTimestampUs ?: Long.MIN_VALUE) ||
             (lastFrameTimestampUs > 0L && timestampUs <= lastFrameTimestampUs) ||
             (lastFrameTimestampUs > 0L &&
@@ -420,7 +410,7 @@ class LivePhotoRecorder(
                 hardwareMutex.withLock {
                     if (sessionId != recordingSessionId) return@withLock
                     if (!isRunning) return@withLock
-                    if (!preCaptureBufferingEnabled && !acceptingTorchFrames) return@withLock
+                    if (!preCaptureBufferingEnabled) return@withLock
                     if (timestampUs < (captureMinimumTimestampUs ?: Long.MIN_VALUE)) return@withLock
 
                     // 如果上下文发生了变化（比如 App 重入）或者分辨率发生了变化（旋转），必须释放旧编码器并重新创建
@@ -465,14 +455,6 @@ class LivePhotoRecorder(
                     if (!isRunning) return@withLock
 
                     try {
-                        pendingCaptureStart.get()?.let { pending ->
-                            if (!pending.syncFrameRequested && timestampUs >= pending.minimumTimestampUs) {
-                                videoEncoder?.setParameters(Bundle().apply {
-                                    putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
-                                })
-                                pending.syncFrameRequested = true
-                            }
-                        }
                         // Sync periodik (~0,5 dtk) agar pemotongan klip selalu punya
                         // keyframe dekat jendela pre-roll, bukan hanya saat shutter.
                         videoEncoder?.let { encoder ->
@@ -506,7 +488,6 @@ class LivePhotoRecorder(
                         lutRenderer?.renderFrame(textureId, matrix, encoderPtsUs, fenceSync = fenceSync)
                     } catch (e: Exception) {
                         PLog.e(TAG, "Failed to render Live Photo frame: timestampUs=$timestampUs", e)
-                        pendingCaptureStart.get()?.ready?.completeExceptionally(e)
                     }
                 }
             } finally {
@@ -591,7 +572,7 @@ class LivePhotoRecorder(
                 w = ((w * specScale).toInt() / 2) * 2
                 h = ((h * specScale).toInt() / 2) * 2
             }
-            // Verifikasi terhadap MediaCodecList (hingga enam kandidat, rasio ±0,04).
+            // Verifikasi terhadap MediaCodecList (hingga enam kandidat, rasio ±0,005).
             val encoderSize = resolveEncoderSize(w, h)
             w = encoderSize.first
             h = encoderSize.second
@@ -648,7 +629,7 @@ class LivePhotoRecorder(
 
     /**
      * Memilih ukuran encoder Live Photo: maksimal kandidat mendekati ukuran target
-     * yang benar-benar didukung MediaCodecList. Rasio harus dalam ±0,04.
+     * yang benar-benar didukung MediaCodecList. Rasio harus dalam ±0,005.
      */
     private fun resolveEncoderSize(width: Int, height: Int): Pair<Int, Int> {
         val targetRatio = width.toFloat() / height.toFloat()
@@ -658,7 +639,7 @@ class LivePhotoRecorder(
             // Derive the other side from the target ratio instead of rounding
             // both sides independently: the renderer stretches a full quad, so
             // any ratio mismatch shows up as visible squeeze.
-            val candidateH = roundTo16((candidateW / targetRatio).roundToInt())
+            val candidateH = alignToEven((candidateW / targetRatio).roundToInt())
             val shortSide = minOf(candidateW, candidateH)
             val ratio = candidateW.toFloat() / candidateH.toFloat()
             val ratioOk = kotlin.math.abs(ratio - targetRatio) <= ENCODER_ASPECT_TOLERANCE
@@ -691,8 +672,8 @@ class LivePhotoRecorder(
 
     private fun alignTo16(value: Int): Int = ((value / 16) * 16).coerceAtLeast(16)
 
-    /** Nearest multiple of 16; keeps the derived side as close to the ratio as possible. */
-    private fun roundTo16(value: Int): Int = (((value + 8) / 16) * 16).coerceAtLeast(16)
+    /** Keep the derived dimension even while minimizing aspect-ratio error. */
+    private fun alignToEven(value: Int): Int = ((value + 1) / 2 * 2).coerceAtLeast(2)
 
     /**
      * Tiga tingkat konfigurasi format, dimulai dari profil Baseline tanpa B-frame.
@@ -839,6 +820,7 @@ class LivePhotoRecorder(
 
             audioRecord = newRecord
             audioEncoder = newEncoder
+            com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoAudioClockCalibrated = false
             startAudioRecordingLoop()
             return true
         } catch (e: Exception) {
@@ -919,15 +901,6 @@ class LivePhotoRecorder(
         preCaptureBufferingEnabled = enabled
     }
 
-    fun finishTorchRecording(cancelled: Boolean = false) {
-        acceptingTorchFrames = false
-        if (cancelled) {
-            captureMinimumTimestampUs?.let(::releaseCaptureRetention)
-            endCapture()
-            maybeReleaseDeferred()
-        }
-    }
-
     private fun retainCaptureFrom(timestampUs: Long) {
         circularVideoRecorder.retainFrom(timestampUs)
         circularAudioRecorder.retainFrom(timestampUs)
@@ -943,48 +916,6 @@ class LivePhotoRecorder(
         if (captureMinimumTimestampUs == captureStartTimestampUs) {
             endCapture()
             maybeReleaseDeferred()
-        }
-    }
-
-    /** Begin a capture on a decodable frame after the camera confirms torch illumination. */
-    fun startCaptureAfterTorch(minimumTimestampUs: Long, onReady: (Long?) -> Unit): Job {
-        val pending = PendingCaptureStart(minimumTimestampUs)
-        pendingCaptureStart.getAndSet(pending)?.let {
-            it.ready.cancel()
-        }
-        retainCaptureFrom(minimumTimestampUs)
-        captureMinimumTimestampUs = minimumTimestampUs
-        beginCapture()
-        acceptingTorchFrames = true
-        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var startTimestampUs: Long? = null
-            try {
-                check(isRunning) { "Live Photo recorder is not running" }
-                startTimestampUs = withTimeout(CAPTURE_START_TIMEOUT_MS) { pending.ready.await() }
-                if (startTimestampUs != minimumTimestampUs) {
-                    retainCaptureFrom(startTimestampUs)
-                    releaseCaptureRetention(minimumTimestampUs)
-                }
-                captureMinimumTimestampUs = startTimestampUs
-                snapshotTimestampUs = startTimestampUs
-                PLog.i(TAG, "Torch video started: minimum=$minimumTimestampUs, keyframe=$startTimestampUs")
-            } catch (e: TimeoutCancellationException) {
-                PLog.e(TAG, "Timed out waiting for torch video keyframe", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                PLog.e(TAG, "Failed to start torch video", e)
-            } finally {
-                if (pendingCaptureStart.compareAndSet(pending, null) && startTimestampUs == null) {
-                    acceptingTorchFrames = false
-                }
-                if (startTimestampUs == null) {
-                    releaseCaptureRetention(minimumTimestampUs)
-                    endCapture()
-                }
-                if (!hasActiveCapture) maybeReleaseDeferred()
-            }
-            onReady(startTimestampUs)
         }
     }
 
@@ -1204,13 +1135,6 @@ class LivePhotoRecorder(
                                 circularVideoRecorder.addSample(outputBuffer, bufferInfo)
                             }
                             latestEncodedVideoTimestampUs.value = bufferInfo.presentationTimeUs
-                            pendingCaptureStart.get()?.let { pending ->
-                                if (bufferInfo.presentationTimeUs >= pending.minimumTimestampUs &&
-                                    (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                                ) {
-                                    pending.ready.complete(bufferInfo.presentationTimeUs)
-                                }
-                            }
                         }
                         encoderRef.releaseOutputBuffer(outputBufferIndex, false)
                     }
@@ -1398,7 +1322,6 @@ class LivePhotoRecorder(
             activeCaptureCount.set(0)
             pendingRelease = false
             captureMinimumTimestampUs = null
-            pendingCaptureStart.getAndSet(null)?.ready?.cancel()
         }
         circularVideoRecorder.stopRecording()
         circularAudioRecorder.stopRecording()
@@ -1444,6 +1367,7 @@ class LivePhotoRecorder(
             }
         }
         audioEncoder = null
+        com.hinnka.mycamera.lut.PerformanceDiagnostics.livePhotoAudioClockCalibrated = null
 
         audioRecord?.let {
             try {

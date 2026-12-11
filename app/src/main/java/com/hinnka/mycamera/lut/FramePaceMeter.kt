@@ -123,6 +123,9 @@ object PerformanceDiagnostics {
     /** True ketika Live Photo sedang merekam. */
     @Volatile var livePhotoRecording: Boolean = false
 
+    /** Audio timestamp offset is ready for muxing; null when audio is unavailable/idle. */
+    @Volatile var livePhotoAudioClockCalibrated: Boolean? = null
+
     fun reset() {
         previewFps = 0f
         previewMaxGapMs = 0f
@@ -132,5 +135,6 @@ object PerformanceDiagnostics {
         livePhotoEncoderFps = 0f
         livePhotoWarpPath = "-"
         livePhotoRecording = false
+        livePhotoAudioClockCalibrated = null
     }
 }
