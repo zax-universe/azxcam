@@ -625,6 +625,13 @@
     <string name="settings_video_audio_description">Mikrofon yang dipakai untuk audio perekaman video.</string>
     <string name="settings_photo_group_format">Format &amp; HDR</string>
     <string name="settings_photo_group_live_photo">Foto Live</string>
+    <string name="settings_photo_group_flash">Kedip flash</string>
+    <string name="settings_flash_blink_title">Jumlah kedip</string>
+    <string name="settings_flash_blink_description">Jumlah pulsa torch per pengambilan foto.</string>
+    <string name="settings_flash_blink_duration_title">Durasi kedip</string>
+    <string name="settings_flash_blink_duration_description">Durasi dasar untuk pre-flash dan flash utama.</string>
+    <string name="flash_blink_1x">1x</string>
+    <string name="flash_blink_2x">2x</string>
     <string name="settings_photo_group_quality">Kualitas Gambar</string>
     <string name="live_photo_quality_description">Kualitas Tinggi menyimpan frame resolusi penuh; Hemat menghemat penyimpanan.</string>
 

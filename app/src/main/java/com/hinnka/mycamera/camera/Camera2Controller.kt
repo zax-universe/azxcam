@@ -226,6 +226,8 @@ class Camera2Controller(private val context: Context) {
         var lastResult: TotalCaptureResult? = null,
         var aeReady: Boolean = false,
         var afReady: Boolean = false,
+        /** Durasi pre-flash (fase metering) yang mengikuti setelan BLINK. */
+        var preFlashTimeoutMs: Long = PRE_FLASH_METERING_TIMEOUT_MS,
         /** True while the torch pre-flash is lit (metering phase). */
         var torchActive: Boolean = false,
         /** iPhone-style live-photo behaviour: keep the torch lit through capture so it is recorded. */
@@ -2013,7 +2015,7 @@ class Camera2Controller(private val context: Context) {
             }
             precaptureTimeoutRunnable = timeout
             val timeoutMs =
-                if (phase == StillFlashPhase.PRE_FLASH_METERING) PRE_FLASH_METERING_TIMEOUT_MS
+                if (phase == StillFlashPhase.PRE_FLASH_METERING) pending.preFlashTimeoutMs
                 else PRECAPTURE_TIMEOUT_MS
             handler.postDelayed(timeout, timeoutMs)
             PLog.i(TAG, "Still flash phase submitted: generation=${pending.generation} phase=$phase " +
@@ -2384,11 +2386,15 @@ class Camera2Controller(private val context: Context) {
         }
         isCaptureFocusFrozen = true
         previewModifiedForCapture = true
-        // Cinematic double-blink flash (iPhone style): a brief torch pre-flash
-        // meters the scene first (slower), then the main flash fires fast and
-        // in sync with the capture in the phases below. Live Photo keeps the
-        // torch lit through the capture so the flash is recorded in the clip.
-        val usePreFlash = state.captureMode == CaptureMode.PHOTO &&
+        // Cinematic blink flash: mode 2x memakai pre-flash torch untuk metering lalu
+        // flash utama; mode 1x langsung satu pulsa. Durasi pulsa mengikuti setelan
+        // BLINK (D): pre-flash = 0.55*D, minimal 180 ms.
+        val flashPrefs = ContentRepository.getInstance(context).userPreferencesRepository.current
+        val blinkCount = flashPrefs.flashBlinkCount
+        val blinkDurationMs = flashPrefs.flashBlinkDurationMs
+        pending.preFlashTimeoutMs = (blinkDurationMs * 55L / 100L).coerceAtLeast(180L)
+        val usePreFlash = blinkCount >= 2 &&
+            state.captureMode == CaptureMode.PHOTO &&
             state.flashMode == CameraMetadata.FLASH_MODE_SINGLE &&
             isFlashSupported &&
             isTorchSupported() &&

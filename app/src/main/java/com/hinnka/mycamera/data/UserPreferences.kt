@@ -140,6 +140,16 @@ class UserPreferences internal constructor(
     var rawDigitalZoomResamplingEnabled by bool("raw_digital_zoom_resampling_enabled", false)
     var useLivePhoto by bool("use_live_photo", false)  // 是否启用 Live Photo (Motion Photo)
 
+    /** Jumlah kedipan flash per capture: 1 = satu pulsa, 2 = pre-flash lalu flash utama. */
+    var flashBlinkCount by int("flash_blink_count", 2, normalize = { it.coerceIn(1, 2) })
+
+    /** Durasi dasar kedipan flash (D) dalam milidetik. */
+    var flashBlinkDurationMs by int(
+        "flash_blink_duration_ms",
+        500,
+        normalize = { it.coerceIn(150, 1500) },
+    )
+
     /**
      * Live Photo quality mode:
      * QUALITY = full-res single-frame still (build 28 behaviour, default),

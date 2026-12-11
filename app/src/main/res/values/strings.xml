@@ -1646,6 +1646,13 @@
     <string name="settings_video_audio_description">Microphone used for video recording audio.</string>
     <string name="settings_photo_group_format">Format &amp; HDR</string>
     <string name="settings_photo_group_live_photo">Live Photo</string>
+    <string name="settings_photo_group_flash">Flash blink</string>
+    <string name="settings_flash_blink_title">Blink count</string>
+    <string name="settings_flash_blink_description">Number of torch pulses per shot.</string>
+    <string name="settings_flash_blink_duration_title">Blink duration</string>
+    <string name="settings_flash_blink_duration_description">Base duration used by the pre-flash and main flash.</string>
+    <string name="flash_blink_1x">1x</string>
+    <string name="flash_blink_2x">2x</string>
     <string name="settings_photo_group_quality">Image Quality</string>
     <string name="live_photo_quality_description">High Quality keeps full-resolution frames; Economy saves storage.</string>
 
