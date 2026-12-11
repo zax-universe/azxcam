@@ -909,8 +909,10 @@ class LivePhotoRecorder(
                 val outFile = File(context.cacheDir, "livephoto_${java.util.UUID.randomUUID()}.mp4")
                 videoFile = outFile
 
-                // 封装 MP4
-                muxVideo(outFile, muxVideoSamples, muxAudioSamples, audioPtsOffsetUs)
+                // 封装 MP4，并在失败时回退为无音频轨道
+                check(muxAndVerify(outFile, muxVideoSamples, muxAudioSamples, audioPtsOffsetUs)) {
+                    "Live Photo clip verification failed"
+                }
 
                 // 计算拍照时刻在视频中的相对时间戳
                 val presentationTimestampUs = centerTs - finalVideoStartTs
@@ -1074,6 +1076,72 @@ class LivePhotoRecorder(
             runCatching { muxer.release() }
         }
         PLog.d(TAG, "Muxed ${videoSamples.size} video and ${audioSamples.size} audio samples to ${outputFile.name}")
+    }
+
+    private fun muxAndVerify(
+        outputFile: File,
+        videoSamples: List<CircularSampleRecorder.Sample>,
+        audioSamples: List<CircularSampleRecorder.Sample>,
+        audioPtsOffsetUs: Long,
+    ): Boolean {
+        try {
+            muxVideo(outputFile, videoSamples, audioSamples, audioPtsOffsetUs)
+            if (verifyClip(outputFile)) return true
+            PLog.w(TAG, "Muxed clip failed verification (audio=${audioSamples.size})")
+        } catch (e: Exception) {
+            PLog.w(TAG, "Mux failed (audio=${audioSamples.size})", e)
+        }
+        if (audioSamples.isEmpty()) {
+            outputFile.delete()
+            return false
+        }
+        // Fallback sesuai spesifikasi: jika audio merusak klip, ulangi tanpa audio.
+        PLog.w(TAG, "Retrying clip mux without audio track")
+        outputFile.delete()
+        return try {
+            muxVideo(outputFile, videoSamples, emptyList(), 0L)
+            val ok = verifyClip(outputFile)
+            if (!ok) outputFile.delete()
+            ok
+        } catch (e: Exception) {
+            PLog.e(TAG, "Video-only mux failed", e)
+            outputFile.delete()
+            false
+        }
+    }
+
+    /** Memastikan klip bisa dibaca kembali: ada track video dan satu sample valid. */
+    private fun verifyClip(file: File): Boolean {
+        if (!file.isFile || file.length() == 0L) return false
+        val extractor = try {
+            MediaExtractor().apply { setDataSource(file.absolutePath) }
+        } catch (e: Exception) {
+            PLog.w(TAG, "Clip verification could not open ${file.name}", e)
+            return false
+        }
+        return try {
+            var videoTrackIndex = -1
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)
+                if (mime != null && mime.startsWith("video/")) {
+                    videoTrackIndex = i
+                    break
+                }
+            }
+            if (videoTrackIndex < 0) {
+                false
+            } else {
+                extractor.selectTrack(videoTrackIndex)
+                val buffer = ByteBuffer.allocateDirect(64 * 1024)
+                val size = extractor.readSampleData(buffer, 0)
+                size > 0 && extractor.sampleTime >= 0L
+            }
+        } catch (e: Exception) {
+            PLog.w(TAG, "Clip verification failed for ${file.name}", e)
+            false
+        } finally {
+            runCatching { extractor.release() }
+        }
     }
 
     fun release() {
