@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.media.*
 import android.opengl.*
 import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
 import android.view.Surface
 import androidx.core.app.ActivityCompat
 import com.hinnka.mycamera.lut.LutConfig
@@ -21,6 +23,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Live Photo 录制管理器 (重构版 - 解决 OOM)
@@ -32,35 +36,44 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LivePhotoRecorder(
     private val context: Context,
-    private val bufferDurationMs: Long = 1500L,
-    private val postCaptureDurationMs: Long = 1500L,
+    durationMs: Long = 3_000L,
     private val frameRateHz: Int = 30
 ) {
     companion object {
         private const val TAG = "LivePhotoRecorder"
         private const val MIME_TYPE_VIDEO = MediaFormat.MIMETYPE_VIDEO_AVC
-        private const val VIDEO_BITRATE = 8_000_000
+        private const val MAX_VIDEO_WIDTH = 1440
+        private const val MAX_VIDEO_HEIGHT = 1080
+        private const val MIN_VIDEO_HEIGHT = 480
+        private const val VIDEO_RING_DURATION_MS = 2800L
+        private const val DEFAULT_VIDEO_BITRATE = 6_000_000
+        private const val LOW_RES_VIDEO_BITRATE = 4_500_000
         private const val I_FRAME_INTERVAL = 1
-        private const val I_FRAME_INTERVAL_US = I_FRAME_INTERVAL * 1_000_000L
+        private const val SYNC_REQUEST_INTERVAL_US = 500_000L
+        private const val FRAME_INTERVAL_NS = 1_000_000_000L / 30L
         private const val ENCODER_DRAIN_TIMEOUT_MS = 2_000L
 
         private const val MIME_TYPE_AUDIO = MediaFormat.MIMETYPE_AUDIO_AAC
-        private const val AUDIO_SAMPLE_RATE = 44100
         private const val AUDIO_BITRATE = 64000
-        private const val AUDIO_CHANNEL_COUNT = 1
     }
 
-    // 核心组件
-    // 缓冲区大小增加一部分裕量 (如增加 2000ms)，以确保在裁剪时能找到前置关键帧
-    private val bufferCapacity = bufferDurationMs + postCaptureDurationMs + 2000L
-    private val circularVideoRecorder = CircularSampleRecorder(bufferCapacity)
-    private val circularAudioRecorder = CircularSampleRecorder(bufferCapacity)
+    @Volatile
+    private var clipDurationMs = durationMs.coerceIn(500L, 5_000L)
+    private val preRollDurationMs: Long
+        get() = (clipDurationMs / 2L).coerceIn(250L, VIDEO_RING_DURATION_MS)
+    private val postRollDurationMs: Long
+        get() = maxOf(300L, clipDurationMs - preRollDurationMs)
+    private val circularVideoRecorder = CircularSampleRecorder(VIDEO_RING_DURATION_MS)
+    private val circularAudioRecorder = CircularSampleRecorder(VIDEO_RING_DURATION_MS, trimAtKeyframeBoundary = false)
     private val samplesLock = Any()
 
     class Capture internal constructor(
         internal val retainedFromUs: Long,
         internal val encodedThroughUs: StateFlow<Long?>,
         internal val requiresPreShutterKeyframe: Boolean,
+        internal val triggerUs: Long,
+        internal val preRollUs: Long,
+        internal val postRollUs: Long,
     )
 
     private val pendingCaptures = mutableSetOf<Capture>()
@@ -80,6 +93,10 @@ class LivePhotoRecorder(
     private var videoFormat: MediaFormat? = null
 
     private var audioFormat: MediaFormat? = null
+    @Volatile
+    private var audioSampleRate = 48_000
+    @Volatile
+    private var audioChannelCount = 2
 
     // 渲染组件 (负责将纹理绘制到编码器 Surface)
     private var lutRenderer: HardwareLutVideoRenderer? = null
@@ -93,7 +110,18 @@ class LivePhotoRecorder(
     private var audioRecordJob: Job? = null
     @Volatile
     private var pendingReleaseJob: Job? = null
-    private val renderDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val renderDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            runnable.run()
+        }, "LivePhotoRecorderPipe")
+    }.asCoroutineDispatcher()
+    private val audioDispatcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            runnable.run()
+        }, "LivePhotoAudio")
+    }.asCoroutineDispatcher()
     private val hardwareMutex = Mutex()
 
     @Volatile
@@ -103,6 +131,21 @@ class LivePhotoRecorder(
     private var lastHeight: Int = 0
     // Accessed on renderDispatcher.
     private var lastSyncRequestUs = 0L
+    private var nextPacedFrameNs = 0L
+
+    fun setDurationMs(durationMs: Long) {
+        clipDurationMs = durationMs.coerceIn(500L, 5_000L)
+    }
+
+    fun isReady(): Boolean = isRunning && videoEncoder != null && videoFormat != null
+
+    /** Called on the GL thread before copying a preview output into a recorder slot. */
+    fun shouldDrawFrame(timestampNs: Long): Boolean {
+        if (!isRunning || timestampNs <= 0L) return false
+        if (nextPacedFrameNs != 0L && timestampNs - nextPacedFrameNs < 0L) return false
+        nextPacedFrameNs = timestampNs + FRAME_INTERVAL_NS
+        return true
+    }
 
     /**
      * 更新实时编码器的配置（如 LUT 或色彩配方）
@@ -119,6 +162,7 @@ class LivePhotoRecorder(
         resetSamples()
         isRunning = true
         lastFrameTimestampUs = 0
+        nextPacedFrameNs = 0L
         PLog.d(TAG, "Live Photo recording prepared")
     }
 
@@ -260,7 +304,7 @@ class LivePhotoRecorder(
         val lastKeyframeUs = synchronized(samplesLock) { lastEncodedKeyframeUs }
         // Some encoders count frames for their configured GOP. Preview gaps then
         // make that GOP last much longer than one second on the capture timeline.
-        if (timestampUs - maxOf(lastKeyframeUs, lastSyncRequestUs) < I_FRAME_INTERVAL_US) return
+        if (timestampUs - maxOf(lastKeyframeUs, lastSyncRequestUs) < SYNC_REQUEST_INTERVAL_US) return
         lastSyncRequestUs = timestampUs
         try {
             encoder.setParameters(Bundle().apply {
@@ -280,95 +324,246 @@ class LivePhotoRecorder(
         sharedDisplay: EGLDisplay,
         progress: MutableStateFlow<Long?>,
     ) {
+        val candidates = resolveEncoderCandidates(width, height)
+        if (candidates.isEmpty()) {
+            PLog.e(TAG, "No AVC encoder supports a <=1440x1080 size matching aspect ${width}x$height")
+            return
+        }
+        val bitrate = if (candidates.first().width.toLong() * candidates.first().height >= 1_000_000L) {
+            DEFAULT_VIDEO_BITRATE
+        } else {
+            LOW_RES_VIDEO_BITRATE
+        }
+        var initializedCodec: MediaCodec? = null
+        var selectedCandidate: EncoderCandidate? = null
+        candidateLoop@ for (candidate in candidates) {
+            for (tier in 0..2) {
+                var codec: MediaCodec? = null
+                try {
+                    codec = MediaCodec.createByCodecName(candidate.codecName)
+                    codec.configure(
+                        createVideoFormat(candidate.width, candidate.height, bitrate, tier),
+                        null,
+                        null,
+                        MediaCodec.CONFIGURE_FLAG_ENCODE,
+                    )
+                    val surface = codec.createInputSurface()
+                    codec.start()
+                    videoEncoder = codec
+                    inputSurface = surface
+                    initializedCodec = codec
+                    selectedCandidate = candidate
+                    break@candidateLoop
+                } catch (failure: Exception) {
+                    PLog.w(
+                        TAG,
+                        "AVC encoder config failed: ${candidate.codecName} ${candidate.width}x${candidate.height} tier=$tier",
+                        failure,
+                    )
+                    try {
+                        codec?.stop()
+                    } catch (_: Exception) {
+                    }
+                    codec?.release()
+                }
+            }
+        }
+        if (initializedCodec == null || selectedCandidate == null) {
+            PLog.e(TAG, "All ${candidates.size} AVC encoder candidates failed")
+            return
+        }
+
         try {
-            var w = width
-            var h = height
-
-            // Ensure even dimensions
-            if (w % 2 != 0) w--
-            if (h % 2 != 0) h--
-
-            // Video Encoder
-            val videoFormat = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, w, h).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
-                setInteger(MediaFormat.KEY_FRAME_RATE, frameRateHz)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
-                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            }
-
-            videoEncoder = MediaCodec.createEncoderByType(MIME_TYPE_VIDEO).apply {
-                configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                inputSurface = createInputSurface()
-                start()
-            }
             lastSyncRequestUs = 0L
-
-            // Audio Record & Encoder
             initAudio()
-
-            lutRenderer = HardwareLutVideoRenderer(w, h, lutConfig, params).apply {
-                initialize(inputSurface!!, sharedContext, sharedDisplay)
+            lutRenderer = HardwareLutVideoRenderer(
+                selectedCandidate.width,
+                selectedCandidate.height,
+                lutConfig,
+                params,
+            ).apply {
+                initialize(checkNotNull(inputSurface), sharedContext, sharedDisplay)
             }
-
+            if (!lutRenderer!!.isReady()) {
+                throw IllegalStateException("Live Photo EGL renderer failed to initialize")
+            }
             startDraining(progress)
-            PLog.d(TAG, "Encoders initialized: ${w}x${h}")
+            PLog.i(
+                TAG,
+                "Encoders initialized: ${selectedCandidate.width}x${selectedCandidate.height}, " +
+                    "codec=${selectedCandidate.codecName}, bitrate=$bitrate",
+            )
         } catch (e: Exception) {
-            PLog.e(TAG, "Failed to init encoders", e)
+            PLog.e(TAG, "Failed to initialize Live Photo rendering pipeline", e)
+            internalReleaseLocked()
         }
     }
 
-    private fun initAudio() {
-        try {
-            val bufferSize = AudioRecord.getMinBufferSize(
-                AUDIO_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (bufferSize <= 0) return
+    private data class EncoderCandidate(
+        val codecName: String,
+        val width: Int,
+        val height: Int,
+        val aspectError: Float,
+    )
 
-            if (ActivityCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                return
+    private fun resolveEncoderCandidates(sourceWidth: Int, sourceHeight: Int): List<EncoderCandidate> {
+        if (sourceWidth <= 0 || sourceHeight <= 0) return emptyList()
+        val targetAspect = sourceWidth.toFloat() / sourceHeight
+        val candidateSizes = (MAX_VIDEO_HEIGHT downTo MIN_VIDEO_HEIGHT step 60)
+            .map { targetHeight ->
+                val targetWidth = (targetHeight * targetAspect).roundToInt().let {
+                    if (it % 2 == 0) it else it - 1
+                }
+                targetWidth to targetHeight
             }
-            val recorder = AudioRecord(
-                MediaRecorder.AudioSource.CAMCORDER,
-                AUDIO_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufferSize * 2
-            )
-            if (recorder.state == AudioRecord.STATE_INITIALIZED) {
-                audioRecord = recorder
-                recorder.startRecording()
-            } else {
-                PLog.e(TAG, "AudioRecord state not initialized")
-                recorder.release()
-                return
+            .filter { (candidateWidth, candidateHeight) ->
+                candidateWidth in 2..MAX_VIDEO_WIDTH &&
+                    candidateHeight in MIN_VIDEO_HEIGHT..MAX_VIDEO_HEIGHT
             }
-
-            val format = MediaFormat.createAudioFormat(MIME_TYPE_AUDIO, AUDIO_SAMPLE_RATE, AUDIO_CHANNEL_COUNT).apply {
-                setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            .distinct()
+        val candidates = mutableListOf<EncoderCandidate>()
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { it.isEncoder && it.supportedTypes.any { type -> type.equals(MIME_TYPE_VIDEO, true) } }
+        codecs.forEach { codecInfo ->
+            val capabilities = try {
+                codecInfo.getCapabilitiesForType(MIME_TYPE_VIDEO).videoCapabilities
+            } catch (failure: Exception) {
+                PLog.w(TAG, "Unable to query ${codecInfo.name} video capabilities", failure)
+                return@forEach
             }
-
-            audioEncoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO).apply {
-                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                start()
+            candidateSizes.forEach { (candidateWidth, candidateHeight) ->
+                val aspectError = abs(candidateWidth.toFloat() / candidateHeight - targetAspect)
+                if (aspectError <= 0.04f &&
+                    capabilities.areSizeAndRateSupported(candidateWidth, candidateHeight, frameRateHz.toDouble())
+                ) {
+                    candidates += EncoderCandidate(codecInfo.name, candidateWidth, candidateHeight, aspectError)
+                }
             }
-
-            startAudioRecordingLoop()
-        } catch (e: Exception) {
-            PLog.e(TAG, "Failed to init audio", e)
         }
+        return candidates
+            .distinctBy { Triple(it.codecName, it.width, it.height) }
+            .sortedWith(compareBy<EncoderCandidate> { it.aspectError }.thenByDescending { it.width.toLong() * it.height })
+            .take(6)
+    }
+
+    private fun createVideoFormat(width: Int, height: Int, bitrate: Int, tier: Int): MediaFormat =
+        MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, frameRateHz)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            if (tier < 2) {
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+            }
+            if (tier == 0) {
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel4)
+            }
+        }
+
+    private fun initAudio() {
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            PLog.w(TAG, "Audio permission unavailable; recording video without audio")
+            return
+        }
+        val plans = buildList {
+            listOf(
+                48_000 to AudioFormat.CHANNEL_IN_STEREO,
+                48_000 to AudioFormat.CHANNEL_IN_MONO,
+                44_100 to AudioFormat.CHANNEL_IN_STEREO,
+                44_100 to AudioFormat.CHANNEL_IN_MONO,
+            ).forEach { (sampleRate, channelMask) ->
+                add(AudioPlan(MediaRecorder.AudioSource.CAMCORDER, sampleRate, channelMask))
+            }
+            listOf(
+                48_000 to AudioFormat.CHANNEL_IN_STEREO,
+                48_000 to AudioFormat.CHANNEL_IN_MONO,
+                44_100 to AudioFormat.CHANNEL_IN_STEREO,
+                44_100 to AudioFormat.CHANNEL_IN_MONO,
+            ).forEach { (sampleRate, channelMask) ->
+                add(AudioPlan(MediaRecorder.AudioSource.MIC, sampleRate, channelMask))
+            }
+        }
+        for (plan in plans) {
+            val minBufferSize = try {
+                AudioRecord.getMinBufferSize(
+                    plan.sampleRate,
+                    plan.channelMask,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+            } catch (failure: Exception) {
+                PLog.w(TAG, "Audio buffer query failed for ${plan.label}", failure)
+                continue
+            }
+            if (minBufferSize <= 0) continue
+
+            var recorder: AudioRecord? = null
+            var encoder: MediaCodec? = null
+            try {
+                recorder = AudioRecord(
+                    plan.source,
+                    plan.sampleRate,
+                    plan.channelMask,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBufferSize * 2,
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    recorder.release()
+                    continue
+                }
+                val channels = if (plan.channelMask == AudioFormat.CHANNEL_IN_STEREO) 2 else 1
+                val format = MediaFormat.createAudioFormat(MIME_TYPE_AUDIO, plan.sampleRate, channels).apply {
+                    setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BITRATE)
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                }
+                encoder = MediaCodec.createEncoderByType(MIME_TYPE_AUDIO).apply {
+                    configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    start()
+                }
+                recorder.startRecording()
+                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("AudioRecord did not enter recording state")
+                }
+                audioRecord = recorder
+                audioEncoder = encoder
+                audioSampleRate = plan.sampleRate
+                audioChannelCount = channels
+                startAudioRecordingLoop()
+                PLog.i(TAG, "Live Photo audio initialized: ${plan.label}, channels=$channels")
+                return
+            } catch (failure: Exception) {
+                PLog.w(TAG, "Audio initialization failed for ${plan.label}", failure)
+                try {
+                    recorder?.stop()
+                } catch (_: Exception) {
+                }
+                recorder?.release()
+                try {
+                    encoder?.stop()
+                } catch (_: Exception) {
+                }
+                encoder?.release()
+            }
+        }
+        PLog.w(TAG, "No supported AudioRecord/AAC configuration; recording video without audio")
+    }
+
+    private data class AudioPlan(
+        val source: Int,
+        val sampleRate: Int,
+        val channelMask: Int,
+    ) {
+        val label: String
+            get() = "${if (source == MediaRecorder.AudioSource.CAMCORDER) "CAMCORDER" else "MIC"}@$sampleRate"
     }
 
     private fun startAudioRecordingLoop() {
-        audioRecordJob = scope.launch {
+        audioRecordJob = scope.launch(audioDispatcher) {
             val buffer = ByteArray(2048)
+            var audioFramesRead = 0L
+            val firstPtsUs = SystemClock.elapsedRealtimeNanos() / 1000L
             while (isActive && isRunning) {
                 try {
                     val record = audioRecord ?: break
@@ -403,12 +598,16 @@ class LivePhotoRecorder(
                                 continue
                             }
                             inputBuffer.put(buffer, 0, len)
+                            val bytesPerFrame = audioChannelCount * 2
+                            val frameCount = len / bytesPerFrame
+                            val ptsUs = firstPtsUs + audioFramesRead * 1_000_000L / audioSampleRate
+                            audioFramesRead += frameCount
                             try {
                                 encoder.queueInputBuffer(
                                     inputBufferIndex,
                                     0,
                                     len,
-                                    android.os.SystemClock.elapsedRealtimeNanos() / 1000,
+                                    ptsUs,
                                     0
                                 )
                             } catch (e: IllegalStateException) {
@@ -426,11 +625,26 @@ class LivePhotoRecorder(
         }
     }
 
+    internal fun mark(): Capture? = synchronized(samplesLock) {
+        if (!isRunning) return@synchronized null
+        if (videoEncoder == null || videoFormat == null || circularVideoRecorder.snapshot().isEmpty()) {
+            return@synchronized null
+        }
+        val triggerUs = maxOf(
+            lastFrameTimestampUs,
+            SystemClock.elapsedRealtimeNanos() / 1_000L,
+        )
+        requestSyncFrameNow()
+        reserveCapture(
+            triggerUs = triggerUs,
+            requiresPreShutterKeyframe = true,
+        )
+    }
+
     internal fun snapshot(): Capture? = synchronized(samplesLock) {
         if (!isRunning) return@synchronized null
-        val retainFromUs = lastFrameTimestampUs.takeIf { it > 0L }?.let(::earliestClipStartUs)
-            ?: Long.MIN_VALUE
-        reserveCapture(retainFromUs, requiresPreShutterKeyframe = false)
+        val triggerUs = lastFrameTimestampUs.takeIf { it > 0L } ?: return@synchronized null
+        reserveCapture(triggerUs, requiresPreShutterKeyframe = false)
     }
 
     /** A cached still must already have a decodable pre-roll in the rolling buffer. */
@@ -438,21 +652,42 @@ class LivePhotoRecorder(
         if (!isRunning || imageTimestampUs <= 0L) return@synchronized null
         val startIndex = findClipStart(
             circularVideoRecorder.snapshot(), imageTimestampUs, imageTimestampUs,
-            earliestClipStartUs(imageTimestampUs), requiresPreShutterKeyframe = true,
+            imageTimestampUs - preRollDurationMs * 1_000L - 1_000_000L,
+            requiresPreShutterKeyframe = true,
         )
         if (startIndex < 0) return@synchronized null
-        reserveCapture(earliestClipStartUs(imageTimestampUs), requiresPreShutterKeyframe = true)
+        reserveCapture(imageTimestampUs, requiresPreShutterKeyframe = true)
     }
 
-    private fun earliestClipStartUs(centerUs: Long): Long =
-        centerUs - bufferDurationMs * 1_000L - I_FRAME_INTERVAL_US
-
-    private fun reserveCapture(retainFromUs: Long, requiresPreShutterKeyframe: Boolean): Capture {
+    private fun reserveCapture(
+        triggerUs: Long,
+        requiresPreShutterKeyframe: Boolean,
+    ): Capture {
+        val preRollUs = preRollDurationMs * 1_000L
+        val postRollUs = postRollDurationMs * 1_000L
+        val retainFromUs = triggerUs - preRollUs - 1_000_000L
         // A regular still may arrive after this preview frame. Retain candidates here
         // and select the final keyframe against the still timestamp during export.
         circularVideoRecorder.retainFrom(retainFromUs)
         circularAudioRecorder.retainFrom(retainFromUs)
-        return Capture(retainFromUs, encodedThroughUs, requiresPreShutterKeyframe).also { pendingCaptures.add(it) }
+        return Capture(
+            retainedFromUs = retainFromUs,
+            encodedThroughUs = encodedThroughUs,
+            requiresPreShutterKeyframe = requiresPreShutterKeyframe,
+            triggerUs = triggerUs,
+            preRollUs = preRollUs,
+            postRollUs = postRollUs,
+        ).also { pendingCaptures.add(it) }
+    }
+
+    private fun requestSyncFrameNow() {
+        try {
+            videoEncoder?.setParameters(Bundle().apply {
+                putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+            })
+        } catch (failure: IllegalStateException) {
+            PLog.w(TAG, "Unable to request Live Photo trigger keyframe: ${failure.message}")
+        }
     }
 
     private fun releaseCaptureRetention(capture: Capture) {
@@ -472,12 +707,13 @@ class LivePhotoRecorder(
         earliestStartUs: Long,
         requiresPreShutterKeyframe: Boolean,
     ): Int {
-        val desiredStartUs = centerUs - bufferDurationMs * 1_000L
+        val desiredStartUs = centerUs - preRollDurationMs * 1_000L
         val prerollStart = samples.indexOfLast {
             it.info.presentationTimeUs in earliestStartUs..desiredStartUs &&
                 (it.info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
         }
         if (prerollStart >= 0) return prerollStart
+        if (requiresPreShutterKeyframe) return -1
 
         // Allow a shorter pre-roll when the encoder has no keyframe near the
         // desired start. A fresh still can also precede the first decodable frame.
@@ -497,21 +733,34 @@ class LivePhotoRecorder(
             onCaptured(File("error"), 0L)
             return
         }
-        val endUs = centerUs + postCaptureDurationMs * 1_000L
+        val endUs = capture.triggerUs + capture.postRollUs
         scope.launch {
             var outputFile: File? = null
             val result = try {
                 val clip = try {
-                    withTimeout(postCaptureDurationMs + ENCODER_DRAIN_TIMEOUT_MS) {
+                    withTimeout(capture.postRollUs / 1_000L + ENCODER_DRAIN_TIMEOUT_MS) {
                         capture.encodedThroughUs.first { it == null || it >= endUs }
                     }
-                    synchronized(samplesLock) { snapshotClip(capture, centerUs, endUs) }
+                    synchronized(samplesLock) {
+                        snapshotClip(capture, capture.triggerUs, centerUs, endUs)
+                    }
                 } finally {
                     synchronized(samplesLock) { releaseCaptureRetention(capture) }
                 }
                 val videoFile = File(context.cacheDir, "livephoto_${java.util.UUID.randomUUID()}.mp4")
                 outputFile = videoFile
-                muxVideo(videoFile, clip)
+                var clipVerified = false
+                try {
+                    muxVideo(videoFile, clip)
+                    clipVerified = verifyClip(videoFile)
+                } catch (failure: Exception) {
+                    PLog.w(TAG, "Live Photo mux with audio failed; retrying without audio", failure)
+                }
+                if (!clipVerified) {
+                    videoFile.delete()
+                    muxVideo(videoFile, clip, includeAudio = false)
+                    check(verifyClip(videoFile)) { "Muxed Live Photo clip failed verification" }
+                }
                 val coverTimestampUs = (centerUs - clip.videoSamples.first().info.presentationTimeUs)
                     .coerceAtLeast(0L)
                 videoFile to coverTimestampUs
@@ -538,16 +787,21 @@ class LivePhotoRecorder(
         val endUs: Long,
     )
 
-    private fun snapshotClip(capture: Capture, centerUs: Long, endUs: Long): Clip {
+    private fun snapshotClip(
+        capture: Capture,
+        triggerUs: Long,
+        stillTimestampUs: Long,
+        endUs: Long,
+    ): Clip {
         check(capture.encodedThroughUs === encodedThroughUs) { "Live Photo encoder changed during capture" }
         val samples = circularVideoRecorder.snapshot()
         val format = checkNotNull(videoFormat) { "No Live Photo video format" }
         val lastEncodedUs = samples.lastOrNull()?.info?.presentationTimeUs
         check(lastEncodedUs != null && lastEncodedUs >= endUs) { "Live Photo post-roll is incomplete" }
 
-        val earliestStartUs = maxOf(capture.retainedFromUs, earliestClipStartUs(centerUs))
+        val earliestStartUs = maxOf(capture.retainedFromUs, triggerUs - capture.preRollUs)
         val startIndex = findClipStart(
-            samples, centerUs, endUs, earliestStartUs, capture.requiresPreShutterKeyframe,
+            samples, triggerUs, endUs, earliestStartUs, capture.requiresPreShutterKeyframe,
         )
         // The first encoded sample at or after endUs confirms the end has arrived.
         // It may be far away if a still capture interrupted the preview.
@@ -559,7 +813,7 @@ class LivePhotoRecorder(
         val videoSamples = samples.subList(startIndex, endIndex + 1)
         val firstUs = videoSamples.first().info.presentationTimeUs
         val lastUs = videoSamples.last().info.presentationTimeUs
-        check(lastUs >= centerUs) { "Live Photo has no video at or after the still timestamp" }
+        check(lastUs >= stillTimestampUs) { "Live Photo has no video at or after the still timestamp" }
         val audioSamples = circularAudioRecorder.snapshot().filter {
             it.info.presentationTimeUs in firstUs..lastUs
         }
@@ -655,31 +909,97 @@ class LivePhotoRecorder(
         }
     }
 
-    private fun muxVideo(outputFile: File, clip: Clip) {
+    private fun muxVideo(outputFile: File, clip: Clip, includeAudio: Boolean = true) {
         val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
+            muxer.setOrientationHint(0)
             val videoTrackIndex = muxer.addTrack(clip.videoFormat)
-            val audioTrackIndex = clip.audioFormat?.takeIf { clip.audioSamples.isNotEmpty() }?.let(muxer::addTrack)
+            val audioTrackIndex = if (includeAudio) {
+                clip.audioFormat?.takeIf { clip.audioSamples.isNotEmpty() }?.let(muxer::addTrack)
+            } else {
+                null
+            }
             muxer.start()
             val baseTimeUs = clip.videoSamples.first().info.presentationTimeUs
-            val endOfStream = ByteBuffer.allocateDirect(0)
-            fun writeSamples(trackIndex: Int, samples: List<CircularSampleRecorder.Sample>) {
+            val audioPtsOffsetUs = if (audioTrackIndex != null) resolveAudioPtsOffsetUs(clip) else 0L
+            fun writeSamples(
+                trackIndex: Int,
+                samples: List<CircularSampleRecorder.Sample>,
+                ptsOffsetUs: Long = 0L,
+            ) {
                 val info = MediaCodec.BufferInfo()
                 samples.forEach { sample ->
-                    info.set(0, sample.info.size, sample.info.presentationTimeUs - baseTimeUs, sample.info.flags)
+                    info.set(
+                        0,
+                        sample.info.size,
+                        (sample.info.presentationTimeUs - ptsOffsetUs - baseTimeUs).coerceAtLeast(0L),
+                        sample.info.flags,
+                    )
                     muxer.writeSampleData(trackIndex, ByteBuffer.wrap(sample.data), info)
                 }
-                // Bound the final sample duration even if the preceding frames had a long gap.
-                info.set(0, 0, clip.endUs - baseTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                muxer.writeSampleData(trackIndex, endOfStream, info)
             }
             writeSamples(videoTrackIndex, clip.videoSamples)
-            if (audioTrackIndex != null) writeSamples(audioTrackIndex, clip.audioSamples)
+            if (audioTrackIndex != null) {
+                writeSamples(audioTrackIndex, clip.audioSamples, audioPtsOffsetUs)
+            }
             muxer.stop()
         } finally {
             muxer.release()
         }
-        PLog.d(TAG, "Muxed ${clip.videoSamples.size} video and ${clip.audioSamples.size} audio samples to ${outputFile.name}")
+        PLog.d(
+            TAG,
+            "Muxed ${clip.videoSamples.size} video and " +
+                "${if (includeAudio) clip.audioSamples.size else 0} audio samples to ${outputFile.name}",
+        )
+    }
+
+    private fun resolveAudioPtsOffsetUs(clip: Clip): Long {
+        if (clip.audioSamples.isEmpty() || clip.videoSamples.isEmpty()) return 0L
+        val firstVideo = clip.videoSamples.take(20)
+        val firstAudio = clip.audioSamples.take(20)
+        val minFilteredOffsetUs = firstAudio.minOf { audio ->
+            val nearestVideo = firstVideo.minBy { video ->
+                abs(video.info.presentationTimeUs - audio.info.presentationTimeUs)
+            }
+            audio.info.presentationTimeUs - nearestVideo.info.presentationTimeUs
+        }
+        val finalVideoPts = clip.videoSamples.last().info.presentationTimeUs
+        val finalAudioPts = clip.audioSamples.last().info.presentationTimeUs
+        val estimatedDriftUs = (finalAudioPts - finalVideoPts) - minFilteredOffsetUs
+        val resolvedOffsetUs = if (abs(estimatedDriftUs) > 400_000L) {
+            PLog.w(TAG, "Live Photo audio drift ${estimatedDriftUs}us; re-anchoring to first samples")
+            clip.audioSamples.first().info.presentationTimeUs - clip.videoSamples.first().info.presentationTimeUs
+        } else {
+            minFilteredOffsetUs
+        }
+        PLog.d(TAG, "Live Photo A/V PTS offset=${resolvedOffsetUs}us")
+        return resolvedOffsetUs
+    }
+
+    private fun verifyClip(file: File): Boolean {
+        if (!file.isFile || file.length() <= 0L) return false
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var videoTrack = -1
+            var hasAudioTrack = false
+            for (index in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) videoTrack = index
+                if (mime.startsWith("audio/")) hasAudioTrack = true
+            }
+            if (videoTrack < 0) return false
+            extractor.selectTrack(videoTrack)
+            val sampleSize = extractor.readSampleData(ByteBuffer.allocate(1 shl 20), 0)
+            val durationUs = extractor.getTrackFormat(videoTrack)
+                .getLong(MediaFormat.KEY_DURATION)
+            sampleSize > 0 && durationUs > 0L && (!hasAudioTrack || extractor.trackCount >= 2)
+        } catch (failure: Exception) {
+            PLog.w(TAG, "Live Photo clip verification failed: ${file.name}", failure)
+            false
+        } finally {
+            extractor.release()
+        }
     }
 
     private suspend fun releaseHardwareLocked() {

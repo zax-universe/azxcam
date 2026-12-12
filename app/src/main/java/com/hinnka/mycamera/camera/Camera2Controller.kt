@@ -938,6 +938,7 @@ class Camera2Controller(private val context: Context) {
     var onPhotoCaptureReady: ((CapturedPhoto) -> Unit)? = null
     var onPhotoCaptureCompleted: ((Long, CaptureInfo) -> Unit)? = null
     var onPhotoCaptureFailed: ((Long) -> Unit)? = null
+    var onLivePhotoRecorderUnavailable: (() -> Unit)? = null
     var onHdrBracketCaptureFailed: (() -> Unit)? = null
 
     private fun reservedImageCount(): Int = photoCaptures.values.sumOf { it.reservedFrames }
@@ -9093,10 +9094,6 @@ class Camera2Controller(private val context: Context) {
         }
 
         try {
-            if (state.isLivePhotoEnabled && cachedLivePhotoCapture == null) {
-                shot.livePhotoCapture = livePhotoRecorder.snapshot()
-            }
-
             if (!state.isLivePhotoEnabled) {
                 // 播放快门音效
                 onPlayShutterSound?.invoke()
@@ -9869,6 +9866,14 @@ class Camera2Controller(private val context: Context) {
                         "iso=${get(CaptureRequest.SENSOR_SENSITIVITY)}, " +
                         "shutter=${get(CaptureRequest.SENSOR_EXPOSURE_TIME)}"
                 )
+            }
+
+            if (currentState.isLivePhotoEnabled && shot.livePhotoCapture == null) {
+                shot.livePhotoCapture = livePhotoRecorder.mark()
+                if (shot.livePhotoCapture == null) {
+                    PLog.w(TAG, "Live Photo recorder is not ready; capturing a still photo only")
+                    onLivePhotoRecorderUnavailable?.invoke()
+                }
             }
 
             if (currentState.requiresMultiFrameCaptureSequence) {

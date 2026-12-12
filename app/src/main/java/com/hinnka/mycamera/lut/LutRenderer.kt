@@ -1590,7 +1590,8 @@ class LutRenderer(context: Context) : GLSurfaceView.Renderer {
                 }
             } else if (cameraFrameUpdated &&
                 currentFrameTimestampNs > 0L &&
-                currentFrameTimestampNs > lastLivePhotoFrameTimestampNs
+                currentFrameTimestampNs > lastLivePhotoFrameTimestampNs &&
+                liveRecorder.shouldDrawFrame(currentFrameTimestampNs)
             ) {
                 val slot = acquireLivePhotoSlot(currentWidth, currentHeight)
                 if (slot != null) {

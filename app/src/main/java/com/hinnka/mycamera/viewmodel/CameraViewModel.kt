@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1801,6 +1802,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     _imageSavedEvent.emit(photoId)
                 }
+            }
+        }
+        cameraController.onLivePhotoRecorderUnavailable = {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                Toast.makeText(
+                    getApplication(),
+                    R.string.camera_live_photo_recorder_not_ready,
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
         cameraController.onPhotoCaptureCompleted = { id, captureInfo ->

@@ -63,6 +63,7 @@ class HardwareLutVideoRenderer(
     private var aTexCoordLoc = -1
 
     private var isInitialized = false
+    fun isReady(): Boolean = isInitialized && shaderProgram != 0
 
     private val fullCropRect = floatArrayOf(0f, 0f, 1f, 1f)
     private val identityMatrix = FloatArray(16).apply {

@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentSkipListMap
  * 相比存储原始像素，这种方式内存占用极低 (几百 KB vs 几百 MB)，彻底解决 OOM 问题。
  */
 class CircularSampleRecorder(
-    private val bufferDurationMs: Long = 1500L
+    private val bufferDurationMs: Long = 2800L,
+    private val trimAtKeyframeBoundary: Boolean = true,
 ) {
     /**
      * 编码后的样本
@@ -91,13 +92,16 @@ class CircularSampleRecorder(
         val threshold = retainedStarts.firstEntry()?.key?.let { minOf(it, rollingThreshold) }
             ?: rollingThreshold
 
-        while (samples.size > 1) {
-            val first = samples.first()
-            if (first.info.presentationTimeUs < threshold) {
-                samples.pollFirst()
-            } else {
-                break
-            }
+        val trimBeforeUs = if (trimAtKeyframeBoundary) {
+            samples.firstOrNull {
+                it.info.presentationTimeUs >= threshold &&
+                    (it.info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+            }?.info?.presentationTimeUs ?: return
+        } else {
+            threshold
+        }
+        while (samples.size > 1 && samples.first().info.presentationTimeUs < trimBeforeUs) {
+            samples.pollFirst()
         }
     }
 

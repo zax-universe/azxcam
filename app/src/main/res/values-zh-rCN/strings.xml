@@ -28,6 +28,7 @@
     <string name="take_photo">拍照</string>
     <string name="capture_mode_professional">专业</string>
     <string name="capture_mode_photo">照片</string>
+    <string name="camera_live_photo_recorder_not_ready">动态照片仍在准备中，本次已保存为普通照片。</string>
     <string name="capture_mode_portrait">人像</string>
     <string name="capture_mode_video">视频</string>
 
