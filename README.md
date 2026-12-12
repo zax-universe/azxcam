@@ -1,10 +1,12 @@
-# Photon Camera
+# AzxCam
 
 [English](./README_EN.md) | [简体中文](./README_CN.md) | [日本語](./README_JA.md)
 
-[![Google Play](https://img.shields.io/badge/Google%20Play-Get%20it%20on-green?logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=com.hinnka.mycamera)
+[![Google Play](https://img.shields.io/badge/Google%20Play-Get%20it%20on-green?logo=google-play&logoColor=white)](https://play.google.com/store/apps/details?id=id.azx.azxcam)
 
-Photon Camera is an open-source Android camera application focused on static photography, designed to simulate the handling and image quality of modern mirrorless digital cameras.
+AzxCam adalah aplikasi kamera Android open-source untuk fotografi, dengan kontrol dan kualitas gambar yang terinspirasi dari kamera mirrorless modern.
+
+AzxCam is an open-source Android camera app for photography, with controls and image quality inspired by modern mirrorless cameras.
 
 ## 🌟 Key Features
 
@@ -36,10 +38,10 @@ A professional-grade color adjustment system allowing fine-tuning across multipl
 * **Precise Depth**: Offers accurate depth sensing for natural background blur transitions (ongoing refinements).
 
 ### 7. Phantom Mode
-* **Raw Quality**: Directly bridges with the system camera for image capture while applying Photon Camera's LUT engine. This bypasses the typical "bad image quality" and "over-sharpening" issues found in standard third-party camera APIs.
+* **Raw Quality**: Directly bridges with the system camera for image capture while applying AzxCam's LUT engine. This bypasses the typical "bad image quality" and "over-sharpening" issues found in standard third-party camera APIs.
 
-### 8. AI Color Simulation
-* **Smart Stylization**: Utilizes **Google Nano Banana 2** technology to analyze reference photos, generate plausible colors, and extract color profiles to generate custom LUTs.
+### 8. Color Simulation
+* **Smart Stylization**: Analyze reference photos, generate plausible colors, and extract color profiles to create custom LUTs.
 
 ## RAW Tuning
 
@@ -58,7 +60,7 @@ Set shared values in `common` and use `lenses` to override individual fields by 
 Contributions of any kind are welcome! If you have questions or suggestions, please open an Issue.
 
 ## 📄 License
-Except for third-party components, models, fonts, LUTs, and other assets that carry their own license notices in this repository, Photon Camera source code is licensed under the [Apache License 2.0](./LICENSE).
+AzxCam retains the original GPLv3 attribution for code derived from [eszdman/PhotonCamera](https://github.com/eszdman/PhotonCamera). Other project source is licensed under the [Apache License 2.0](./LICENSE); bundled third-party components, models, fonts, LUTs, and assets may carry separate notices.
 
 ## Contact
 

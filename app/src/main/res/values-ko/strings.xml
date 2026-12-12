@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Photon Camera</string>
+    <string name="app_name">AzxCam</string>
     
     <!-- Camera Controls -->
     <string name="switch_camera">카메라 전환</string>
@@ -178,7 +178,7 @@
     <string name="billing_feature_lifetime">1회 구매로 평생 이용</string>
     <string name="billing_premium_get_access">프리미엄 액세스 권한 얻기</string>
     <string name="billing_price_region_notice">가격은 지역에 따라 다를 수 있습니다</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">모든 프리미엄 LUT를 잠금 해제하고 저희를 지원해 주세요.</string>
     
     <!-- Custom Import -->
@@ -292,7 +292,7 @@
     
     <!-- About & Donation -->
     <string name="settings_donation">후원</string>
-    <string name="settings_donation_description">Photon Camera 개발 지원</string>
+    <string name="settings_donation_description">AzxCam 개발 지원</string>
     <string name="settings_default_focal_length">기본 초점 거리</string>
     <string name="settings_default_focal_length_description">앱 시작 시 자동으로 전환할 초점 거리를 설정합니다.</string>
     <string name="settings_use_p010">P010 (10비트 YUV)</string>

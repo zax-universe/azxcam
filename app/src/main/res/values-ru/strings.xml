@@ -1,6 +1,6 @@
 <resources>
     <string name="camera_video_fps_unavailable">Запись недоступна: камера не сообщила допустимый диапазон частоты кадров.</string>
-    <string name="app_name">Photon Camera</string>
+    <string name="app_name">AzxCam</string>
 
     <!-- Camera Controls -->
     <string name="switch_camera">Переключить камеру</string>
@@ -394,7 +394,7 @@
     <string name="settings_storage_path_video_description_arg">видео</string>
     <string name="settings_storage_path_title">Папка для %1$s</string>
     <string name="settings_storage_path_description">Выберите, куда сохранять %1$s</string>
-    <string name="settings_storage_path_dcim">По умолчанию (DCIM/PhotonCamera)</string>
+    <string name="settings_storage_path_dcim">По умолчанию (DCIM/AzxCam)</string>
     <string name="settings_storage_path_external_tree">Выбрать папку…</string>
     <string name="settings_storage_path_external_selected">Папка: %1$s</string>
     <string name="settings_storage_path_permission_failed">Не удалось сохранить разрешение на доступ к папке</string>
@@ -514,7 +514,7 @@
     <string name="billing_feature_lifetime">Разовая покупка, бессрочный доступ</string>
     <string name="billing_premium_get_access">Получить премиум-доступ</string>
     <string name="billing_price_region_notice">Цена зависит от региона</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">Получите доступ ко всем премиум-LUT и поддержите разработку.</string>
 
     <!-- Custom Import -->
@@ -881,7 +881,7 @@
     <string name="settings_community_group_telegram_description">Telegram: https://t.me/photoncameraapp</string>
     <string name="settings_community_group_qq_description">Группа QQ: 569605452</string>
     <string name="settings_donation">Пожертвование</string>
-    <string name="settings_donation_description">Поддержите разработку Photon Camera</string>
+    <string name="settings_donation_description">Поддержите разработку AzxCam</string>
     <string name="settings_check_update">Проверить обновления</string>
     <string name="settings_check_update_description">Текущая версия: %1$s</string>
     <string name="settings_check_update_running">Проверка и загрузка обновлений…</string>

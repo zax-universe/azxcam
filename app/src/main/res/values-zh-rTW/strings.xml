@@ -380,7 +380,7 @@
     <string name="settings_storage_path_video_description_arg">影片</string>
     <string name="settings_storage_path_title">%1$s儲存路徑</string>
     <string name="settings_storage_path_description">選擇%1$s的儲存位置</string>
-    <string name="settings_storage_path_dcim">預設（DCIM/PhotonCamera）</string>
+    <string name="settings_storage_path_dcim">預設（DCIM/AzxCam）</string>
     <string name="settings_storage_path_external_tree">資料夾...</string>
     <string name="settings_storage_path_external_selected">資料夾：%1$s</string>
     <string name="settings_storage_path_permission_failed">無法儲存資料夾權限</string>
@@ -491,7 +491,7 @@
     <string name="billing_feature_lifetime">一次購買，永久使用</string>
     <string name="billing_premium_get_access">獲取 Pro 權益</string>
     <string name="billing_price_region_notice">具體價格以所在地區為準</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">解鎖全部高級濾鏡并支援我們的開發工作</string>
 
     <!-- Custom Import -->
@@ -853,7 +853,7 @@
     <string name="settings_community_group_telegram_description">Telegram 群：https://t.me/photoncameraapp</string>
     <string name="settings_community_group_qq_description">QQ 群：569605452</string>
     <string name="settings_donation">捐贈</string>
-    <string name="settings_donation_description">支援 Photon Camera 的持續開發</string>
+    <string name="settings_donation_description">支援 AzxCam 的持續開發</string>
     <string name="settings_check_update">檢查更新</string>
     <string name="settings_check_update_description">當前版本：%1$s</string>
     <string name="settings_check_update_running">正在檢查并下載更新...</string>

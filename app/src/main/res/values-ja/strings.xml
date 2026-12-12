@@ -1,6 +1,6 @@
 <resources>
     <string name="camera_video_fps_unavailable">カメラ側から有効なフレームレート範囲が取得できないため、録画できません。</string>
-    <string name="app_name">Photon Camera</string>
+    <string name="app_name">AzxCam</string>
     
     <!-- Camera Controls -->
     <string name="switch_camera">カメラを切り替え</string>
@@ -188,7 +188,7 @@
     <string name="billing_feature_lifetime">買い切り、永久利用可能</string>
     <string name="billing_premium_get_access">プレミアムアクセスを取得</string>
     <string name="billing_price_region_notice">価格は地域によって異なります</string>
-    <string name="settings_premium_title">PhotonCamera Pro</string>
+    <string name="settings_premium_title">AzxCam Pro</string>
     <string name="settings_premium_description">すべてのプレミアムLUTをアンロックして開発を支援してください。</string>
     
     <!-- Custom Import -->
@@ -320,7 +320,7 @@
     
     <!-- About & Donation -->
     <string name="settings_donation">寄付</string>
-    <string name="settings_donation_description">Photon Cameraの開発を支援する</string>
+    <string name="settings_donation_description">AzxCamの開発を支援する</string>
     <string name="update_install_permission_hint">このアプリに「不明なアプリのインストール」を許可してから、もう一度「インストール」をタップしてください。</string>
     <string name="settings_default_focal_length">デフォルトの焦点距離</string>
     <string name="settings_default_focal_length_description">アプリ起動時に自動的に切り替える焦点距離を設定します。</string>
@@ -565,7 +565,7 @@
     <string name="settings_storage_path_video_description_arg">動画</string>
     <string name="settings_storage_path_title">%1$s の保存先</string>
     <string name="settings_storage_path_description">%1$s の保存先を選択</string>
-    <string name="settings_storage_path_dcim">デフォルト（DCIM/PhotonCamera）</string>
+    <string name="settings_storage_path_dcim">デフォルト（DCIM/AzxCam）</string>
     <string name="settings_storage_path_external_tree">フォルダ…</string>
     <string name="settings_storage_path_external_selected">フォルダ： %1$s</string>
     <string name="settings_save_location">位置情報を保存</string>
