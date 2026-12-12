@@ -15,9 +15,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import com.hinnka.mycamera.ui.theme.GlassTheme
 
 object PhysicalButtonDefaults {
-    val BackgroundColor = Color.Black.copy(alpha = 0.4f)
+    val BackgroundColor = Color.Black.copy(alpha = 0.46f)
 }
 
 /**
@@ -44,10 +46,18 @@ fun PhysicalButton(
         Modifier
     }
 
-    Box(
-        modifier = modifier
+    val surfaceModifier = if (backgroundColor == PhysicalButtonDefaults.BackgroundColor) {
+        Modifier.glassSurface(shape)
+    } else {
+        Modifier
             .clip(shape)
             .background(backgroundColor)
+            .border(1.dp, GlassTheme.border, shape)
+    }
+
+    Box(
+        modifier = modifier
+            .then(surfaceModifier)
             .then(clickModifier),
         contentAlignment = contentAlignment
     ) {

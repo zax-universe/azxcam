@@ -28,6 +28,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.hinnka.mycamera.data.CameraUiStyle
+import com.hinnka.mycamera.ui.theme.GlassTheme
 import com.hinnka.mycamera.ui.theme.LocalCameraUiStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -144,7 +145,7 @@ fun AppModalBottomSheet(
     val hostStatusBarsVisible = WindowInsets.areStatusBarsVisible
     // A caller-specified container is a deliberate material of its own: it keeps its color and gets
     // no backdrop blur, and a frosted sheet falls back to Material's scrim unless one is specified.
-    val usesSheetMaterial = containerColor == null && !isM3Style
+    val usesSheetMaterial = containerColor == null
     val blurSupported = usesSheetMaterial && style == AppSheetStyle.Frosted && rememberCrossWindowBlurEnabled()
     val tintAlpha = when {
         style == AppSheetStyle.Translucent -> AppPanelMaterial.TranslucentAlpha
@@ -158,9 +159,9 @@ fun AppModalBottomSheet(
     )
     val resolvedContainerColor = containerColor ?: if (isM3Style) {
         if (style == AppSheetStyle.Translucent) {
-            m3ColorScheme.surfaceContainerLow.copy(alpha = 0.94f)
+            m3ColorScheme.surfaceContainerLow.copy(alpha = 0.84f)
         } else {
-            m3ColorScheme.surfaceContainerLow
+            m3ColorScheme.surfaceContainerLow.copy(alpha = if (blurSupported) 0.80f else 0.96f)
         }
     } else {
         AppPanelMaterial.Tint.copy(alpha = tintAlpha)
@@ -174,7 +175,7 @@ fun AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = shape ?: SheetShape,
+        shape = shape ?: if (isM3Style) GlassTheme.sheetShape else SheetShape,
         containerColor = resolvedContainerColor,
         contentColor = resolvedContentColor,
         tonalElevation = 0.dp,

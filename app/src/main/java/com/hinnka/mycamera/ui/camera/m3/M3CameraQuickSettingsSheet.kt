@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +83,7 @@ import com.hinnka.mycamera.ui.camera.videoAspectRatioLabel
 import com.hinnka.mycamera.ui.camera.videoLogProfileLabel
 import com.hinnka.mycamera.ui.components.RawDcpLensOption
 import com.hinnka.mycamera.ui.components.RawRenderingEngineSettingsPanel
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.icons.AppIcons
 import com.hinnka.mycamera.ui.theme.M3CameraShapeTokens
 import com.hinnka.mycamera.ui.theme.M3Motion
@@ -288,7 +290,7 @@ internal fun M3CameraQuickSettingsSheet(
             onDismissRequest = { showRenderingEngineSheet = false },
             sheetState = rawSheetState,
             shape = M3CameraShapeTokens.SheetTopShape,
-            containerColor = colorScheme.surfaceContainerLow,
+            containerColor = colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
             contentColor = colorScheme.onSurface,
             scrimColor = colorScheme.scrim.copy(alpha = 0.45f),
             dragHandle = {
@@ -354,9 +356,10 @@ private fun M3QuickSettingsSheetContent(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .glassSurface(M3CameraShapeTokens.TopSheetBottomShape)
             .pointerInput(Unit) { detectTapGestures { } },
         shape = M3CameraShapeTokens.TopSheetBottomShape,
-        color = colorScheme.surfaceContainerLow,
+        color = Color.Transparent,
         contentColor = colorScheme.onSurface
     ) {
         Column(
@@ -730,8 +733,7 @@ private fun M3ExpressiveDropdownRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = QuickGridGap)
-                        .clip(M3CameraShapeTokens.QuickSettingCardShape)
-                        .background(colorScheme.surfaceContainerHighest)
+                        .glassSurface(M3CameraShapeTokens.QuickSettingCardShape)
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -741,11 +743,7 @@ private fun M3ExpressiveDropdownRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             rowChoices.forEach { choice ->
-                                val pillBg = if (choice.selected) {
-                                    colorScheme.primary
-                                } else {
-                                    colorScheme.surfaceContainerHigh
-                                }
+                                val pillBg = if (choice.selected) colorScheme.primary else Color.Transparent
                                 val pillFg = if (choice.selected) {
                                     colorScheme.onPrimary
                                 } else {
@@ -755,8 +753,13 @@ private fun M3ExpressiveDropdownRow(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(36.dp)
-                                        .clip(CircleShape)
-                                        .background(pillBg)
+                                        .then(
+                                            if (choice.selected) {
+                                                Modifier.clip(CircleShape).background(pillBg)
+                                            } else {
+                                                Modifier.glassSurface(CircleShape)
+                                            }
+                                        )
                                         .clickable(role = Role.RadioButton) {
                                             onToggleExpand(spec.id)
                                             if (!choice.selected) choice.onSelect()
@@ -802,16 +805,10 @@ private fun M3ExpressiveDropdownCard(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val bgColor by animateColorAsState(
-        targetValue = if (expanded) colorScheme.surfaceContainerHighest else colorScheme.surfaceContainerHigh,
-        animationSpec = M3Motion.fastEffects(),
-        label = "m3DropdownBg"
-    )
     Row(
         modifier = modifier
             .height(QuickDropdownHeight)
-            .clip(M3CameraShapeTokens.QuickSettingCardShape)
-            .background(bgColor)
+            .glassSurface(M3CameraShapeTokens.QuickSettingCardShape)
             .clickable(
                 enabled = spec.choices.isNotEmpty(),
                 role = Role.Button,
@@ -882,8 +879,15 @@ private fun M3ExpressiveToggleCard(
     Row(
         modifier = modifier
             .height(QuickTileHeight)
-            .clip(M3CameraShapeTokens.QuickSettingCardShape)
-            .background(bgColor)
+            .then(
+                if (enabled && !active) {
+                    Modifier.glassSurface(M3CameraShapeTokens.QuickSettingCardShape)
+                } else {
+                    Modifier
+                        .clip(M3CameraShapeTokens.QuickSettingCardShape)
+                        .background(bgColor)
+                }
+            )
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -952,8 +956,15 @@ private fun M3ExpressiveActionCard(
     Row(
         modifier = modifier
             .height(QuickTileHeight)
-            .clip(M3CameraShapeTokens.QuickSettingCardShape)
-            .background(bgColor)
+            .then(
+                if (active) {
+                    Modifier
+                        .clip(M3CameraShapeTokens.QuickSettingCardShape)
+                        .background(bgColor)
+                } else {
+                    Modifier.glassSurface(M3CameraShapeTokens.QuickSettingCardShape)
+                }
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1025,8 +1036,7 @@ private fun M3CompactSubActionPill(
     Box(
         modifier = modifier
             .height(42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colorScheme.surfaceContainerHighest)
+            .glassSurface(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center

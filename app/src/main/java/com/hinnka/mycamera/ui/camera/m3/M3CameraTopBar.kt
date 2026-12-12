@@ -54,6 +54,8 @@ import com.hinnka.mycamera.ui.camera.autoRotate
 import com.hinnka.mycamera.ui.camera.formatRecordingDuration
 import com.hinnka.mycamera.ui.camera.videoStabilizationModeLabel
 import com.hinnka.mycamera.ui.icons.AppIcons
+import com.hinnka.mycamera.ui.components.GlassSurface
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.theme.M3CameraShapeTokens
 import com.hinnka.mycamera.ui.theme.M3Motion
 import com.hinnka.mycamera.ui.theme.tabularNumerals
@@ -122,11 +124,7 @@ internal fun M3CameraTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Left: Unified Tonal Pill for capture toggles (Flash, Timer, Live Photo) — matches Video top bar
-        Surface(
-            color = colorScheme.surfaceContainerHigh,
-            shape = CircleShape,
-            modifier = Modifier.height(38.dp)
-        ) {
+        GlassSurface(modifier = Modifier.height(38.dp), shape = CircleShape) {
             Row(
                 modifier = Modifier.padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,11 +203,7 @@ internal fun M3CameraTopBar(
         }
 
         // Right: Unified Tonal Action Pill (Switch Camera, Quick Settings) — aligns with Video top bar
-        Surface(
-            color = colorScheme.surfaceContainerHigh,
-            shape = CircleShape,
-            modifier = Modifier.height(38.dp)
-        ) {
+        GlassSurface(modifier = Modifier.height(38.dp), shape = CircleShape) {
             Row(
                 modifier = Modifier.padding(horizontal = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -285,7 +279,7 @@ private fun M3VideoTopBar(
                 contentDescription = stringResource(R.string.video_torch_chip),
                 selectedContainerColor = colorScheme.primaryContainer,
                 selectedContentColor = colorScheme.onPrimaryContainer,
-                unselectedContainerColor = colorScheme.surfaceContainerHigh,
+                unselectedContainerColor = Color.Transparent,
                 unselectedContentColor = colorScheme.onSurface,
                 size = 38.dp,
                 modifier = Modifier.align(Alignment.CenterEnd)
@@ -304,11 +298,7 @@ private fun M3VideoTopBar(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 // Left: Compact Resolution & FPS Tonal Pill (exact 38.dp height)
-                Surface(
-                    color = colorScheme.surfaceContainerHigh,
-                    shape = CircleShape,
-                    modifier = Modifier.height(38.dp)
-                ) {
+                GlassSurface(modifier = Modifier.height(38.dp), shape = CircleShape) {
                     Row(
                         modifier = Modifier.padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -335,11 +325,7 @@ private fun M3VideoTopBar(
                 }
 
                 // Right: Unified Tonal Action Pill (exact 38.dp height, clean spacing, zero crowding)
-                Surface(
-                    color = colorScheme.surfaceContainerHigh,
-                    shape = CircleShape,
-                    modifier = Modifier.height(38.dp)
-                ) {
+                GlassSurface(modifier = Modifier.height(38.dp), shape = CircleShape) {
                     Row(
                         modifier = Modifier.padding(horizontal = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -587,7 +573,7 @@ internal fun M3ExpressiveToolbarToggle(
     size: Dp = 40.dp,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unselectedContainerColor: Color = Color.Transparent,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable (Color) -> Unit
 ) {
@@ -619,9 +605,10 @@ internal fun M3ExpressiveToolbarToggle(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(size)
+            .then(if (selected) Modifier else Modifier.glassSurface(RoundedCornerShape(cornerRadius)))
             .semantics { this.selected = selected },
         shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
+        color = if (selected) containerColor else Color.Transparent,
         contentColor = contentColor,
         enabled = enabled,
         onClick = onClick

@@ -76,6 +76,7 @@ import com.hinnka.mycamera.ui.camera.formatHyperfocalDistance
 import com.hinnka.mycamera.ui.camera.formatParameterValue
 import com.hinnka.mycamera.ui.camera.getScaleValues
 import com.hinnka.mycamera.ui.theme.LocalCameraUiStyle
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.theme.M3CameraShapeTokens
 import com.hinnka.mycamera.ui.theme.M3Motion
 import com.hinnka.mycamera.ui.theme.tabularNumerals
@@ -103,14 +104,8 @@ internal fun M3ParameterBar(
     floatingOverPreview: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val items = cameraParameterItems(state)
     val isTitleOnly = items.all { it.value == null }
-    val stripColor = if (floatingOverPreview) {
-        colorScheme.surface.copy(alpha = 0.72f)
-    } else {
-        colorScheme.surfaceContainerLow
-    }
 
     Box(
         modifier = modifier
@@ -123,9 +118,10 @@ internal fun M3ParameterBar(
             )
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().glassSurface(M3CameraShapeTokens.ParameterStripShape),
             shape = M3CameraShapeTokens.ParameterStripShape,
-            color = stripColor
+            color = Color.Transparent,
+            contentColor = Color.White
         ) {
             Row(
                 modifier = Modifier
@@ -157,11 +153,11 @@ internal fun M3ParameterBarVertical(
     onWhiteBalanceLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier,
+        modifier = modifier.glassSurface(M3CameraShapeTokens.ParameterStripShape),
         shape = M3CameraShapeTokens.ParameterStripShape,
-        color = colorScheme.surfaceContainerLow
+        color = Color.Transparent,
+        contentColor = Color.White
     ) {
         Column(
             modifier = Modifier

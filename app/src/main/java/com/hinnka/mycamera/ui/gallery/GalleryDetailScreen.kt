@@ -4,6 +4,8 @@ import com.hinnka.mycamera.data.CameraUiStyle
 import com.hinnka.mycamera.data.UserPreferences
 import com.hinnka.mycamera.ui.prefs.rememberPreference
 import com.hinnka.mycamera.ui.components.AppModalBottomSheet
+import com.hinnka.mycamera.ui.components.glassSurface
+import com.hinnka.mycamera.ui.theme.GlassTheme
 import com.hinnka.mycamera.ui.theme.LocalCameraUiStyle
 import com.hinnka.mycamera.ui.theme.tabularNumerals
 
@@ -437,8 +439,9 @@ fun GalleryDetailScreen(
                         Surface(
                             onClick = { leaveDetail(onGoToGallery) },
                             shape = CircleShape,
-                            color = if (isM3) colorScheme.surfaceContainerHigh else Color.White.copy(alpha = 0.15f),
-                            contentColor = if (isM3) colorScheme.onSurface else Color.White
+                            color = if (isM3) Color.Transparent else Color.White.copy(alpha = 0.15f),
+                            contentColor = Color.White,
+                            modifier = if (isM3) Modifier.glassSurface(CircleShape) else Modifier
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -567,9 +570,11 @@ fun GalleryDetailScreen(
                             Surface(
                                 onClick = { showHdrStrengthPanel = !showHdrStrengthPanel },
                                 shape = CircleShape,
-                                color = if (hdrEnabled) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                                color = if (hdrEnabled) colorScheme.primaryContainer else Color.Transparent,
                                 contentColor = if (hdrEnabled) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(end = 4.dp)
+                                modifier = Modifier.padding(end = 4.dp).then(
+                                    if (hdrEnabled) Modifier else Modifier.glassSurface(CircleShape)
+                                )
                             ) {
                                 Text(
                                     text = stringResource(R.string.hdr_label),
@@ -605,7 +610,7 @@ fun GalleryDetailScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (isM3) colorScheme.surface.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.8f),
+                    containerColor = if (isM3) GlassTheme.fallbackSurface.copy(alpha = 0.80f) else Color.Black.copy(alpha = 0.8f),
                     navigationIconContentColor = if (isM3) colorScheme.onSurface else Color.White,
                     titleContentColor = if (isM3) colorScheme.onSurface else Color.White,
                     actionIconContentColor = if (isM3) colorScheme.onSurface else Color.White
@@ -866,6 +871,8 @@ fun GalleryDetailScreen(
 
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
             title = { Text(stringResource(R.string.delete)) },
             text = {
                 Column {
@@ -929,7 +936,7 @@ fun GalleryDetailScreen(
                     Text(stringResource(R.string.cancel))
                 }
             },
-            containerColor = if (isM3) colorScheme.surfaceContainerHigh else Color(0xFF2D2D2D),
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             titleContentColor = if (isM3) colorScheme.onSurface else Color.White,
             textContentColor = if (isM3) colorScheme.onSurfaceVariant else Color.White
         )
@@ -939,6 +946,8 @@ fun GalleryDetailScreen(
     if (showExportDialog && !isCurrentPhotoProcessing) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
             title = { Text(stringResource(R.string.export)) },
             text = {
                 Text(stringResource(R.string.export_confirm))
@@ -968,7 +977,7 @@ fun GalleryDetailScreen(
                     Text(stringResource(R.string.cancel))
                 }
             },
-            containerColor = if (isM3) colorScheme.surfaceContainerHigh else Color(0xFF2D2D2D),
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             titleContentColor = if (isM3) colorScheme.onSurface else Color.White,
             textContentColor = if (isM3) colorScheme.onSurfaceVariant else Color.White
         )
@@ -981,6 +990,9 @@ fun GalleryDetailScreen(
                 showVideoExportConfirmDialog = false
                 selectedVideoExportOption = null
             },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             title = { Text(stringResource(R.string.export_video)) },
             text = {
                 Column(
@@ -1101,6 +1113,8 @@ fun GalleryDetailScreen(
         val infoMetadata = infoPhoto.metadata ?: currentPhoto.metadata
         AlertDialog(
             onDismissRequest = { showInfoDialog = false },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
             title = { Text(stringResource(if (currentPhoto.isVideo) R.string.video_info else R.string.photo_info)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -1139,7 +1153,7 @@ fun GalleryDetailScreen(
                     Text(stringResource(R.string.close))
                 }
             },
-            containerColor = if (isM3) colorScheme.surfaceContainerHigh else Color(0xFF2D2D2D),
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             titleContentColor = if (isM3) colorScheme.onSurface else Color.White,
             textContentColor = if (isM3) colorScheme.onSurfaceVariant else Color.White
         )
@@ -1513,9 +1527,10 @@ private fun GalleryBottomActionBar(
                 Surface(
                     modifier = Modifier
                         .height(48.dp)
-                        .widthIn(min = 144.dp),
+                        .widthIn(min = 144.dp)
+                        .glassSurface(CircleShape),
                     shape = CircleShape,
-                    color = colorScheme.surfaceContainerHigh,
+                    color = Color.Transparent,
                     contentColor = colorScheme.onSurface
                 ) {
                     Row(
@@ -1594,9 +1609,9 @@ private fun GalleryCircleActionButton(
             onClick = onClick,
             enabled = isInteractive,
             shape = CircleShape,
-            color = colorScheme.surfaceContainerHigh,
+            color = Color.Transparent,
             contentColor = colorScheme.onSurface,
-            modifier = Modifier.size(48.dp)
+            modifier = Modifier.size(48.dp).glassSurface(CircleShape)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (isLoading) {

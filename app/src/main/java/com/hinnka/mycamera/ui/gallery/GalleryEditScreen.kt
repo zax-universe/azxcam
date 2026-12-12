@@ -104,6 +104,7 @@ import com.hinnka.mycamera.ui.components.RawBaselineColorCorrectionBottomSheet
 import com.hinnka.mycamera.data.CameraUiStyle
 import com.hinnka.mycamera.ui.theme.AccentColor
 import com.hinnka.mycamera.ui.theme.LocalCameraUiStyle
+import com.hinnka.mycamera.ui.theme.GlassTheme
 import com.hinnka.mycamera.ui.theme.tabularNumerals
 import com.hinnka.mycamera.utils.PLog
 import com.hinnka.mycamera.viewmodel.CameraViewModel
@@ -2487,14 +2488,16 @@ fun GalleryEditScreen(
                 }
                 if (isM3) {
                     val m3PanelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                    Surface(
-                        color = colorScheme.surfaceContainerLow.copy(alpha = editPanelBgAlpha),
-                        contentColor = colorScheme.onSurface,
-                        shape = m3PanelShape,
+                    GlassSurface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = EditPanelMaxHeight)
-                            .onSizeChanged { editPanelHeightPx = it.height }
+                            .onSizeChanged { editPanelHeightPx = it.height },
+                        shape = m3PanelShape,
+                        backdrop = previewBackdrop,
+                        cornerRadius = EditPanelCornerRadius,
+                        openBottomEdge = true,
+                        backgroundAlpha = { editPanelBgAlpha },
                     ) {
                         editPanelContent()
                     }
@@ -2593,6 +2596,9 @@ fun GalleryEditScreen(
     colorMatchReferenceToDelete?.let { reference ->
         AlertDialog(
             onDismissRequest = { colorMatchReferenceToDelete = null },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             title = { Text(stringResource(R.string.ai_color_match_delete_reference_title)) },
             text = { Text(stringResource(R.string.ai_color_match_delete_reference_message)) },
             confirmButton = {
@@ -2613,6 +2619,9 @@ fun GalleryEditScreen(
     if (isAiColorMatching) {
         AlertDialog(
             onDismissRequest = {},
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             title = { Text(stringResource(R.string.ai_color_match_action)) },
             text = {
                 Column {
@@ -2665,6 +2674,9 @@ fun GalleryEditScreen(
     depthModelToDelete?.let { model ->
         AlertDialog(
             onDismissRequest = { if (!deletingDepthModel) depthModelToDelete = null },
+            modifier = if (isM3) Modifier.glassSurface(GlassTheme.shape) else Modifier,
+            shape = GlassTheme.shape,
+            containerColor = if (isM3) Color.Transparent else Color(0xFF2D2D2D),
             title = { Text(stringResource(R.string.depth_model_delete_title, model.displayName)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

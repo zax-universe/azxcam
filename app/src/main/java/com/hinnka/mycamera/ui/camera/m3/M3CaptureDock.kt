@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -113,6 +114,7 @@ import com.hinnka.mycamera.ui.camera.labelRes
 import com.hinnka.mycamera.ui.camera.rememberPhotoCaptureProgress
 import com.hinnka.mycamera.ui.icons.AppIcons
 import com.hinnka.mycamera.ui.prefs.preferenceValue
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.theme.M3CameraShapeTokens
 import com.hinnka.mycamera.ui.theme.M3Motion
 import com.hinnka.mycamera.ui.theme.expressiveVividAccent
@@ -791,7 +793,17 @@ internal fun M3CaptureButton(
                 .padding(centerPadding)
                 .fillMaxSize()
                 .clip(RoundedCornerShape(centerCorner))
-                .background(innerColor),
+                .background(innerColor)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.62f),
+                            Color.White.copy(alpha = 0.16f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(centerCorner)
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (hasCustomImage) {
@@ -972,8 +984,13 @@ private fun M3CaptureModeSwitcher(
                                 coordinates.positionInParent().x + coordinates.size.width / 2f
                         }
                         .height(34.dp)
-                        .clip(CircleShape)
-                        .background(pillBg)
+                        .then(
+                            if (isSelected) {
+                                Modifier.clip(CircleShape).background(pillBg)
+                            } else {
+                                Modifier.glassSurface(CircleShape)
+                            }
+                        )
                         .semantics { this.selected = isSelected }
                         .clickable(enabled = itemEnabled, role = Role.Tab) {
                             currentOnModeSelected(mode)

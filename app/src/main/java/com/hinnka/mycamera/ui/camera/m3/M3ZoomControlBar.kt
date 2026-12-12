@@ -77,6 +77,7 @@ import com.hinnka.mycamera.ui.camera.settleContinuousZoomStop
 import com.hinnka.mycamera.ui.camera.zoomRatioToFocalLength
 import com.hinnka.mycamera.ui.icons.AppIcons
 import com.hinnka.mycamera.ui.prefs.preferenceValue
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.theme.M3Motion
 import com.hinnka.mycamera.ui.theme.tabularNumerals
 import com.hinnka.mycamera.viewmodel.CameraViewModel
@@ -183,12 +184,6 @@ internal fun M3ZoomControlBar(
         }
     }
 
-    val pillSurfaceColor = if (floatingOverPreview) {
-        colorScheme.surface.copy(alpha = 0.72f)
-    } else {
-        colorScheme.surfaceContainerLow
-    }
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -248,9 +243,9 @@ internal fun M3ZoomControlBar(
             Surface(
                 onClick = { viewModel.saveZoomDisplayMode(displayMode.next()) },
                 shape = CircleShape,
-                color = pillSurfaceColor,
+                color = Color.Transparent,
                 contentColor = colorScheme.onSurface,
-                modifier = Modifier.size(M3ZoomBarHeight)
+                modifier = Modifier.size(M3ZoomBarHeight).glassSurface(CircleShape)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -273,8 +268,9 @@ internal fun M3ZoomControlBar(
             } else {
                 Surface(
                     shape = CircleShape,
-                    color = pillSurfaceColor,
-                    modifier = Modifier.size(M3ZoomBarHeight)
+                    color = Color.Transparent,
+                    contentColor = Color.White,
+                    modifier = Modifier.size(M3ZoomBarHeight).glassSurface(CircleShape)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         MeteringModeButton(
@@ -332,7 +328,6 @@ internal fun M3ZoomControlBar(
                     currentCameraId = currentCameraIdState,
                     mainCamera = mainCamera,
                     displayMode = displayMode,
-                    containerColor = pillSurfaceColor,
                     onZoomChange = { stop ->
                         if (frontZoomRatio == null || abs(stop - frontZoomRatio) > 0.01f) {
                             val targetStop = if (customZoomStop != null && stop == customZoomStop) originalStopRatio else stop
@@ -356,7 +351,6 @@ private fun M3DiscreteZoomPill(
     currentCameraId: String,
     mainCamera: CameraInfo?,
     displayMode: ZoomDisplayMode,
-    containerColor: Color,
     onZoomChange: (Float) -> Unit,
     onLensSwitch: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -369,9 +363,10 @@ private fun M3DiscreteZoomPill(
 
     // Exact 36.dp height matching both flanking action circles
     Surface(
-        modifier = modifier.height(M3ZoomBarHeight),
+        modifier = modifier.height(M3ZoomBarHeight).glassSurface(CircleShape),
         shape = CircleShape,
-        color = containerColor
+        color = Color.Transparent,
+        contentColor = Color.White
     ) {
         Row(
             modifier = Modifier

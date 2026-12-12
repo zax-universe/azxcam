@@ -97,6 +97,7 @@ import com.hinnka.mycamera.ml.AestheticModelManager
 import com.hinnka.mycamera.ml.HfModelSource
 import com.hinnka.mycamera.ml.HfModelState
 import com.hinnka.mycamera.ui.components.HfModelDownloadDialog
+import com.hinnka.mycamera.ui.components.glassSurface
 
 /**
  * 相册浏览界面
@@ -266,12 +267,17 @@ fun GalleryScreen(
             val isM3Style = LocalCameraUiStyle.current == CameraUiStyle.MATERIAL3
             val colorScheme = MaterialTheme.colorScheme
             val barContainerColor = when {
-                isM3Style && isSelectionMode -> colorScheme.surfaceContainerHigh
-                isM3Style -> colorScheme.surface
+                isM3Style -> Color.Transparent
                 else -> Color(0xFF151515)
             }
             val barContentColor = if (isM3Style) colorScheme.onSurface else Color.White
-            Column(modifier = Modifier.background(if (isM3Style) colorScheme.surface else Color(0xFF151515))) {
+            Column(
+                modifier = if (isM3Style) {
+                    Modifier.glassSurface(RoundedCornerShape(0.dp))
+                } else {
+                    Modifier.background(Color(0xFF151515))
+                }
+            ) {
                 TopAppBar(
                     modifier = Modifier,
                     title = {
@@ -401,7 +407,7 @@ fun GalleryScreen(
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = barContainerColor,
-                        scrolledContainerColor = if (isM3Style) colorScheme.surfaceContainer else barContainerColor
+                        scrolledContainerColor = barContainerColor
                     )
                 )
                 if (!isSelectionMode) {
@@ -456,11 +462,11 @@ fun GalleryScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
-                            color = colorScheme.surfaceContainerHigh,
+                            color = Color.Transparent,
                             contentColor = colorScheme.onSurface,
                             shape = RoundedCornerShape(28.dp),
-                            tonalElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            tonalElevation = 0.dp,
+                            modifier = Modifier.fillMaxWidth().glassSurface(RoundedCornerShape(28.dp))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 batchOperationProgress?.let { progress ->
@@ -868,6 +874,8 @@ fun GalleryScreen(
         val colorScheme = MaterialTheme.colorScheme
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
+            modifier = Modifier.glassSurface(RoundedCornerShape(24.dp)),
+            shape = RoundedCornerShape(24.dp),
             title = { Text(stringResource(R.string.delete)) },
             text = {
                 Column {
@@ -930,7 +938,7 @@ fun GalleryScreen(
                     Text(stringResource(R.string.cancel))
                 }
             },
-            containerColor = if (isM3Style) colorScheme.surfaceContainerHigh else Color(0xFF2D2D2D),
+            containerColor = if (isM3Style) Color.Transparent else Color(0xFF2D2D2D),
             titleContentColor = if (isM3Style) colorScheme.onSurface else Color.White,
             textContentColor = if (isM3Style) colorScheme.onSurfaceVariant else Color.White
         )

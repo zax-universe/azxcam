@@ -61,6 +61,7 @@ import com.hinnka.mycamera.ui.camera.CameraParameter
 import com.hinnka.mycamera.ui.camera.MeteringModeIcon
 import com.hinnka.mycamera.ui.camera.defaultResetValue
 import com.hinnka.mycamera.ui.camera.labelRes
+import com.hinnka.mycamera.ui.components.glassSurface
 import com.hinnka.mycamera.ui.theme.LocalCameraUiStyle
 import com.hinnka.mycamera.ui.theme.M3Motion
 import com.hinnka.mycamera.ui.theme.tabularNumerals
@@ -113,7 +114,7 @@ internal fun M3CameraControlsSheet(
     val isM3 = LocalCameraUiStyle.current == CameraUiStyle.MATERIAL3
     val colorScheme = MaterialTheme.colorScheme
     val sheetSurfaceColor = if (isM3) colorScheme.surfaceContainerLow.copy(alpha = 0.96f) else Color(0xFF141414).copy(alpha = 0.95f)
-    val cardSurfaceColor = if (isM3) colorScheme.surfaceContainerHigh else Color(0xFF202020)
+    val cardSurfaceColor = if (isM3) colorScheme.surfaceContainerHigh.copy(alpha = 0.82f) else Color(0xFF202020)
     val rulerTrackColor = if (isM3) colorScheme.surfaceContainerLow else Color(0xFF141414)
     val dragHandleColor = if (isM3) colorScheme.outlineVariant else Color.White.copy(alpha = 0.24f)
 
@@ -176,9 +177,14 @@ internal fun M3CameraControlsSheet(
         ) + fadeOut(M3Motion.fastEffects()),
         modifier = modifier
     ) {
+        val sheetShape = RoundedCornerShape(
+            topStart = if (isM3) 28.dp else 24.dp,
+            topEnd = if (isM3) 28.dp else 24.dp
+        )
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (isM3) Modifier.glassSurface(sheetShape) else Modifier)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .pointerInput(onDismiss) {
                     var dragTotal = 0f
@@ -190,8 +196,9 @@ internal fun M3CameraControlsSheet(
                         }
                     )
                 },
-            shape = RoundedCornerShape(topStart = if (isM3) 28.dp else 24.dp, topEnd = if (isM3) 28.dp else 24.dp),
-            color = sheetSurfaceColor,
+            shape = sheetShape,
+            color = if (isM3) Color.Transparent else sheetSurfaceColor,
+            contentColor = if (isM3) colorScheme.onSurface else Color.White,
             tonalElevation = if (isM3) 3.dp else 0.dp
         ) {
             Column(
